@@ -15,7 +15,7 @@ import zlib
 from threading import Lock
 
 import requests
-from six.moves.urllib_parse import quote, urljoin
+from six.moves.urllib_parse import quote, unquote_plus, urljoin
 
 from resources.lib.modules import cache
 from resources.lib.modules import control
@@ -194,13 +194,22 @@ def _mdblist_ok():
         return False
 
 
+def _wetrakr_ok():
+    try:
+        from resources.lib.modules import wetrakr
+        return wetrakr.getWeTrakrCredentialsInfo()
+    except Exception:
+        return False
+
+
 def getIndicatorsProvider():
-    """Return 'local', 'trakt', 'simkl', or 'mdblist' based on Indicators + credentials."""
+    """Return 'local', 'trakt', 'simkl', 'mdblist', or 'wetrakr' based on Indicators + credentials."""
     from resources.lib.modules import trakt
     trakt_ok = trakt.getTraktCredentialsInfo()
     simkl_ok = getSimklCredentialsInfo()
     mdblist_ok = _mdblist_ok()
-    if not trakt_ok and not simkl_ok and not mdblist_ok:
+    wetrakr_ok = _wetrakr_ok()
+    if not trakt_ok and not simkl_ok and not mdblist_ok and not wetrakr_ok:
         return 'local'
     val = control.setting('indicators.alt')
     if val == '1' and trakt_ok:
@@ -209,6 +218,8 @@ def getIndicatorsProvider():
         return 'simkl'
     if val == '3' and mdblist_ok:
         return 'mdblist'
+    if val == '4' and wetrakr_ok:
+        return 'wetrakr'
     return 'local'
 
 
@@ -216,25 +227,27 @@ def getSimklIndicatorsInfo():
     return getIndicatorsProvider() == 'simkl'
 
 
-_INDICATOR_LABELS = {'0': 'Gratis Red', '1': 'Trakt', '2': 'Simkl', '3': 'MDBList'}
+_INDICATOR_LABELS = {'0': 'Gratis Red', '1': 'Trakt', '2': 'Simkl', '3': 'MDBList', '4': 'WeTrakr'}
 
 
 def indicators_options():
-    """Authorised Indicators choices only (0 Gratis Red, 2 Simkl, 3 MDBList, 1 Trakt)."""
+    """Authorised Indicators choices: Gratis Red, then MDBList, Simkl, Trakt, WeTrakr."""
     from resources.lib.modules import trakt
     opts = [('Gratis Red', '0')]
-    if getSimklCredentialsInfo():
-        opts.append(('Simkl', '2'))
     if _mdblist_ok():
         opts.append(('MDBList', '3'))
+    if getSimklCredentialsInfo():
+        opts.append(('Simkl', '2'))
     if trakt.getTraktCredentialsInfo():
         opts.append(('Trakt', '1'))
+    if _wetrakr_ok():
+        opts.append(('WeTrakr', '4'))
     return opts
 
 
 def indicators_display_name(value=None):
     if value is None:
-        value = {'local': '0', 'trakt': '1', 'simkl': '2', 'mdblist': '3'}.get(getIndicatorsProvider(), '0')
+        value = {'local': '0', 'trakt': '1', 'simkl': '2', 'mdblist': '3', 'wetrakr': '4'}.get(getIndicatorsProvider(), '0')
     return _INDICATOR_LABELS.get(str(value), 'Gratis Red')
 
 
@@ -254,7 +267,7 @@ def set_bookmarks_source(value):
 
 
 def set_watched_provider(value, notify=False):
-    """Set Indicators + matching Resume Point Source (0 Gratis Red, 1 Trakt, 2 Simkl, 3 MDBList)."""
+    """Set Indicators + matching Resume Point Source (0 Gratis Red, 1 Trakt, 2 Simkl, 3 MDBList, 4 WeTrakr)."""
     value = str(value)
     if value not in _INDICATOR_LABELS:
         value = '0'
@@ -281,6 +294,7 @@ def ensure_indicators_valid():
         (val == '1' and not trakt.getTraktCredentialsInfo())
         or (val == '2' and not getSimklCredentialsInfo())
         or (val == '3' and not _mdblist_ok())
+        or (val == '4' and not _wetrakr_ok())
     )
     if unauthorised:
         set_watched_provider('0', notify=True)
@@ -290,12 +304,13 @@ def ensure_indicators_valid():
 
 
 def fallback_indicators_on_revoke(revoked):
-    """revoked: 'trakt', 'simkl', or 'mdblist'. If that provider is the indicator, use Gratis Red."""
+    """revoked: 'trakt', 'simkl', 'mdblist', or 'wetrakr'. If that provider is the indicator, use Gratis Red."""
     val = control.setting('indicators.alt') or '0'
     matched = (
         (revoked == 'trakt' and val == '1')
         or (revoked == 'simkl' and val == '2')
         or (revoked == 'mdblist' and val == '3')
+        or (revoked == 'wetrakr' and val == '4')
     )
     if matched:
         set_watched_provider('0', notify=True)
@@ -1706,6 +1721,10 @@ def playback_episode_items():
             tmdb = str(ids.get('tmdb') or '0')
             if tmdb != '0' and tmdb in dropped:
                 continue
+            if is_anthology(tmdb):
+                series = anthology_series(tmdb)
+                if series.get('title'):
+                    title = series['title']
             out.append({
                 'title': ep.get('title') or title,
                 'season': '%01d' % int(season),
@@ -1823,15 +1842,24 @@ def progress_seeds():
                 pass
         if not last:
             continue
-        if aired > 0 and len(watched) >= aired and not nxt:
+        anthology_next = anthology_next_episode(tmdb, watched) if is_anthology(tmdb) else None
+        if is_anthology(tmdb):
+            # Simkl's aired total can be only the first TMDb season. A later season still to watch stays.
+            if not anthology_next:
+                continue
+        elif aired > 0 and len(watched) >= aired and not nxt:
             continue
-        by_tmdb[tmdb] = {
+        seed = {
             'tmdb': tmdb, 'imdb': '0', 'tvdb': '0',
             'tvshowtitle': extra.get('title') or '', 'year': '0', 'studio': [], 'duration': '0',
             'mpaa': '0', 'status': '0', 'genre': [],
             'snum': str(last[0]), 'enum': str(last[1]),
             '_last_watched': '0',
         }
+        if anthology_next:
+            seed['_next_season'] = str(anthology_next['season'])
+            seed['_next_episode'] = str(anthology_next['episode'])
+        by_tmdb[tmdb] = seed
     # Prefer titles/ids from Watching + plantowatch shelves when available.
     meta_by_tmdb = {}
     for status in ('watching', 'plantowatch', 'hold', 'completed'):
@@ -1850,6 +1878,12 @@ def progress_seeds():
         seed['year'] = str(meta.get('year') or seed['year'] or '0')
         seed['imdb'] = _normalize_imdb(ids.get('imdb'))
         seed['tvdb'] = str(ids.get('tvdb') or '0')
+    for seed in by_tmdb.values():
+        if not is_anthology(seed.get('tmdb')):
+            continue
+        series = anthology_series(seed.get('tmdb'))
+        if series.get('title'):
+            seed['tvshowtitle'] = series['title']
     seeds = [s for s in by_tmdb.values() if s.get('tmdb') and str(s.get('tmdb')) != '0']
     limit = str(control.setting('trakt.item.limit') or '100')
     try:
@@ -2933,13 +2967,409 @@ def refreshSimklCache(silent=False):
         pass
 
 
+# TMDb splits these. Simkl keeps one series. The key is the TMDB id Simkl accepts.
+_ANTHOLOGY = {
+    113988: {'simkl': 1446614, 'cases': {1: 'Dahmer', 2: 'Menendez', 3: 'Ed Gein', 4: 'Borden'},
+             'shows': {1: 113988, 2: 225634, 3: 286801, 4: 299939}},
+    72844: {'simkl': 832722, 'cases': {1: 'Hill House', 2: 'Bly Manor'},
+             'shows': {1: 72844, 2: 109958}},
+}
+# TMDb ids Simkl does not have. Each one is a season of the show above.
+_ANTHOLOGY_PART = {
+    225634: 113988,
+    286801: 113988,
+    299939: 113988,
+    109958: 72844,
+}
+_ANTHOLOGY_LISTS = ('simkl_plantowatch', 'simkl_watching', 'simkl_completed', 'simkl_hold', 'simkl_dropped')
+
+
+def is_anthology(tmdb):
+    try:
+        return int(tmdb) in _ANTHOLOGY
+    except Exception:
+        return False
+
+
+def anthology_list_target(tmdb):
+    """Parent TMDb id and Simkl id for a list add or remove. None for any other show."""
+    try:
+        tmdb = int(tmdb)
+    except Exception:
+        return None
+    parent = _ANTHOLOGY_PART.get(tmdb, tmdb)
+    spec = _ANTHOLOGY.get(parent)
+    if not spec:
+        return None
+    return parent, spec['simkl']
+
+
+def open_anthology(list_key, tmdb):
+    """True when this Simkl shelf should list every season Simkl stores."""
+    if getIndicatorsProvider() != 'simkl' or list_key not in _ANTHOLOGY_LISTS:
+        return False
+    return is_anthology(tmdb)
+
+
+def use_anthology(tmdb, flag):
+    if str(flag or '') not in ('1', 'true'):
+        return False
+    if getIndicatorsProvider() != 'simkl':
+        return False
+    return is_anthology(tmdb)
+
+
+def _anthology_episodes_live(simkl_id):
+    data = call_simkl('/tv/episodes/%s' % simkl_id, method='get')
+    if not isinstance(data, list) or not data:
+        return None
+    episodes = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        try:
+            season = int(item.get('season'))
+            episode = int(item.get('episode'))
+        except Exception:
+            continue
+        if (item.get('type') or '') == 'special':
+            season = 0
+        try:
+            runtime = int(item.get('runtime') or 0)
+        except Exception:
+            runtime = 0
+        premiered = str(item.get('date') or '')[:10]
+        if len(premiered) < 10 or premiered[4] != '-':
+            premiered = '0'
+        img = item.get('img') or ''
+        if img and not str(img).startswith('http'):
+            img = 'https://simkl.in/episodes/%s_w.jpg' % img
+        episodes.append({
+            'season': season, 'episode': episode, 'title': item.get('title') or 'Episode %s' % episode,
+            'plot': item.get('description') or '0', 'runtime': runtime, 'premiered': premiered,
+            'aired': bool(item.get('aired')), 'thumb': img or '0',
+        })
+    episodes.sort(key=lambda i: (i['season'] == 0, i['season'], i['episode']))
+    return episodes
+
+
+def anthology_episodes(tmdb):
+    try:
+        spec = _ANTHOLOGY.get(int(tmdb))
+    except Exception:
+        return None
+    if not spec:
+        return None
+    return cache.get(_anthology_episodes_live, 12, spec['simkl'])
+
+
+def anthology_episode(tmdb, season, episode):
+    if not is_anthology(tmdb):
+        return None
+    try:
+        season, episode = int(season), int(episode)
+    except Exception:
+        return None
+    for ep in anthology_episodes(tmdb) or []:
+        if ep['season'] == season and ep['episode'] == episode:
+            return ep
+    return None
+
+
+def anthology_counts(tmdb):
+    episodes = anthology_episodes(tmdb) or []
+    if not episodes:
+        return None
+    specials = control.setting('tv.specials') != 'false'
+    seasons, aired = set(), 0
+    for ep in episodes:
+        if ep['season'] == 0 and not specials:
+            continue
+        if ep['season'] > 0:
+            seasons.add(ep['season'])
+        if ep.get('aired'):
+            aired += 1
+    if not seasons:
+        return None
+    return {'seasons': max(seasons), 'aired': aired}
+
+
+def _anthology_art(meta):
+    art = {'poster': '0', 'fanart': '0', 'banner': '0', 'clearlogo': '0', 'clearart': '0', 'landscape': '0'}
+    if not meta:
+        return art
+    try:
+        data = json.loads(unquote_plus(meta))
+    except Exception:
+        return art
+    for key in art:
+        value = data.get(key)
+        if value and value != '0':
+            art[key] = value
+    return art
+
+
+def _anthology_unaired(premiered):
+    if not premiered or premiered == '0':
+        return '' if control.setting('show.noyear') == 'true' else None
+    try:
+        today = time.strftime('%Y-%m-%d')
+        if int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', today)):
+            if control.setting('showunaired') != 'true':
+                return None
+            return 'true'
+    except Exception:
+        return ''
+    return ''
+
+
+def _anthology_show_art_live(tmdb_id, original):
+    from resources.lib.modules import tmdb_utils
+    url = '%stv/%s?api_key=%s&language=en-US&append_to_response=images&include_image_language=en,null' % (
+        tmdb_utils.API_URL, int(tmdb_id), tmdb_utils._tmdb_api_key())
+    data = requests.get(url, timeout=20).json() or {}
+    poster, backdrop = data.get('poster_path') or '', data.get('backdrop_path') or ''
+    logo = tmdb_utils.artwork_from_images((data.get('images') or {}), True)[2]
+    if not logo or logo == '0':
+        logo = ''
+    if not poster and not backdrop and not logo:
+        return None
+    if original == 'true':
+        poster_url = (tmdb_utils.image_link + poster) if poster else ''
+        fanart_url = (tmdb_utils.image_link + backdrop) if backdrop else ''
+    else:
+        poster_url = (tmdb_utils.image_link % ('500', poster)) if poster else ''
+        fanart_url = (tmdb_utils.image_link % ('1280', backdrop)) if backdrop else ''
+    return {'poster': poster_url, 'fanart': fanart_url, 'clearlogo': logo}
+
+
+def _anthology_series_live(simkl_id, generation='ids'):
+    data = call_simkl('/tv/%s' % simkl_id, method='get')
+    if not isinstance(data, dict):
+        return None
+    title = (data.get('title') or '').strip()
+    poster, fanart = data.get('poster') or '', data.get('fanart') or ''
+    if not title:
+        return None
+    ids = data.get('ids') or {}
+    imdb_id = str(ids.get('imdb') or '')
+    if not imdb_id.startswith('tt') or imdb_id == 'tt0000000':
+        imdb_id = ''
+    return {
+        'title': title, 'imdb': imdb_id, 'tvdb': ids.get('tvdb') or '',
+        'poster': ('https://simkl.net/posters/%s_0.jpg' % poster) if poster else '',
+        'fanart': ('https://simkl.net/fanart/%s_0.jpg' % fanart) if fanart else '',
+    }
+
+
+def anthology_series(tmdb):
+    """Name, poster, and fanart Simkl stores for the whole series. Cached for a week."""
+    try:
+        spec = _ANTHOLOGY.get(int(tmdb))
+    except Exception:
+        return {}
+    if not spec:
+        return {}
+    series = cache.get(_anthology_series_live, 168, spec['simkl'], 'ids') or {}
+    return series if isinstance(series, dict) else {}
+
+
+def anthology_external_ids(tmdb):
+    """IMDB and TVDB on Simkl's series record. Empty when this is not one of those shows."""
+    series = anthology_series(tmdb)
+    imdb_id = str(series.get('imdb') or '')
+    if not imdb_id.startswith('tt') or imdb_id == 'tt0000000':
+        imdb_id = ''
+    return imdb_id, series.get('tvdb') or ''
+
+
+def fill_anthology_ids(tmdb, imdb, tvdb):
+    """Use the Simkl series id when TMDb left this show's IMDB id blank."""
+    imdb = str(imdb or '')
+    if imdb.startswith('tt') and imdb not in ('tt0000000', 'tt'):
+        return imdb, tvdb
+    if not is_anthology(tmdb):
+        return imdb, tvdb
+    simkl_imdb, simkl_tvdb = anthology_external_ids(tmdb)
+    if simkl_imdb:
+        imdb = simkl_imdb
+    if str(tvdb or '') in ('', '0', 'None', '0000000') and simkl_tvdb not in ('', '0', 'None', 0):
+        tvdb = str(simkl_tvdb)
+    return imdb, tvdb
+
+
+def anthology_next_episode(tmdb, watched_pairs):
+    """First unwatched episode on the Simkl series. None when every season is watched."""
+    episodes = [ep for ep in (anthology_episodes(tmdb) or []) if ep.get('season', 0) > 0]
+    if not episodes:
+        return None
+    watched = set()
+    for pair in watched_pairs or []:
+        try:
+            watched.add((int(pair[0]), int(pair[1])))
+        except Exception:
+            continue
+    for ep in episodes:
+        if (ep['season'], ep['episode']) not in watched:
+            return ep
+    return None
+
+
+def _anthology_show_name_live(tmdb_id):
+    from resources.lib.modules import tmdb_utils
+    url = '%stv/%s?api_key=%s&language=en-US' % (tmdb_utils.API_URL, int(tmdb_id), tmdb_utils._tmdb_api_key())
+    data = requests.get(url, timeout=20).json() or {}
+    name = (data.get('name') or '').strip()
+    return name or None
+
+
+def anthology_search_title(tmdb, season):
+    """TMDb title of the show Simkl treats as this season. Empty for season 1 and any other show."""
+    try:
+        parent = int(tmdb)
+        season = int(season)
+    except Exception:
+        return ''
+    spec = _ANTHOLOGY.get(parent)
+    if not spec:
+        return ''
+    show_id = (spec.get('shows') or {}).get(season)
+    try:
+        show_id = int(show_id)
+    except Exception:
+        return ''
+    if show_id == parent:
+        return ''
+    name = cache.get(_anthology_show_name_live, 168, show_id)
+    return name if isinstance(name, str) else ''
+
+
+def anthology_progress_season(tmdb, watched_pairs):
+    """Season the next episode falls in. Season 1 when nothing is watched, last season when it is finished."""
+    episodes = [ep for ep in (anthology_episodes(tmdb) or []) if ep.get('season', 0) > 0]
+    if not episodes:
+        return 1
+    watched = set()
+    for pair in watched_pairs or []:
+        try:
+            watched.add((int(pair[0]), int(pair[1])))
+        except Exception:
+            continue
+    for ep in episodes:
+        if (ep['season'], ep['episode']) not in watched:
+            return ep['season']
+    return episodes[-1]['season']
+
+
+def anthology_show_art(parent, season):
+    """Poster and fanart for the TMDb show Simkl treats as this season. Cached for a week."""
+    try:
+        show_id = (_ANTHOLOGY.get(int(parent)) or {}).get('shows', {}).get(int(season))
+    except Exception:
+        return {}
+    if not show_id:
+        return {}
+    original = 'true' if control.setting('original.artwork') == 'true' else 'false'
+    art = cache.get(_anthology_show_art_live, 168, show_id, original) or {}
+    return art if isinstance(art, dict) else {}
+
+
+def anthology_seasons(tmdb, tvshowtitle, year, imdb, meta, include_specials=True):
+    episodes = anthology_episodes(tmdb) or []
+    if not episodes:
+        return []
+    try:
+        cases = _ANTHOLOGY[int(tmdb)].get('cases') or {}
+    except Exception:
+        cases = {}
+    art = _anthology_art(meta)
+    grouped = {}
+    for ep in episodes:
+        grouped.setdefault(ep['season'], []).append(ep)
+    rows = []
+    for number in sorted(grouped, key=lambda n: (n == 0, n)):
+        if number == 0 and not include_specials:
+            continue
+        eps = grouped[number]
+        premiered = eps[0].get('premiered') or '0'
+        unaired = _anthology_unaired(premiered)
+        if unaired is None:
+            continue
+        aired = len([ep for ep in eps if ep.get('aired')])
+        runtime = eps[0].get('runtime') or 0
+        season_art = anthology_show_art(tmdb, number)
+        poster = season_art.get('poster') or art['poster']
+        fanart = season_art.get('fanart') or art['fanart']
+        rows.append({
+            'season': str(number), 'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered,
+            'status': '0', 'studio': [], 'genre': [], 'duration': str(runtime or 0), 'mpaa': '0',
+            'castwiththumb': [], 'plot': '0', 'imdb': imdb or '0', 'tmdb': str(tmdb), 'tvdb': '0',
+            'poster': poster, 'fanart': fanart, 'banner': fanart or art['banner'],
+            'clearlogo': season_art.get('clearlogo') or art['clearlogo'], 'clearart': art['clearart'],
+            'landscape': fanart or art['landscape'],
+            'unaired': unaired, 'episode_count': aired, 'aired_count': aired,
+            'simkl_case': cases.get(number) or '', 'simkl_anthology': '1',
+        })
+    return rows
+
+
+def anthology_episode_rows(tmdb, season, tvshowtitle, year, imdb, meta):
+    episodes = anthology_episodes(tmdb) or []
+    if not episodes:
+        return []
+    try:
+        season = int(season)
+    except Exception:
+        return []
+    art = _anthology_art(meta)
+    season_art = anthology_show_art(tmdb, season)
+    if season_art.get('poster'):
+        art['poster'] = season_art['poster']
+    if season_art.get('fanart'):
+        art['fanart'] = season_art['fanart']
+        art['landscape'] = season_art['fanart']
+        art['banner'] = season_art['fanart']
+    if season_art.get('clearlogo'):
+        art['clearlogo'] = season_art['clearlogo']
+    rows = []
+    for ep in episodes:
+        if ep['season'] != season:
+            continue
+        premiered = ep.get('premiered') or '0'
+        unaired = _anthology_unaired(premiered)
+        if unaired is None:
+            continue
+        title = ep.get('title') or '0'
+        rows.append({
+            'title': title, 'label': title, 'season': str(ep['season']), 'episode': str(ep['episode']),
+            'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered, 'rating': '0', 'votes': '0',
+            'director': [], 'writer': [], 'castwiththumb': '0', 'duration': str(ep.get('runtime') or 0),
+            'status': '0', 'plot': ep.get('plot') or '0', 'imdb': imdb or '0', 'tmdb': str(tmdb), 'tvdb': '0',
+            'unaired': unaired, 'thumb': ep.get('thumb') or art['fanart'], 'poster': art['poster'],
+            'fanart': art['fanart'], 'banner': art['banner'], 'clearlogo': art['clearlogo'],
+            'clearart': art['clearart'], 'landscape': art['landscape'], 'simkl_anthology': '1',
+        })
+    return rows
+
+
 def manager(name, imdb, tmdb, content):
     try:
         if not getSimklCredentialsInfo():
             return control.infoDialog('Authorise Simkl first.', sound=True)
         is_movie = content == 'movie'
         media_kind = 'movies' if is_movie else 'shows'
-        ids = _list_ids(tmdb=tmdb, imdb=imdb)
+        mapped = False
+        if not is_movie:
+            target = anthology_list_target(tmdb)
+            if target:
+                tmdb, simkl_id = target
+                imdb = None
+                mapped = True
+                ids = {'tmdb': int(tmdb), 'simkl': int(simkl_id)}
+            else:
+                ids = _list_ids(tmdb=tmdb, imdb=imdb)
+        else:
+            ids = _list_ids(tmdb=tmdb, imdb=imdb)
         if not ids:
             return control.infoDialog('Missing IDs for Simkl Lists Manager.', sound=True, icon='ERROR')
         choices = []
@@ -2957,6 +3387,8 @@ def manager(name, imdb, tmdb, content):
         _, action, status = choices[select]
         label = _STATUS_LABELS.get(status, status)
         if action == 'add':
+            if mapped and _item_in_status(media_kind, status, ids):
+                return control.infoDialog('Added to %s.' % label, heading=str(name), sound=True, icon=control.infoLabel('ListItem.Icon'))
             if is_movie:
                 post = {'movies': [{'to': status, 'ids': ids}]}
             else:

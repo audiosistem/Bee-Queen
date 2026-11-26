@@ -445,11 +445,24 @@ class Subtitles(YouTubeRequestClient):
 
             file_path = os.path.join(self.BASE_PATH, filename)
             if xbmcvfs.exists(file_path):
-                self.log.debug(('Use existing subtitle for: {lang!r}',
-                                'File: {file}'),
-                               lang=lang,
-                               file=file_path)
-                return file_path, self.FORMATS[sub_format]
+                reuse = True
+                if sub_format != 'ttml':
+                    try:
+                        with xbmcvfs.File(file_path) as sub_file:
+                            existing = sub_file.read()
+                    except (IOError, OSError):
+                        existing = ''
+                    # A previous download may have stored an HTML error page.
+                    if not existing or existing.lstrip()[:1] == '<':
+                        reuse = False
+                        if existing and existing.lstrip()[:1] == '<':
+                            xbmcvfs.delete(file_path)
+                if reuse:
+                    self.log.debug(('Use existing subtitle for: {lang!r}',
+                                    'File: {file}'),
+                                   lang=lang,
+                                   file=file_path)
+                    return file_path, self.FORMATS[sub_format]
 
         base_url = self._normalize_url(track.get('baseUrl'))
         if not base_url:
@@ -481,6 +494,12 @@ class Subtitles(YouTubeRequestClient):
         with response:
             response_text = response.text
             if not response_text:
+                return None, None
+            # Do not save an HTML error page (for example HTTP 429) as
+            # subtitles. TTML is XML and is allowed to start with '<'.
+            if response_text.lstrip()[:1] == '<' and sub_format != 'ttml':
+                self.log.warning('Subtitle response is not a subtitle file'
+                                 ' for: %r', lang)
                 return None, None
 
         output = bytearray(self._unescape(response_text),

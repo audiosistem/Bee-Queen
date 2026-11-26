@@ -2506,6 +2506,29 @@ class YouTubeDataClient(YouTubeLoginClient):
             findtext = ET_Element.findtext
             iterfind = ET_Element.iterfind
 
+            def _rss_duration(entry, find=find, ns=ns, dict_get=dict_get):
+                seconds = getattr(
+                    find(entry, 'media:group/yt:duration', ns),
+                    'get',
+                    dict_get,
+                )('seconds')
+                if not seconds:
+                    seconds = getattr(
+                        find(entry, 'media:group/media:content', ns),
+                        'get',
+                        dict_get,
+                    )('duration')
+                try:
+                    seconds = int(seconds)
+                except (TypeError, ValueError):
+                    return None
+                if seconds < 1:
+                    return None
+                # Feed durations are the real length. update_video_items
+                # subtracts 1s because Data API durations run a second long,
+                # so store that same form for the short-video filter.
+                return 'PT{0}S'.format(seconds + 1)
+
             all_items = {}
             new_cache = {}
             for item_id, feed in feeds.items():
@@ -2563,6 +2586,9 @@ class YouTubeDataClient(YouTubeLoginClient):
                                 'media:group/media:community/media:statistics',
                                 ns,
                             ), 'get', dict_get)('views', 0),
+                        },
+                        'contentDetails': {
+                            'duration': _rss_duration(item),
                         },
                         '_partial': True,
                     } for item in iterfind(root, 'atom:entry', ns)]

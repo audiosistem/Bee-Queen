@@ -19,6 +19,7 @@ try:
 except:
     pass
 
+from resources.lib.modules import cache
 from resources.lib.modules import cleantitle
 from resources.lib.modules import client
 from resources.lib.modules import control
@@ -64,6 +65,124 @@ def _release_play(token):
             control.window.clearProperty(_PLAY_ACTIVE)
     except Exception:
         pass
+
+
+def _id_text(value):
+    text = str(value or '').strip()
+    if text in ('', '0', 'None', 'none'):
+        return ''
+    return text
+
+
+def _same_series(ids, imdb, tmdb):
+    found_imdb = _id_text((ids or {}).get('imdb'))
+    found_tmdb = _id_text((ids or {}).get('tmdb'))
+    if imdb and found_imdb and found_imdb == imdb:
+        return True
+    if tmdb and found_tmdb and found_tmdb == tmdb:
+        return True
+    return False
+
+
+def broadcast_filing(title, imdb, tmdb, tvdb, year, season, episode, premiered):
+    """Use an older same-titled series when Trakt files this air date there.
+
+    TMDb sometimes splits the next season of a show into a new series and
+    calls it season 1. Trakt can still have that episode on the original
+    series, which is the numbering embed catalogs keep.
+
+    Returns {'hit': 0} when nothing changes, so a miss is cached. Returns
+    None when the lookup itself fails, so the next scrape tries again.
+    """
+    try:
+        prem = str(premiered or '')[:10]
+        if not re.match(r'^\d{4}-\d{2}-\d{2}$', prem):
+            return {'hit': 0}
+        try:
+            if int(season) != 1:
+                return {'hit': 0}
+            show_year = int(str(year)[:4])
+            ep_year = int(prem[:4])
+            want_episode = int(episode)
+        except Exception:
+            return {'hit': 0}
+        if abs(show_year - ep_year) > 1:
+            return {'hit': 0}
+        want_title = cleantitle.get(title)
+        if not want_title:
+            return {'hit': 0}
+        imdb = _id_text(imdb)
+        tmdb = _id_text(tmdb)
+        found = trakt.SearchTVShow(title) or []
+        older = []
+        seen = set()
+        for row in found:
+            show = row.get('show') or {}
+            if cleantitle.get(show.get('title')) != want_title:
+                continue
+            ids = show.get('ids') or {}
+            key = _id_text(ids.get('imdb')) or _id_text(ids.get('tmdb')) or _id_text(ids.get('trakt'))
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            if _same_series(ids, imdb, tmdb):
+                continue
+            try:
+                other_year = int(show.get('year'))
+            except Exception:
+                continue
+            if other_year >= show_year:
+                continue
+            older.append(show)
+        if not older or len(older) > 4:
+            return {'hit': 0}
+        matches = []
+        for show in older:
+            ids = show.get('ids') or {}
+            ident = _id_text(ids.get('imdb')) or _id_text(ids.get('tmdb')) or _id_text(ids.get('trakt'))
+            if not ident or not _id_text(ids.get('tmdb')):
+                continue
+            seasons = trakt.getTraktAsJson('/shows/%s/seasons?extended=full,episodes' % ident)
+            if not isinstance(seasons, list):
+                return None
+            show_hits = []
+            for season_row in seasons:
+                try:
+                    season_num = int(season_row.get('number'))
+                except Exception:
+                    continue
+                if season_num < 1:
+                    continue
+                for ep in season_row.get('episodes') or []:
+                    aired = str(ep.get('first_aired') or '')[:10]
+                    if aired != prem:
+                        continue
+                    try:
+                        episode_num = int(ep.get('number'))
+                    except Exception:
+                        continue
+                    show_hits.append((season_num, episode_num, show))
+            if len(show_hits) == 1:
+                matches.append(show_hits[0])
+            elif show_hits:
+                same_number = [hit for hit in show_hits if hit[1] == want_episode]
+                if len(same_number) == 1:
+                    matches.append(same_number[0])
+        if len(matches) != 1:
+            return {'hit': 0}
+        season_num, episode_num, show = matches[0]
+        ids = show.get('ids') or {}
+        return {
+            'hit': 1,
+            'imdb': _id_text(ids.get('imdb')) or imdb,
+            'tmdb': _id_text(ids.get('tmdb')),
+            'tvdb': _id_text(ids.get('tvdb')) or _id_text(tvdb),
+            'year': str(show.get('year') or year),
+            'season': str(season_num),
+            'episode': str(episode_num),
+        }
+    except Exception:
+        return None
 
 
 def _clear_player_without_picture():
@@ -1045,6 +1164,23 @@ class sources:
                 threads.append(workers.Thread(self.getMovieSource, title, localtitle, aliases, year, imdb, tmdb, i[0], i[1]))
         else:
             tvshowtitle, imdb, year, season, episode = cleantitle.scene_tvtitle(tvshowtitle, imdb, year, season, episode)
+            filing = cache.get(broadcast_filing, 24, tvshowtitle, imdb, tmdb, tvdb, year, season, episode, premiered)
+            if filing and filing.get('hit'):
+                imdb = filing.get('imdb') or imdb
+                tmdb = filing.get('tmdb') or tmdb
+                tvdb = filing.get('tvdb') or tvdb
+                year = filing.get('year') or year
+                season = filing.get('season') or season
+                episode = filing.get('episode') or episode
+                log_utils.log('Broadcast filing = [ title: %s | year: %s | imdb: %s | tmdb: %s | tvdb: %s | season: %s | episode: %s ]' % (tvshowtitle, year, imdb, tmdb, tvdb, season, episode))
+            try:
+                from resources.lib.modules import simkl as simkl_mod
+                if simkl_mod.getIndicatorsProvider() == 'simkl':
+                    alt = simkl_mod.anthology_search_title(tmdb, season)
+                    if alt:
+                        tvshowtitle = alt
+            except Exception:
+                pass
             self._filter_tvshowtitle = tvshowtitle
             self._filter_season = season
             self._filter_episode = episode

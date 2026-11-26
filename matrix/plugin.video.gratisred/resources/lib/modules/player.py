@@ -23,6 +23,7 @@ from resources.lib.modules import subtitles as subtitle_service
 from resources.lib.modules import simkl
 from resources.lib.modules import mdblist
 from resources.lib.modules import trakt
+from resources.lib.modules import wetrakr
 
 try:
     import resolveurl
@@ -110,14 +111,23 @@ class player(xbmc.Player):
             self._simkl_scrobble_started = False
             self._mdblist_scrobble_started = False
             self._trakt_scrobble_started = False
+            self._wetrakr_scrobble_started = False
             self._trakt_scrobble_finalized = False
             self._simkl_scrobble_finalized = False
             self._mdblist_scrobble_finalized = False
+            self._wetrakr_scrobble_finalized = False
             self._trakt_pending_stop_percent = None
             self._simkl_pending_action = None
             self._simkl_pending_percent = None
             self._mdblist_pending_action = None
             self._mdblist_pending_percent = None
+            self._wetrakr_pending_action = None
+            self._wetrakr_pending_percent = None
+            self._wetrakr_prev_point = None
+            self._wetrakr_paused = False
+            self._wetrakr_event_at = 0.0
+            self._honour_start_position = False
+            wetrakr.clear_play_recorded()
             # Do not seed from bookmark — failed/zero-time stops must not scrobble at stale resume %.
             self._last_percent = 0.0
             poster, thumb, fanart, clearlogo, clearart, discart, meta = self.getMeta(meta)
@@ -133,6 +143,16 @@ class player(xbmc.Player):
                 item.setArt({'icon': thumb, 'thumb': thumb, 'tvshow.poster': poster, 'season.poster': poster, 'fanart': fanart, 'clearlogo': clearlogo, 'clearart': clearart})
             info_tag = ListItemInfoTag(item, 'video')
             info_tag.set_info(control.metadataClean(meta))
+            try:
+                from resources.lib.modules import simkl as simkl_mod
+                self.imdb, self.tvdb = simkl_mod.fill_anthology_ids(self.tmdb, self.imdb, self.tvdb)
+                if self.imdb and str(self.imdb).startswith('tt') and self.imdb not in ('tt', 'tt0000000'):
+                    self.ids['imdb'] = self.imdb
+                if self.tvdb and str(self.tvdb) not in ('', '0', 'None', '0000000'):
+                    self.ids['tvdb'] = str(self.tvdb)
+            except Exception:
+                pass
+            info_tag.set_service_ids(self.imdb, self.tmdb, self.tvdb)
             # Playing the plugin item makes Kodi close the resolving dialog.
             # A source chosen from the results window plays the stream itself,
             # and that dialog stays up. Do the same here, after rejecting the
@@ -163,6 +183,10 @@ class player(xbmc.Player):
                 pass
             try:
                 self._trakt_scrobble_finalize()
+            except Exception:
+                pass
+            try:
+                self._wetrakr_scrobble_finalize()
             except Exception:
                 pass
             self._close_resolving_dialog()
@@ -314,6 +338,7 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._wetrakr_playback_event()
                 except:
                     pass
         elif self.content == 'movie':
@@ -324,6 +349,7 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._wetrakr_playback_event()
                     total = self._total_seconds()
                     watcher = total > 0 and (self.currentTime / total >= .92)
                     property = control.window.getProperty(pname)
@@ -340,6 +366,7 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._wetrakr_playback_event()
                     total = self._total_seconds()
                     watcher = total > 0 and (self.currentTime / total >= .92)
                     property = control.window.getProperty(pname)
@@ -459,6 +486,12 @@ class player(xbmc.Player):
         if not getattr(self, '_trakt_scrobble_started', False):
             self._trakt_scrobble_started = True
             self._trakt_scrobble('start', percent=start_pct)
+        if not getattr(self, '_wetrakr_scrobble_started', False):
+            self._wetrakr_scrobble_started = True
+            self._wetrakr_scrobble('start', percent=start_pct)
+            self._wetrakr_paused = False
+            self._wetrakr_prev_point = float(start_pct or 0)
+            self._wetrakr_event_at = time.time()
 
     def _playback_folder_is_sources(self):
         """True when the visible plugin folder is the sources / play container."""
@@ -547,6 +580,10 @@ class player(xbmc.Player):
             return '[CR]  (Trakt)'
         if source == '2' and simkl.getSimklCredentialsInfo():
             return '[CR]  (Simkl)'
+        if source == '4':
+            from resources.lib.modules import wetrakr
+            if wetrakr.getWeTrakrCredentialsInfo():
+                return '[CR]  (WeTrakr)'
         return ''
 
 
@@ -564,6 +601,107 @@ class player(xbmc.Player):
             return max(0, min(100, (current / total) * 100.0))
         except Exception:
             return 0
+
+
+    def _wetrakr_scrobble(self, action, percent=None, sync=False):
+        if simkl.getIndicatorsProvider() != 'wetrakr':
+            return
+        if percent is None:
+            percent = self._playback_percent()
+        media_type = 'movie' if self.content == 'movie' else 'episode'
+        kwargs = {
+            'tmdb': self.tmdb if self.tmdb not in (None, '0') else None,
+            'imdb': self.imdb if self.imdb not in (None, '0') else None,
+            'season': self.season,
+            'episode': self.episode,
+            'title': self.title,
+            'year': self.year,
+        }
+        args = (action, media_type, percent)
+        try:
+            if sync:
+                wetrakr.wetrakr_scrobble(*args, **kwargs)
+            else:
+                threading.Thread(target=wetrakr.wetrakr_scrobble, args=args, kwargs=kwargs).start()
+        except Exception:
+            pass
+
+
+    def _wetrakr_position_is_seek_glitch(self):
+        # After a forward seek Kodi can report the start for one sample.
+        # A rewind onto that spot is a real position.
+        if getattr(self, '_honour_start_position', False):
+            try:
+                if float(self.currentTime or 0) >= 10:
+                    self._honour_start_position = False
+            except Exception:
+                pass
+            return False
+        try:
+            current = float(self.currentTime or 0)
+            prev = getattr(self, '_wetrakr_prev_point', None)
+            prev_point = float(prev) if prev is not None else 0.0
+        except Exception:
+            return False
+        return current < 10 and prev_point >= 8
+
+
+    def _wetrakr_playback_event(self):
+        # Pause is sent from onPlayBackPaused. Resume, and a jump of 8% or
+        # more, send start so Now Playing moves. Steady playback does not.
+        if simkl.getIndicatorsProvider() != 'wetrakr':
+            return
+        if wetrakr.play_recorded():
+            return
+        try:
+            paused = bool(control.condVisibility('Player.Paused'))
+        except Exception:
+            paused = False
+        point = float(getattr(self, '_last_percent', 0) or 0)
+        if self._wetrakr_position_is_seek_glitch():
+            return
+        prev = getattr(self, '_wetrakr_prev_point', None)
+        was_paused = bool(getattr(self, '_wetrakr_paused', False))
+        if paused:
+            self._wetrakr_paused = True
+            self._wetrakr_prev_point = point
+            return
+        action = None
+        if was_paused:
+            action = 'start'
+        elif prev is not None and abs(point - float(prev)) >= 8:
+            action = 'start'
+        if not action:
+            self._wetrakr_prev_point = point
+            self._wetrakr_paused = False
+            return
+        now = time.time()
+        if now - float(getattr(self, '_wetrakr_event_at', 0) or 0) < 2:
+            return
+        self._wetrakr_paused = False
+        self._wetrakr_prev_point = point
+        self._wetrakr_event_at = now
+        self._wetrakr_scrobble('start', percent=point)
+
+
+    def _wetrakr_scrobble_finalize(self):
+        if getattr(self, '_wetrakr_scrobble_finalized', False):
+            return
+        self._wetrakr_scrobble_finalized = True
+        if simkl.getIndicatorsProvider() != 'wetrakr':
+            return
+        # A watched mark at 92% already recorded the play. Cancel the session
+        # so stop does not record it again. script.wetrakr owns it when deferred.
+        if wetrakr.play_recorded() or wetrakr.wetrakr_scrobble_deferred():
+            self._wetrakr_scrobble('cancel', percent=0, sync=True)
+            wetrakr.clear_play_recorded()
+            return
+        action, pct = self._pending_stop_action(
+            getattr(self, '_wetrakr_pending_action', None),
+            getattr(self, '_wetrakr_pending_percent', None))
+        if not action:
+            return
+        self._wetrakr_scrobble(action, percent=pct, sync=True)
 
 
     def _simkl_scrobble(self, action, percent=None, sync=False):
@@ -1014,6 +1152,7 @@ class player(xbmc.Player):
         self._simkl_scrobble_finalize()
         self._mdblist_scrobble_finalize()
         self._trakt_scrobble_finalize()
+        self._wetrakr_scrobble_finalize()
 
 
     def _notify_stopped(self):
@@ -1060,6 +1199,21 @@ class player(xbmc.Player):
             self._simkl_scrobble('pause', percent=percent)
             self._mdblist_scrobble('pause', percent=percent)
             self._trakt_scrobble('pause', percent=percent)
+            self._wetrakr_scrobble('pause', percent=percent)
+            self._wetrakr_paused = True
+            self._wetrakr_prev_point = float(percent)
+            self._wetrakr_event_at = time.time()
+
+
+    def onPlayBackSeek(self, time, seekOffset):
+        # time is milliseconds. A rewind to the start is not the 0% seek glitch.
+        if getattr(self, '_playback_released', False):
+            return
+        try:
+            seconds = float(time) / 1000.0
+        except Exception:
+            return
+        self._honour_start_position = seconds < 10
 
 
     def onPlayBackStopped(self):
@@ -1083,12 +1237,16 @@ class player(xbmc.Player):
                 self._simkl_pending_percent = 100
                 self._mdblist_pending_action = 'stop'
                 self._mdblist_pending_percent = 100
+                self._wetrakr_pending_action = 'stop'
+                self._wetrakr_pending_percent = 100
             elif percent >= 1:
                 self._trakt_pending_stop_percent = percent
                 self._simkl_pending_action = 'pause'
                 self._simkl_pending_percent = percent
                 self._mdblist_pending_action = 'pause'
                 self._mdblist_pending_percent = percent
+                self._wetrakr_pending_action = 'pause'
+                self._wetrakr_pending_percent = percent
             else:
                 # Failed open / zero progress — clear Playing now at 1%, never bookmark resume %.
                 self._trakt_pending_stop_percent = 1

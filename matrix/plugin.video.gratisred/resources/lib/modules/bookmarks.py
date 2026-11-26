@@ -238,6 +238,10 @@ def get_resume(media_type, imdb, season, episode, local=False, tmdb=None):
         from resources.lib.modules import mdblist
         if mdblist.getMdblistCredentialsInfo():
             return _mdblist_resume(media_type, imdb, season, episode, tmdb=tmdb)
+    if source == '4' and local == False:
+        from resources.lib.modules import wetrakr
+        if wetrakr.getWeTrakrCredentialsInfo():
+            return wetrakr.resume_point(media_type, imdb, season, episode, tmdb=tmdb)
     try:
         sql_select = "SELECT * FROM bookmarks WHERE imdb = '%s'" % imdb
         if media_type == 'episode':

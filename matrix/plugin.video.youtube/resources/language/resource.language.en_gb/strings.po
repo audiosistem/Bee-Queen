@@ -1608,3 +1608,7 @@ msgstr ""
 msgctxt "#30825"
 msgid "Allow automatic DRC"
 msgstr ""
+
+msgctxt "#30826"
+msgid "HTTP server port was unavailable, now using port %s"
+msgstr ""

@@ -12,22 +12,23 @@ from resources.lib.modules import source_utils
 
 API = 'https://new.vidnest.fun'
 SITE = 'https://vidnest.fun'
-# Current vidnest.fun player (22efd2ae7da60c3f.js). Request query _n, then AES-GCM.
-_SECRET = 'F9k2mR8vL4qP7wY1zN0fG3bS6tH5jC8d_x4R7vN2mP9qL1'
+# vidnest.fun player, Nov 2026. Request query _n, then AES-GCM v2.
+_SECRET = 'K3p8vQ2mX9rL5wZ0fN7bG1sH4tJ6dC9_y8S3wM1nQ5pL2'
 _ALPH = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/='
 _TABLE = dict((c, i) for i, c in enumerate(_ALPH))
 # slug, label, response shape. Paths match the current vidnest.fun player.
-# HollyMovieHD (sigma) is already its own scraper. Delta repeats AllMovies.
+# Sigma (HollyMovieHD) is already its own scraper. Zeta's path 404s.
 _PROVIDERS = (
     ('yflix', 'Catflix', 'url_only'),
     ('rogflix', 'Filxer', 'url_only'),
     ('vidzee', 'Gama', 'streams_lang'),
-    ('videasy', 'Alfa', 'url_only'),
+    ('ophim', 'Lamda', 'streams_lang'),
+    ('flixhq', 'Beta', 'url_only'),
+    ('onehd', 'Alfa', 'streams_lang'),
+    ('rpmvid', 'Prime', 'streams_lang'),
     ('klikxxi', 'Ophim', 'sources'),
-    ('vidxyz', 'Beta', 'streams_lang'),
-    ('vidrock', 'Prime', 'sources'),
-    ('allmovies', 'AllMovies', 'streams_lang'),
-    ('vidlink', 'VidLink', 'vidlink'),
+    ('allmovies', 'Delta', 'streams_lang'),
+    ('vidlink', 'Hexa', 'vidlink'),
 )
 
 

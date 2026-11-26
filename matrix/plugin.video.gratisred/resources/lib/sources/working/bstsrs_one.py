@@ -26,6 +26,7 @@ from resources.lib.modules import cleantitle
 from resources.lib.modules import client
 from resources.lib.modules import decryption
 from resources.lib.modules import scrape_sources
+from resources.lib.modules import source_utils
 #from resources.lib.modules import log_utils
 
 
@@ -95,27 +96,27 @@ class source:
             if not html:
                 return self.results
 
-            blocks = re.findall(
-                r"(?:class=['\"]embed-selector['\"][^>]*>.*?)?dbneg\(['\"]([^'\"]+)['\"]\).*?domain=([^'\"&<> ]+)",
-                html,
-                re.DOTALL,
-            )
-            if not blocks:
-                blocks = [(c, '') for c in re.findall(r"dbneg\(['\"]([^'\"]+)['\"]\)", html)]
-
-            for coded, host in blocks:
+            for match in re.finditer(r"dbneg\(['\"]([^'\"]+)['\"]\)", html):
                 try:
+                    coded = match.group(1)
+                    window = source_utils.dbneg_embed_window(html, match.start(), match.end())
+                    host = ''
+                    found = re.search(r'domain=([^\'\"&<> ]+)', window)
+                    if found:
+                        host = found.group(1)
+                    quality = source_utils.html_advertised_quality(window)
                     link = self._dbneg(coded)
                     if not link or not link.startswith('http'):
                         continue
-                    items = scrape_sources.process(hostDict, link, host=host or None)
+                    items = scrape_sources.process(hostDict, link, host=host or None, quality=quality)
                     if items:
                         for item in items:
                             if scrape_sources.check_host_limit(item['source'], self.results):
                                 continue
                             self.results.append(item)
                     else:
-                        item = scrape_sources.make_item(hostDict, link, host=host or None, prep=True)
+                        item = scrape_sources.make_item(
+                            hostDict, link, host=host or None, prep=True, quality=quality)
                         if item and not scrape_sources.check_host_limit(item['source'], self.results):
                             self.results.append(item)
                 except Exception:

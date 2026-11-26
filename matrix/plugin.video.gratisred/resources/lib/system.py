@@ -103,6 +103,23 @@ def router(_argv):
         simkl.revokeSimkl(reopen_settings=reopen)
 
 
+    elif action == 'auth_wetrakr':
+        from resources.lib.modules import wetrakr
+        reopen = (params.get('source') or '').lower() == 'settings'
+        wetrakr.authWeTrakr(reopen_settings=reopen)
+
+
+    elif action == 'revoke_wetrakr':
+        from resources.lib.modules import wetrakr
+        reopen = (params.get('source') or '').lower() == 'settings'
+        wetrakr.revokeWeTrakr(reopen_settings=reopen)
+
+
+    elif action == 'refresh_wetrakr_cache':
+        from resources.lib.modules import wetrakr
+        wetrakr.refreshWeTrakrCache()
+
+
     elif action == 'refresh_simkl_cache':
         from resources.lib.modules import simkl
         simkl.refreshSimklCache()
@@ -133,6 +150,11 @@ def router(_argv):
     elif action == 'simkl_list_sort':
         from resources.lib.modules import simkl
         simkl.choose_list_sort(params.get('media'), params.get('status'), label=params.get('label'))
+
+
+    elif action == 'wetrakr_list_sort':
+        from resources.lib.modules import wetrakr
+        wetrakr.choose_list_sort(params.get('media'), params.get('status'), label=params.get('label'))
 
 
     elif action == 'trakt_list_sort':
@@ -327,7 +349,7 @@ def router(_argv):
 
     elif action == 'episodes':
         from resources.lib.indexers import episodes
-        episodes.episodes().get(tvshowtitle, year, imdb, tmdb, meta, season, episode)
+        episodes.episodes().get(tvshowtitle, year, imdb, tmdb, meta, season, episode, simkl_anthology=params.get('simkl_anthology'))
 
 
     elif action == 'episodes_playcount':
@@ -490,6 +512,11 @@ def router(_argv):
         navigator.navigator().movieSimkl()
 
 
+    elif action == 'movies_wetrakr_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().movieWeTrakr()
+
+
     elif action == 'movies_trakt_moviemosts':
         from resources.lib.indexers import navigator
         navigator.navigator().movieMosts()
@@ -565,6 +592,37 @@ def router(_argv):
         navigator.navigator().mytraktlists(params.get('kind') or 'user')
 
 
+    elif action == 'my_wetrakr_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().mywetrakr()
+
+
+    elif action == 'my_wetrakr_movies_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().mywetrakrmovies()
+
+
+    elif action == 'my_wetrakr_tvshows_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().mywetrakrtvshows()
+
+
+    elif action == 'my_wetrakr_lists':
+        from resources.lib.indexers import navigator
+        navigator.navigator().mywetrakrlists()
+
+
+    elif action == 'wetrakr_public_lists_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().wetrakrPublicListsMenu(params.get('media') or 'movies')
+
+
+    elif action == 'wetrakr_public_lists':
+        from resources.lib.indexers import navigator
+        navigator.navigator().wetrakrPublicLists(
+            params.get('kind') or 'trending', params.get('page') or '1', params.get('media') or 'movies')
+
+
     elif action == 'my_mdblist_lists':
         from resources.lib.indexers import navigator
         navigator.navigator().mymdblistlists(params.get('kind') or 'user')
@@ -580,6 +638,11 @@ def router(_argv):
     elif action == 'trakt_mixed':
         from resources.lib.modules import mixed_lists
         mixed_lists.open_trakt_mixed(url)
+
+
+    elif action == 'wetrakr_mixed':
+        from resources.lib.modules import mixed_lists
+        mixed_lists.open_wetrakr_mixed(url)
 
 
     elif action == 'tmdb_mixed':
@@ -637,7 +700,7 @@ def router(_argv):
 
     elif action == 'seasons':
         from resources.lib.indexers import episodes
-        episodes.seasons().get(tvshowtitle, year, imdb, tmdb, meta)
+        episodes.seasons().get(tvshowtitle, year, imdb, tmdb, meta, simkl_anthology=params.get('simkl_anthology'))
 
 
     elif action == 'service':
@@ -690,6 +753,11 @@ def router(_argv):
         simkl.manager(name, imdb, tmdb, content)
 
 
+    elif action == 'wetrakr_manager':
+        from resources.lib.modules import wetrakr
+        wetrakr.manager(name, imdb, tmdb, content)
+
+
     elif action == 'mdblist_manager':
         from resources.lib.modules import mdblist
         mdblist.manager(name, imdb, tmdb, content)
@@ -717,7 +785,7 @@ def router(_argv):
 
     elif action == 'tvshows_playcount':
         from resources.lib.modules import playcount
-        playcount.tvshows(name, imdb, tmdb, season, query)
+        playcount.tvshows(name, imdb, tmdb, season, query, simkl_anthology=params.get('simkl_anthology'))
 
 
     elif action == 'tvshows_tmdb_menu':
@@ -803,6 +871,11 @@ def router(_argv):
     elif action == 'tvshows_simkl_menu':
         from resources.lib.indexers import navigator
         navigator.navigator().tvSimkl()
+
+
+    elif action == 'tvshows_wetrakr_menu':
+        from resources.lib.indexers import navigator
+        navigator.navigator().tvWeTrakr()
 
 
     elif action == 'tvshows_trakt_showmosts':

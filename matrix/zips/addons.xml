@@ -951,9 +951,9 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.0" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.5" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <requires>
-        <import addon="script.gratisred.artwork" version="1.0.6" />
+        <import addon="script.gratisred.artwork" version="1.0.7" />
         <import addon="script.module.kodi-six" />
         <import addon="script.module.requests" />
         <import addon="script.module.resolveurl" />
@@ -962,12 +962,13 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
         <import addon="plugin.video.youtube" optional="true" />
         <import addon="script.simkl" optional="true" />
         <import addon="script.trakt" optional="true" />
+        <import addon="script.wetrakr" optional="true" />
         <import addon="service.mdblist-scrobbler" optional="true" />
     </requires>
     <extension point="xbmc.python.pluginsource" library="main.py">
         <provides>video</provides>
     </extension>
-    
+    <extension library="service.py" point="xbmc.service" start="startup" />
     <extension point="xbmc.addon.metadata">
         <summary lang="en">Free and non-Debrid Movies, TV Shows and Anime</summary>
         <description lang="en">For more links, go to:[CR][CR]* Tools &gt; Settings &gt; Provider Settings &gt; Enable ALL Providers &gt; OK[CR][CR]* Tools &gt; Settings &gt; Playback Settings &gt; disable Remove Duplicate Sources &gt; OK</description>
@@ -978,12 +979,9 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-11-13
-[B]- Summary of v2.1.0 (see Tools &gt; Changelog for the detail):[/B]
- * Trakt Continue Watching, History, and calendars now name this add-on
- * Continue Watching asks Trakt for season progress again, and does not treat a list with no seasons as empty
- * History loads more of your recent watches, in pages Trakt allows
- * If Trakt is busy, the add-on waits the full time it asks for before trying again</news>
+        <news>2026-11-25
+[B]- Summary of v2.1.5 (see Tools &gt; Changelog for the detail):[/B]
+ * Simkl: a show TMDb splits and Simkl keeps as one series opens from a Simkl list with every season Simkl stores</news>
         <assets>
             <icon>resources/images/icon.png</icon>
             <fanart>resources/images/fanart.jpg</fanart>
@@ -2346,7 +2344,7 @@ In addition to what livestreams allowed you to do, you can now,
             <icon>icon.png</icon>
         </assets>
     </extension>
-</addon><addon id="plugin.video.youtube" name="YouTube" version="7.4.4rw+unofficial.3" provider-name="anxdpanic, bromix, MoojMidge, [COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="plugin.video.youtube" name="YouTube" version="7.4.4rw+unofficial.4" provider-name="anxdpanic, bromix, MoojMidge, [COLOR red]The Red Wizard[/COLOR]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.27.1" />
@@ -2463,7 +2461,17 @@ In addition to what livestreams allowed you to do, you can now,
         <disclaimer lang="vi_VN">Plugin này không được xác nhận bởi Google</disclaimer>
         <disclaimer lang="zh_CN">此插件未被谷歌认可</disclaimer>
         <disclaimer lang="zh_TW">此附加元件未由Google支持</disclaimer>
-    <news>## v7.4.4rw+unofficial.3
+    <news>## v7.4.4rw+unofficial.4
+### Fixed
+- Keep different audio codecs and channel layouts in their own AdaptationSets
+- Close deferred storage when a plugin call ends instead of waiting on its timer
+- Keep Recommendations when channelId is a list after a quota error
+- Use subscription feed durations for the short-video filter
+- Use another HTTP server port when the configured port cannot be bound
+- Use an MPEG-DASH manifest for audio-only playback so the original track is selected
+- Discard subtitle downloads that are an HTML error page
+
+## v7.4.4rw+unofficial.3
 ### Fixed
 - Exclude Android VR adaptive streams; the Pico profile refresh does not restore usable DASH URLs
 - Close the HTTP proxy listening socket on shutdown so a leaked listener cannot keep the port
@@ -3957,7 +3965,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
             <icon>icon.png</icon>
         </assets>
     </extension>
-</addon><addon id="script.gratisred.artwork" name="[COLOR red]Gratis Red Artwork[/COLOR]" version="1.0.6" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="script.gratisred.artwork" name="[COLOR red]Gratis Red Artwork[/COLOR]" version="1.0.7" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <extension point="xbmc.python.module" library="lib" />
     <extension point="xbmc.addon.metadata">
         <summary lang="en">Gratis Red Artwork</summary>
@@ -3968,8 +3976,8 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-10-07
- * Added punchplay.png and wetrakr.png for all themes (thanks Knuckles)</news>
+        <news>2026-11-21
+ * Edited punchplay.png, tmdb.png and wetrakr.png for Transparent theme</news>
         <assets>
             <icon>icon.png</icon>
 			<fanart>fanart.jpg</fanart>

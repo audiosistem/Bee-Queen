@@ -1,3 +1,7 @@
+v1.0.7 (2026-11-21)
+- Edited punchplay.png, tmdb.png and wetrakr.png for Transparent theme.
+- Removed obsolete lib theme packages.
+
 v1.0.6 (2026-10-07)
 - Added punchplay.png and wetrakr.png for all themes (thanks Knuckles).
 

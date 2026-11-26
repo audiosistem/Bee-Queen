@@ -19,6 +19,18 @@ def syncTraktLibrary():
         pass
 
 
+def syncWeTrakrWatched():
+    try:
+        from resources.lib.modules import wetrakr
+        if wetrakr.syncWeTrakrWatched(silent=True, force_update=False):
+            log_utils.log('WeTrakr Watched Sync Successful.')
+        else:
+            log_utils.log('WeTrakr Watched Sync Skipped.')
+    except Exception:
+        log_utils.log('WeTrakr Watched Sync Failed.', 1)
+        pass
+
+
 def syncMdblistWatched():
     try:
         from resources.lib.modules import mdblist
@@ -90,6 +102,19 @@ try:
 except Exception:
     log_utils.log('Force 2.0.5 providers failed.', 1)
 
+# New providers in 2.1.2. Set once so an update turns them on. A later
+# untick is left alone.
+_NEW_PROVIDERS_213 = (
+    'jupiter', 'movieuniverse',
+)
+try:
+    if control.setting('providers.forced.213') != 'true':
+        for _name in _NEW_PROVIDERS_213:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.213', 'true')
+except Exception:
+    log_utils.log('Force 2.1.2 providers failed.', 1)
+
 
 # Enable Fanart.tv Artwork. Set once so an update turns it on. A later untick is left alone.
 try:
@@ -103,6 +128,13 @@ except Exception:
 try:
     from resources.lib.apis import opensubs_api
     opensubs_api.ensure_api_key_migrated()
+except Exception:
+    pass
+
+
+try:
+    from resources.lib.modules.source_results import remove_playback_keymap
+    remove_playback_keymap()
 except Exception:
     pass
 
@@ -150,6 +182,21 @@ try:
             syncSimklWatched()
 except Exception:
     log_utils.log('Simkl Watched Sync Failed.', 1)
+    pass
+
+
+try:
+    if control.setting('wetrakr.sync') == 'true':
+        synctime = control.setting('wetrakr.synctime') or '0'
+        if int(synctime) > 0:
+            timeout = 3600 * int(synctime)
+            log_utils.log('WeTrakr Watched Sync Delayed: ' + str(synctime) + ' Hours.')
+            schedWeTrakr = threading.Timer(timeout, syncWeTrakrWatched)
+            schedWeTrakr.start()
+        else:
+            syncWeTrakrWatched()
+except Exception:
+    log_utils.log('WeTrakr Watched Sync Failed.', 1)
     pass
 
 

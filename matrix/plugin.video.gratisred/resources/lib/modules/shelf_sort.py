@@ -20,6 +20,8 @@ SORT_CHOICES = (
     ('year:asc', 'Year (oldest)'),
     ('release_date:desc', 'Release Date (newest)'),
     ('release_date:asc', 'Release Date (oldest)'),
+    ('rank:asc', 'Rank (top first)'),
+    ('rank:desc', 'Rank (bottom first)'),
     ('random', 'Random'),
 )
 
@@ -33,18 +35,24 @@ SHELF_LABELS = {
     'watchlist': 'Watchlist',
     'favorites': 'Favorites',
     'watched': 'Watched',
+    'waiting': 'Waiting',
+    'paused': 'Paused',
+    'playing': 'Playing',
+    'rated': 'Rated',
 }
 
 SIMKL_SORTABLE = frozenset(('plantowatch', 'watching', 'completed', 'hold', 'dropped'))
 TRAKT_SORTABLE = frozenset(('collection', 'watchlist', 'favorites'))
 TMDB_SORTABLE = frozenset(('favorites', 'watchlist'))
 MDBLIST_SORTABLE = frozenset(('watchlist', 'collection', 'dropped', 'watched'))
+WETRAKR_SORTABLE = frozenset(('plantowatch', 'watching', 'waiting', 'paused', 'watched', 'dropped', 'favorites', 'rated'))
 
 _PROVIDER_BRAND = {
     'simkl': 'Simkl',
     'trakt': 'Trakt',
     'tmdb': 'TMDb',
     'mdblist': 'MDBList',
+    'wetrakr': 'WeTrakr',
 }
 
 _PERSONAL_PREFIX = 'ulist_'
@@ -54,11 +62,22 @@ def offers_release_date(provider, shelf=None, media=None):
     """True when the row already carries a release day, before metadata runs."""
     if media == 'episodes':
         return False
+    if provider == 'wetrakr':
+        return True
     if provider == 'simkl':
         return is_personal_shelf(shelf)
     if provider == 'mdblist':
         return shelf == 'watchlist' or is_personal_shelf(shelf)
     return provider in ('trakt', 'tmdb')
+
+
+def offers_rank(provider, shelf=None):
+    """True when Trakt sends a drag-order rank. Library / collection does not."""
+    if provider != 'trakt':
+        return False
+    if is_personal_shelf(shelf):
+        return True
+    return shelf in ('watchlist', 'favorites')
 
 
 def sort_choices_for(provider, shelf=None, media=None):
@@ -69,11 +88,13 @@ def sort_choices_for(provider, shelf=None, media=None):
     # and Watched, and episode lists, only have a year or an id.
     choices = SORT_CHOICES
     drop_added = provider == 'tmdb' or (
-        provider in ('simkl', 'mdblist') and is_personal_shelf(shelf))
+        provider in ('simkl', 'mdblist', 'wetrakr') and is_personal_shelf(shelf))
     if drop_added:
         choices = tuple(c for c in choices if not str(c[0]).startswith('date_added'))
     if not offers_release_date(provider, shelf, media):
         choices = tuple(c for c in choices if not str(c[0]).startswith('release_date'))
+    if not offers_rank(provider, shelf):
+        choices = tuple(c for c in choices if not str(c[0]).startswith('rank'))
     return choices
 
 
@@ -211,6 +232,13 @@ def sort_items(items, provider, media, shelf, sortable=None):
             return sorted(items, key=lambda i: _year_key(i.get('year')), reverse=reverse)
         if field == 'release_date':
             return sorted(items, key=lambda i: _release_key(i, reverse), reverse=reverse)
+        if field == 'rank':
+            def _rank_key(i):
+                try:
+                    return int(i.get('rank') or 0)
+                except Exception:
+                    return 0
+            return sorted(items, key=_rank_key, reverse=reverse)
         return list(items)
     except Exception:
         return list(items)

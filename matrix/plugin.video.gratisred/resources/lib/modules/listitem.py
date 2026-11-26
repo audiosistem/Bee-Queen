@@ -218,7 +218,35 @@ class _ListItemInfoTagVideo(_ListItemInfoTag):
 
     def set_unique_ids(self, unique_ids: dict, default_id: str = None):
         """ Wrapper for compatibility with Matrix ListItem.setUniqueIDs() method """
-        self._info_tag.setUniqueIDs({k: f'{v}' for k, v in unique_ids.items()}, default_id)
+        cleaned = {k: f'{v}' for k, v in unique_ids.items()}
+        if default_id:
+            self._info_tag.setUniqueIDs(cleaned, default_id)
+        else:
+            self._info_tag.setUniqueIDs(cleaned)
+
+    def set_service_ids(self, imdb=None, tmdb=None, tvdb=None):
+        """Store the ids a ratings bar reads. Blank and placeholder ids are left off.
+
+        The bar reads the IMDb id. The TMDb id is stored beside it.
+        """
+        ids = {}
+        for key, value in (('imdb', imdb), ('tmdb', tmdb), ('tvdb', tvdb)):
+            text = '' if value is None else str(value).strip()
+            if not text or text in ('0', 'None', 'null'):
+                continue
+            if key == 'imdb':
+                if not text.startswith('tt') or text in ('tt', 'tt0000000'):
+                    continue
+            elif not text.isdigit():
+                continue
+            ids[key] = text
+        if ids:
+            self.set_unique_ids(ids)
+            if ids.get('imdb'):
+                self._info_tag.setIMDBNumber(ids['imdb'])
+        if ids.get('tmdb'):
+            self._listitem.setProperty('TMDb_ID', ids['tmdb'])
+            self._listitem.setProperty('tmdb', ids['tmdb'])
 
 
 class _ListItemInfoTagMusic(_ListItemInfoTag):

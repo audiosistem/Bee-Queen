@@ -29,6 +29,7 @@ HOSTS = {
     'player.vidlove.cc': 'vidlove',
     'vixsrc.to': 'vixsrc',
     '2embed.cc': 'twoembed', 'www.2embed.cc': 'twoembed',
+    'vidsrc.buzz': 'twoembed', 'videm.buzz': 'twoembed',
 }
 
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.0" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+<addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.5" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <requires>
-        <import addon="script.gratisred.artwork" version="1.0.6"/>
+        <import addon="script.gratisred.artwork" version="1.0.7"/>
         <import addon="script.module.kodi-six"/>
         <import addon="script.module.requests"/>
         <import addon="script.module.resolveurl"/>
@@ -10,12 +10,13 @@
         <import addon="plugin.video.youtube" optional="true"/>
         <import addon="script.simkl" optional="true"/>
         <import addon="script.trakt" optional="true"/>
+        <import addon="script.wetrakr" optional="true"/>
         <import addon="service.mdblist-scrobbler" optional="true"/>
     </requires>
     <extension point="xbmc.python.pluginsource" library="main.py">
         <provides>video</provides>
     </extension>
-    <!--<extension library="service.py" point="xbmc.service" start="startup"/>-->
+    <extension library="service.py" point="xbmc.service" start="startup"/>
     <extension point="xbmc.addon.metadata">
         <summary lang="en">Free and non-Debrid Movies, TV Shows and Anime</summary>
         <description lang="en">For more links, go to:[CR][CR]* Tools > Settings > Provider Settings > Enable ALL Providers > OK[CR][CR]* Tools > Settings > Playback Settings > disable Remove Duplicate Sources > OK</description>
@@ -26,12 +27,9 @@
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-11-13
-[B]- Summary of v2.1.0 (see Tools > Changelog for the detail):[/B]
- * Trakt Continue Watching, History, and calendars now name this add-on
- * Continue Watching asks Trakt for season progress again, and does not treat a list with no seasons as empty
- * History loads more of your recent watches, in pages Trakt allows
- * If Trakt is busy, the add-on waits the full time it asks for before trying again</news>
+        <news>2026-11-25
+[B]- Summary of v2.1.5 (see Tools > Changelog for the detail):[/B]
+ * Simkl: a show TMDb splits and Simkl keeps as one series opens from a Simkl list with every season Simkl stores</news>
         <assets>
             <icon>resources/images/icon.png</icon>
             <fanart>resources/images/fanart.jpg</fanart>

@@ -622,6 +622,8 @@ class movies:
                     if 'movie' in i and isinstance(i.get('movie'), dict):
                         row = dict(i['movie'])
                         row['collected_at'] = i.get('listed_at') or i.get('collected_at') or i.get('last_collected_at') or ''
+                        if i.get('rank') not in (None, ''):
+                            row['rank'] = i.get('rank')
                         if i.get('paused_at'):
                             row['paused_at'] = i.get('paused_at')
                         if i.get('progress') not in (None, ''):
@@ -698,6 +700,11 @@ class movies:
                         paused_at = re.sub(r'[^0-9]+', '', str(paused_at))
                     collected_at = item.get('collected_at') or ''
                     entry = {'title': title, 'originaltitle': title, 'year': year, 'imdb': imdb, 'tmdb': tmdb, 'tvdb': '0', 'next': next, 'paused_at': paused_at, 'collected_at': collected_at, 'release_date': item.get('released') or ''}
+                    if item.get('rank') not in (None, ''):
+                        try:
+                            entry['rank'] = int(item.get('rank') or 0)
+                        except Exception:
+                            pass
                     if '_mix' in item:
                         entry['_mix'] = item['_mix']
                         entry['_kind'] = 'movie'
@@ -1312,6 +1319,36 @@ class movies:
                     tvpassport.listings().stations_movies_list(rest)
                 return self.list
             self._list_key = str(url or '')
+            if url and str(url).startswith('wetrakr_'):
+                from resources.lib.modules import wetrakr as wetrakr_mod
+                key = str(url)
+                base, page = control.list_page(key)
+                self._list_key = base
+                if base in ('wetrakr_trending', 'wetrakr_popular', 'wetrakr_toprated'):
+                    self.list = wetrakr_mod.directory_discover('movies', base, page)
+                elif base == 'wetrakr_playing':
+                    self.cacheToDisc = False
+                    self.list = wetrakr_mod.directory_playing_movies()
+                    if idx == True:
+                        self.list = control.page_items(self.list, page, base)
+                elif base.startswith('wetrakr_list_') or base.startswith('wetrakr_public_'):
+                    public = base.startswith('wetrakr_public_')
+                    list_id = base[len('wetrakr_public_' if public else 'wetrakr_list_'):]
+                    self.list = wetrakr_mod.directory_list(list_id, 'movies', public=public)
+                    if idx == True:
+                        self.list = control.page_items(self.list, page, base)
+                else:
+                    status = base[len('wetrakr_'):]
+                    self.list = wetrakr_mod.directory_movies(status)
+                    if idx == True:
+                        self.list = control.page_items(self.list, page, base)
+                if not self.list:
+                    self.cacheToDisc = False
+                if idx == True:
+                    self.worker()
+                if idx == True and create_directory == True:
+                    self.movieDirectory(self.list)
+                return self.list
             if url and str(url).startswith('simkl_'):
                 from resources.lib.modules import simkl as simkl_mod
                 key = str(url)
@@ -1496,9 +1533,11 @@ class movies:
         addonFanart = control.addonFanart()
         from resources.lib.modules import simkl as simkl_mod
         from resources.lib.modules import mdblist as mdblist_mod
+        from resources.lib.modules import wetrakr as wetrakr_mod
         traktCredentials = trakt.getTraktCredentialsInfo()
         simklCredentials = simkl_mod.getSimklCredentialsInfo()
         mdblistCredentials = mdblist_mod.getMdblistCredentialsInfo()
+        wetrakrCredentials = wetrakr_mod.getWeTrakrCredentialsInfo()
         tmdbCredentials = tmdb_utils.getTMDbCredentialsInfo()
         isPlayable = True if not 'plugin' in control.infoLabel('Container.PluginName') else False
         indicators = playcount.getMovieIndicators()#refresh=True) if action == 'movies' else playcount.getMovieIndicators()
@@ -1510,6 +1549,8 @@ class movies:
             watchedMenu, unwatchedMenu = 'Watched in Simkl', 'Unwatched in Simkl'
         elif _ind == 'mdblist':
             watchedMenu, unwatchedMenu = 'Watched in MDBList', 'Unwatched in MDBList'
+        elif _ind == 'wetrakr':
+            watchedMenu, unwatchedMenu = 'Watched in WeTrakr', 'Unwatched in WeTrakr'
         else:
             watchedMenu, unwatchedMenu = 'Watched in Gratis Red', 'Unwatched in Gratis Red'
         nextMenu = '[I]Next Page[/I]'
@@ -1564,6 +1605,8 @@ class movies:
                     cm.append(('TMDb Lists Manager', 'RunPlugin(%s?action=tmdb_manager&name=%s&tmdb=%s&content=movie)' % (sysaddon, sysname, tmdb)))
                 if traktCredentials == True:
                     cm.append(('Trakt Lists Manager', 'RunPlugin(%s?action=trakt_manager&name=%s&imdb=%s&tmdb=%s&content=movie)' % (sysaddon, sysname, imdb, tmdb)))
+                if wetrakrCredentials == True:
+                    cm.append(('WeTrakr Lists Manager', 'RunPlugin(%s?action=wetrakr_manager&name=%s&imdb=%s&tmdb=%s&content=movie)' % (sysaddon, sysname, imdb, tmdb)))
                 libtools.append_movie_library_cm(cm, sysaddon, movie_library, sysname, title, year, imdb, tmdb)
                 if action == 'movieFavorites':
                     cm.append(('Remove from MyFavorites', 'RunPlugin(%s?action=deleteFavorite&meta=%s&content=movie)' % (sysaddon, sysmeta)))
@@ -1640,6 +1683,7 @@ class movies:
                 if castwiththumb and not castwiththumb == '0':
                     info_tag.set_cast(castwiththumb)
                 info_tag.set_info(control.metadataClean(meta))
+                info_tag.set_service_ids(imdb, tmdb)
                 info_tag.add_stream_info('video', {'codec': 'h264'})
                 if bucket is not None:
                     bucket.append((i.get('_page', 0), url, item, False))

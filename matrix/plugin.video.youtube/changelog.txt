@@ -1,3 +1,13 @@
+## v7.4.4rw+unofficial.4
+### Fixed
+- Keep audio codecs and channel layouts in separate AdaptationSets so playback does not switch between AC-3 and AAC
+- Close deferred storage at the end of a plugin call instead of waiting out the 5 second timer
+- List Recommendations when channelId is a list after a videos request hits quota
+- Read My Subscriptions feed durations so the short-video length filter still applies
+- Fall back to another HTTP server port when the configured port is reserved or in use
+- Build an MPEG-DASH manifest for audio-only playback so the original track stays selected and other audio tracks stay available
+- Discard a subtitle download that is an HTML error page instead of saving it as a subtitle file
+
 ## v7.4.4rw+unofficial.3
 ### Fixed
 - Exclude Android VR adaptive streams. The Pico profile refresh does not restore usable DASH URLs; the client remains for auth and watch-history reporting

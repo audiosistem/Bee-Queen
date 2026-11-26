@@ -7,6 +7,7 @@ from resources.lib.modules import control
 from resources.lib.modules import mdblist
 from resources.lib.modules import simkl
 from resources.lib.modules import trakt
+from resources.lib.modules import wetrakr
 
 
 def _provider():
@@ -24,6 +25,8 @@ _LIST_SYNC_SKIP_PROPS = {
     ('simkl', 'tv'): 'gratisred.simkl_skip_list_sync_tv',
     ('mdblist', 'movie'): 'gratisred.mdblist_skip_list_sync_movies',
     ('mdblist', 'tv'): 'gratisred.mdblist_skip_list_sync_tv',
+    ('wetrakr', 'movie'): 'gratisred.wetrakr_skip_list_sync_movies',
+    ('wetrakr', 'tv'): 'gratisred.wetrakr_skip_list_sync_tv',
 }
 
 
@@ -76,6 +79,13 @@ def getMovieIndicators(refresh=False):
             return mdblist.cachesyncMovies(timeout=720)
         except Exception:
             return
+    if provider == 'wetrakr':
+        try:
+            if refresh and not skip_sync:
+                wetrakr.syncWeTrakrWatched(silent=True)
+            return wetrakr.cachesyncMovies(timeout=720)
+        except Exception:
+            return
     try:
         if refresh == False or skip_sync:
             timeout = 720
@@ -110,6 +120,13 @@ def getTVShowIndicators(refresh=False):
             return mdblist.cachesyncTVShows(timeout=720)
         except Exception:
             return
+    if provider == 'wetrakr':
+        try:
+            if refresh and not skip_sync:
+                wetrakr.syncWeTrakrWatched(silent=True)
+            return wetrakr.cachesyncTVShows(timeout=720)
+        except Exception:
+            return
     try:
         if refresh == False or skip_sync:
             timeout = 720
@@ -132,6 +149,11 @@ def getSeasonIndicators(imdb, tmdb=None):
     if provider == 'mdblist':
         try:
             return mdblist.syncSeason(imdb, tmdb=tmdb)
+        except Exception:
+            return
+    if provider == 'wetrakr':
+        try:
+            return wetrakr.syncSeason(imdb, tmdb=tmdb)
         except Exception:
             return
     try:
@@ -250,6 +272,10 @@ def getTVShowOverlay(indicators_, imdb, tmdb, show_status=None, episode_count=No
             watched_n = len(watched)
             aired = int(i[1] or 0)
             extra = i[3] if len(i) > 3 and isinstance(i[3], dict) else {}
+            if _provider() == 'simkl' and simkl.is_anthology(tmdb):
+                counts = simkl.anthology_counts(tmdb)
+                if counts and counts.get('aired'):
+                    aired = int(counts['aired'])
             if aired > 0:
                 if len(watched) >= aired:
                     return '7'
@@ -371,6 +397,8 @@ def _clear_provider_progress(imdb, tmdb=None, season='', episode='', media='movi
             simkl.clearPlayback(imdb, tmdb=tmdb, season=season, episode=episode, media=media)
         elif provider == 'mdblist':
             mdblist.clearPlayback(imdb, tmdb=tmdb, season=season, episode=episode, media=media)
+        elif provider == 'wetrakr':
+            wetrakr.clearPlayback(imdb, tmdb=tmdb, season=season, episode=episode, media=media)
     except Exception:
         pass
 
@@ -442,6 +470,17 @@ def markMovieDuringPlayback(imdb, watched, tmdb=None):
             _flag_playback_marked()
             if mdblist.mdblist_official_status():
                 mdblist.markMovieAsNotWatched(imdb, tmdb=tmdb)
+        elif provider == 'wetrakr':
+            if int(watched) == 7:
+                wetrakr.markMovieAsWatched(imdb, tmdb=tmdb)
+            else:
+                wetrakr.markMovieAsNotWatched(imdb, tmdb=tmdb)
+            wetrakr.cachesyncMovies(timeout=0)
+            _arm_provider_list_sync_skip('wetrakr', 'movie')
+            _flag_playback_marked()
+            if wetrakr.wetrakr_scrobble_deferred():
+                wetrakr.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                wetrakr.clear_play_recorded()
     except:
         pass
     try:
@@ -485,6 +524,17 @@ def markEpisodeDuringPlayback(imdb, tmdb, season, episode, watched, tvdb=None):
             _flag_playback_marked()
             if mdblist.mdblist_official_status():
                 mdblist.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+        elif provider == 'wetrakr':
+            if int(watched) == 7:
+                wetrakr.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
+            else:
+                wetrakr.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+            wetrakr.cachesyncTVShows(timeout=0)
+            _arm_provider_list_sync_skip('wetrakr', 'tv')
+            _flag_playback_marked()
+            if wetrakr.wetrakr_scrobble_deferred():
+                wetrakr.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+                wetrakr.clear_play_recorded()
     except:
         pass
     try:
@@ -517,6 +567,12 @@ def movies(imdb, watched, tmdb=None):
             else:
                 mdblist.markMovieAsNotWatched(imdb, tmdb=tmdb)
             mdblist.cachesyncMovies(timeout=0)
+        elif provider == 'wetrakr':
+            if int(watched) == 7:
+                wetrakr.markMovieAsWatched(imdb, tmdb=tmdb)
+            else:
+                wetrakr.markMovieAsNotWatched(imdb, tmdb=tmdb)
+            wetrakr.cachesyncMovies(timeout=0)
         else:
             raise Exception()
     except:
@@ -555,6 +611,12 @@ def episodes(imdb, tmdb, season, episode, watched):
             else:
                 mdblist.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
             mdblist.cachesyncTVShows(timeout=0)
+        elif provider == 'wetrakr':
+            if int(watched) == 7:
+                wetrakr.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
+            else:
+                wetrakr.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+            wetrakr.cachesyncTVShows(timeout=0)
         else:
             raise Exception()
     except:
@@ -570,7 +632,7 @@ def episodes(imdb, tmdb, season, episode, watched):
     _finish_manual_mark(watched, media='tv')
 
 
-def tvshows(tvshowtitle, imdb, tmdb, season, watched):
+def tvshows(tvshowtitle, imdb, tmdb, season, watched, simkl_anthology=None):
     control.busy()
     provider = _provider()
     try:
@@ -583,7 +645,7 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched):
         dialog.update(0, str(name), str(tvshowtitle))
         items = []
         if season:
-            items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False)
+            items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False, simkl_anthology=simkl_anthology)
             items = [i for i in items if int('%01d' % int(season)) == int('%01d' % int(i['season']))]
             items = [{'label': '%s S%02dE%02d' % (tvshowtitle, int(i['season']), int(i['episode'])), 'season': int('%01d' % int(i['season'])), 'episode': int('%01d' % int(i['episode'])), 'unaired': i['unaired']} for i in items]
             for i in range(len(items)):
@@ -597,10 +659,10 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched):
                 else:
                     bookmarks._delete_record('episode', imdb, _season, _episode)
         else:
-            seasons = episodes.seasons().get(tvshowtitle, '0', imdb, tmdb, meta=None, idx=False)
+            seasons = episodes.seasons().get(tvshowtitle, '0', imdb, tmdb, meta=None, idx=False, simkl_anthology=simkl_anthology)
             seasons = [i['season'] for i in seasons]
             for s in seasons:
-                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=s, idx=False)
+                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=s, idx=False, simkl_anthology=simkl_anthology)
                 items = [{'label': '%s S%02dE%02d' % (tvshowtitle, int(i['season']), int(i['episode'])), 'season': int('%01d' % int(i['season'])), 'episode': int('%01d' % int(i['episode'])), 'unaired': i['unaired']} for i in items]
                 for i in range(len(items)):
                     if control.monitor.abortRequested():
@@ -638,7 +700,7 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched):
             local_ok = True
             if season:
                 from resources.lib.indexers import episodes
-                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False)
+                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False, simkl_anthology=simkl_anthology)
                 items = [(int(i['season']), int(i['episode'])) for i in items]
                 items = [i[1] for i in items if int('%01d' % int(season)) == int('%01d' % i[0])]
                 for i in items:
@@ -665,7 +727,7 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched):
         elif provider == 'mdblist':
             if season:
                 from resources.lib.indexers import episodes
-                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False)
+                items = episodes.episodes().get(tvshowtitle, '0', imdb, tmdb, meta=None, season=season, idx=False, simkl_anthology=simkl_anthology)
                 items = [(int(i['season']), int(i['episode'])) for i in items]
                 items = [i[1] for i in items if int('%01d' % int(season)) == int('%01d' % i[0])]
                 for i in items:
@@ -685,6 +747,24 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched):
                 else:
                     mdblist.markTVShowAsNotWatched(imdb, tmdb=tmdb)
             mdblist.cachesyncTVShows(timeout=0)
+        elif provider == 'wetrakr':
+            if season:
+                if int(watched) == 7:
+                    wetrakr.markSeasonAsWatched(imdb, season, tmdb=tmdb)
+                else:
+                    wetrakr.markSeasonAsNotWatched(imdb, season, tmdb=tmdb)
+            else:
+                if int(watched) == 7:
+                    if not wetrakr.markTVShowAsWatched(imdb, tmdb=tmdb):
+                        try:
+                            control.idle()
+                        except Exception:
+                            pass
+                        control.infoDialog('Error', sound=True)
+                        return
+                else:
+                    wetrakr.markTVShowAsNotWatched(imdb, tmdb=tmdb)
+            wetrakr.cachesyncTVShows(timeout=0)
     except:
         pass
     try:

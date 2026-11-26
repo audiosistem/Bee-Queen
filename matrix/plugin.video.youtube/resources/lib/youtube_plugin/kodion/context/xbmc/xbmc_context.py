@@ -201,6 +201,7 @@ class XbmcContext(AbstractContext):
         'history.reset.resume_point': 38209,
         'home': 10000,
         'httpd': 30628,
+        'httpd.port.changed': 30826,
         'httpd.not.running': 30699,
         'httpd.connect.wait': 13028,
         'httpd.connect.failed': 1001,

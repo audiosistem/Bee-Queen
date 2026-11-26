@@ -81,6 +81,11 @@ class seasons:
                         tvdb = temp_item[0]['show']['ids'].get('tvdb', '0') or '0'
                 except:
                     pass
+            try:
+                from resources.lib.modules import simkl as simkl_mod
+                imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+            except Exception:
+                pass
             if not imdb or imdb == '0':
                 raise Exception()
             item = trakt.getTVShowSummary(imdb, full=True)
@@ -327,8 +332,15 @@ class seasons:
         return self.list
 
 
-    def get(self, tvshowtitle, year, imdb, tmdb, meta, idx=True, create_directory=True):
+    def get(self, tvshowtitle, year, imdb, tmdb, meta, idx=True, create_directory=True, simkl_anthology=None):
         try:
+            from resources.lib.modules import simkl as simkl_mod
+            if simkl_mod.use_anthology(tmdb, simkl_anthology):
+                self.list = simkl_mod.anthology_seasons(tmdb, tvshowtitle, year, imdb, meta, include_specials=(self.specials != 'false'))
+                if self.list:
+                    if idx == True and create_directory == True:
+                        self.seasonDirectory(self.list)
+                    return self.list
             if self.info_tvshows_source == '1':
                 final_info = self.trakt_info
             else:
@@ -369,8 +381,10 @@ class seasons:
             indicators = None
         from resources.lib.modules import simkl as simkl_mod
         from resources.lib.modules import mdblist as mdblist_mod
+        from resources.lib.modules import wetrakr as wetrakr_mod
         simklCredentials = simkl_mod.getSimklCredentialsInfo()
         mdblistCredentials = mdblist_mod.getMdblistCredentialsInfo()
+        wetrakrCredentials = wetrakr_mod.getWeTrakrCredentialsInfo()
         _ind = simkl_mod.getIndicatorsProvider()
         show_rows = playcount.getTVShowIndicators()
         if _ind == 'trakt':
@@ -379,12 +393,16 @@ class seasons:
             watchedMenu, unwatchedMenu = 'Watched in Simkl', 'Unwatched in Simkl'
         elif _ind == 'mdblist':
             watchedMenu, unwatchedMenu = 'Watched in MDBList', 'Unwatched in MDBList'
+        elif _ind == 'wetrakr':
+            watchedMenu, unwatchedMenu = 'Watched in WeTrakr', 'Unwatched in WeTrakr'
         else:
             watchedMenu, unwatchedMenu = 'Watched in Gratis Red', 'Unwatched in Gratis Red'
         tv_library = libtools.libtvshows()
         for i in items:
             try:
                 label = 'Season %s' % i['season']
+                if i.get('simkl_case'):
+                    label = '%s · %s' % (label, i['simkl_case'])
                 try:
                     stats = re.findall(r'(\d{4})', i['premiered'])[0]
                 except:
@@ -407,6 +425,10 @@ class seasons:
                 ep_meta = {'poster': poster, 'fanart': fanart, 'banner': banner, 'clearlogo': i.get('clearlogo', '0'), 'clearart': i.get('clearart', '0'), 'landscape': landscape, 'duration': i.get('duration', '45'), 'status': i.get('status', '0')}
                 sysmeta = urllib_parse.quote_plus(json.dumps(ep_meta))
                 imdb, tvdb, tmdb, year, season, fanart, duration, status = i['imdb'], i['tvdb'], i['tmdb'], i['year'], i['season'], i['fanart'], i['duration'], i['status']
+                try:
+                    imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+                except Exception:
+                    pass
                 meta = dict((k,v) for k, v in six.iteritems(i) if not v == '0')
                 meta.update({'mediatype': 'season'})
                 meta.update({'title': label, 'tvshowtitle': i['tvshowtitle']})
@@ -436,6 +458,8 @@ class seasons:
                     cm.append(('TMDb Lists Manager', 'RunPlugin(%s?action=tmdb_manager&name=%s&tmdb=%s&content=tvshow)' % (sysaddon, sysname, tmdb)))
                 if traktCredentials == True:
                     cm.append(('Trakt Lists Manager', 'RunPlugin(%s?action=trakt_manager&name=%s&imdb=%s&tmdb=%s&content=tvshow)' % (sysaddon, sysname, imdb, tmdb)))
+                if wetrakrCredentials == True:
+                    cm.append(('WeTrakr Lists Manager', 'RunPlugin(%s?action=wetrakr_manager&name=%s&imdb=%s&tmdb=%s&content=tvshow)' % (sysaddon, sysname, imdb, tmdb)))
                 libtools.append_tvshow_library_cm(cm, sysaddon, tv_library, i['tvshowtitle'], year, imdb, tmdb)
                 if kodi_version < 17:
                     cm.append(('Information', 'Action(Info)'))
@@ -469,8 +493,8 @@ class seasons:
                     pass
                 playcount.append_watched_cm(
                     cm, watchedMenu, unwatchedMenu,
-                    'RunPlugin(%s?action=tvshows_playcount&name=%s&imdb=%s&tmdb=%s&season=%s&query=7)' % (sysaddon, systitle, imdb, tmdb, season),
-                    'RunPlugin(%s?action=tvshows_playcount&name=%s&imdb=%s&tmdb=%s&season=%s&query=6)' % (sysaddon, systitle, imdb, tmdb, season),
+                    'RunPlugin(%s?action=tvshows_playcount&name=%s&imdb=%s&tmdb=%s&season=%s&query=7%s)' % (sysaddon, systitle, imdb, tmdb, season, '&simkl_anthology=1' if str(i.get('simkl_anthology') or '') == '1' else ''),
+                    'RunPlugin(%s?action=tvshows_playcount&name=%s&imdb=%s&tmdb=%s&season=%s&query=6%s)' % (sysaddon, systitle, imdb, tmdb, season, '&simkl_anthology=1' if str(i.get('simkl_anthology') or '') == '1' else ''),
                     overlay, watched_n > 0)
                 try:
                     item = control.item(label=label, offscreen=True)
@@ -495,8 +519,9 @@ class seasons:
                 season_info = control.metadataClean(meta)
                 season_info.pop('tvshowtitle', None)
                 info_tag.set_info(season_info)
+                info_tag.set_service_ids(imdb, tmdb, tvdb)
                 info_tag.add_stream_info('video', {'codec': 'h264'})
-                url = '%s?action=episodes&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s&season=%s' % (sysaddon, systitle, year, imdb, tmdb, sysmeta, season)
+                url = '%s?action=episodes&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s&season=%s%s' % (sysaddon, systitle, year, imdb, tmdb, sysmeta, season, '&simkl_anthology=1' if str(i.get('simkl_anthology') or '') == '1' else '')
                 control.addItem(handle=syshandle, url=url, listitem=item, isFolder=True)
             except:
                 #log_utils.log('seasonDirectory', 1)
@@ -579,8 +604,20 @@ class episodes:
         self.tvmaze_premieres_today_link = self.tvmaze_link + '/schedule?country=US&date=' + self.today_date + '&premieres=1'
 
 
-    def get(self, tvshowtitle, year, imdb, tmdb, meta, season=None, episode=None, idx=True, create_directory=True):
+    def get(self, tvshowtitle, year, imdb, tmdb, meta, season=None, episode=None, idx=True, create_directory=True, simkl_anthology=None):
         try:
+            from resources.lib.modules import simkl as simkl_mod
+            if simkl_mod.use_anthology(tmdb, simkl_anthology):
+                self.list = simkl_mod.anthology_episode_rows(tmdb, season, tvshowtitle, year, imdb, meta)
+                if self.list:
+                    if idx == True:
+                        if episode != None:
+                            num = [x for x, y in enumerate(self.list) if y['season'] == str(season) and y['episode'] == str(episode)]
+                            if num:
+                                self.list = [y for x, y in enumerate(self.list) if x >= num[-1]]
+                        if create_directory == True:
+                            self.episodeDirectory(self.list)
+                    return self.list
             if self.info_tvshows_source == '1':
                 final_info = self.trakt_info
             else:
@@ -621,6 +658,19 @@ class episodes:
                     alias = url
                     page = 1
             url = alias
+            if url and str(url).startswith('wetrakr_'):
+                if str(url) == 'wetrakr_progress':
+                    self.cacheToDisc = False
+                    self.list = self.wetrakr_progress_list()
+                elif str(url) == 'wetrakr_ondeck':
+                    self.cacheToDisc = False
+                    self.list = self.wetrakr_ondeck_list()
+                else:
+                    self.list = []
+                if not isinstance(self.list, list):
+                    self.list = []
+                self.episodeDirectory(self.list)
+                return self.list
             if url and str(url).startswith('simkl_'):
                 if str(url) == 'simkl_progress':
                     self.cacheToDisc = False
@@ -969,6 +1019,11 @@ class episodes:
                         entry['_mix'] = item['_mix']
                         entry['_kind'] = 'episode'
                         entry['collected_at'] = item.get('listed_at') or item.get('collected_at') or ''
+                        if item.get('rank') not in (None, ''):
+                            try:
+                                entry['rank'] = int(item.get('rank') or 0)
+                            except Exception:
+                                pass
                     itemlist.append(entry)
                 except:
                     #log_utils.log('trakt_list', 1)
@@ -1355,6 +1410,103 @@ class episodes:
         return self.list
 
 
+    def wetrakr_progress_list(self):
+        from resources.lib.modules import wetrakr as wetrakr_mod
+        try:
+            items = wetrakr_mod.progress_seeds()
+        except Exception:
+            return []
+        return self._cloud_progress_list(items)
+
+
+    def wetrakr_ondeck_list(self):
+        from resources.lib.modules import wetrakr as wetrakr_mod
+        try:
+            items = wetrakr_mod.playback_episode_items()
+        except Exception:
+            return []
+        return self._playback_episode_list(items)
+
+
+    def _anthology_art(self, tvdb):
+        poster = fanart = banner = landscape = clearlogo = clearart = '0'
+        if tvdb and tvdb != '0':
+            poster, fanart, banner, clearlogo, clearart, landscape = self.get_fanart_tv_artwork(tvdb)
+        return poster, fanart, banner, clearlogo, clearart, landscape
+
+    def _append_anthology_progress(self, i, tmdb, imdb, tvdb, hit):
+        premiered = hit.get('premiered') or '0'
+        unaired = ''
+        if i.get('status') == 'Ended':
+            pass
+        elif premiered == '0':
+            if self.shownoyear != 'true':
+                return True
+        elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+            unaired = 'true'
+            if self.showunaired != 'true':
+                return True
+        title = client_utils.replaceHTMLCodes(hit.get('title') or '0')
+        poster, fanart, banner, clearlogo, clearart, landscape = self._anthology_art(tvdb)
+        from resources.lib.modules import simkl as simkl_mod
+        series = simkl_mod.anthology_series(tmdb)
+        if series.get('title'):
+            i['tvshowtitle'] = series['title']
+        season_art = simkl_mod.anthology_show_art(tmdb, hit['season'])
+        poster = season_art.get('poster') or poster
+        fanart = season_art.get('fanart') or fanart
+        if season_art.get('fanart'):
+            landscape = season_art['fanart']
+            banner = season_art['fanart']
+        if season_art.get('clearlogo'):
+            clearlogo = season_art['clearlogo']
+        imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+        last_watched = i.get('_last_watched', '0') or '0'
+        self.list.append({
+            'title': title, 'season': '%01d' % int(hit['season']), 'episode': '%01d' % int(hit['episode']),
+            'tvshowtitle': i['tvshowtitle'], 'year': i.get('year', '0'),
+            'premiered': premiered, 'studio': i.get('studio'), 'genre': i.get('genre'),
+            'status': i.get('status'), 'duration': str(hit.get('runtime') or i.get('duration') or '0'),
+            'rating': '0', 'votes': '0', 'mpaa': i.get('mpaa'), 'director': [], 'writer': [],
+            'castwiththumb': '0', 'plot': hit.get('plot') or '0', 'poster': poster, 'banner': banner,
+            'fanart': fanart, 'thumb': hit.get('thumb') or '0', 'clearlogo': clearlogo, 'clearart': clearart,
+            'landscape': landscape, 'snum': i['snum'], 'enum': i['enum'], 'action': 'episodes',
+            'unaired': unaired, '_last_watched': last_watched, 'imdb': imdb, 'tvdb': tvdb,
+            'tmdb': tmdb, '_sort_key': max(last_watched, premiered), 'simkl_anthology': '1',
+        })
+        return True
+
+    def _append_anthology_playback(self, i, tmdb, imdb, tvdb, hit):
+        title = client_utils.replaceHTMLCodes(hit.get('title') or i.get('title') or '0')
+        poster, fanart, banner, clearlogo, clearart, landscape = self._anthology_art(tvdb)
+        from resources.lib.modules import simkl as simkl_mod
+        series = simkl_mod.anthology_series(tmdb)
+        if series.get('title'):
+            i['tvshowtitle'] = series['title']
+        season_art = simkl_mod.anthology_show_art(tmdb, hit['season'])
+        poster = season_art.get('poster') or poster
+        fanart = season_art.get('fanart') or fanart
+        if season_art.get('fanart'):
+            landscape = season_art['fanart']
+            banner = season_art['fanart']
+        if season_art.get('clearlogo'):
+            clearlogo = season_art['clearlogo']
+        imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+        self.list.append({
+            'title': title, 'season': '%01d' % int(hit['season']), 'episode': '%01d' % int(hit['episode']),
+            'tvshowtitle': i.get('tvshowtitle'), 'year': i.get('year', '0'),
+            'premiered': hit.get('premiered') or '0', 'studio': i.get('studio') or [], 'genre': i.get('genre') or [],
+            'status': i.get('status') or '0', 'duration': str(hit.get('runtime') or i.get('duration') or '0'),
+            'rating': '0', 'votes': '0', 'mpaa': i.get('mpaa') or '0',
+            'director': [], 'writer': [], 'castwiththumb': '0', 'plot': hit.get('plot') or '0',
+            'poster': poster, 'banner': banner, 'fanart': fanart, 'thumb': hit.get('thumb') or '0',
+            'clearlogo': clearlogo, 'clearart': clearart, 'landscape': landscape,
+            'imdb': imdb, 'tvdb': tvdb, 'tmdb': tmdb,
+            'paused_at': i.get('paused_at') or '0', 'watched_at': '0',
+            'progress': i.get('progress'), 'simkl_anthology': '1',
+        })
+        return True
+
     def simkl_progress_list(self):
         """Continue Watching for Simkl — next episode after last watched tip."""
         from resources.lib.modules import simkl as simkl_mod
@@ -1362,7 +1514,11 @@ class episodes:
             items = simkl_mod.progress_seeds()
         except Exception:
             return []
-        return self._cloud_progress_list(items)
+        self._progress_source = 'simkl'
+        try:
+            return self._cloud_progress_list(items)
+        finally:
+            self._progress_source = ''
 
 
     def mdblist_progress_list(self):
@@ -1395,6 +1551,16 @@ class episodes:
             try:
                 if tmdb == '0':
                     raise Exception()
+                if getattr(self, '_progress_source', '') == 'simkl':
+                    from resources.lib.modules import simkl as simkl_mod
+                    if i.get('_next_season'):
+                        hit = simkl_mod.anthology_episode(tmdb, i.get('_next_season'), i.get('_next_episode'))
+                    else:
+                        hit = simkl_mod.anthology_episode(tmdb, i['snum'], int(i['enum']) + 1)
+                        if hit is None and simkl_mod.is_anthology(tmdb):
+                            hit = simkl_mod.anthology_episode(tmdb, int(i['snum']) + 1, 1)
+                    if hit and self._append_anthology_progress(i, tmdb, imdb, tvdb, hit):
+                        return
                 _episode = str(int(i['enum']) + 1)
                 _season = str(int(i['snum']) + 1)
                 url = self.tmdb_episode_link % (tmdb, i['snum'], _episode)
@@ -1488,7 +1654,11 @@ class episodes:
             items = simkl_mod.playback_episode_items()
         except Exception:
             return []
-        return self._playback_episode_list(items)
+        self._progress_source = 'simkl'
+        try:
+            return self._playback_episode_list(items)
+        finally:
+            self._progress_source = ''
 
 
     def mdblist_ondeck_list(self):
@@ -1516,6 +1686,11 @@ class episodes:
             try:
                 if tmdb == '0' or i.get('season') == '0':
                     raise Exception()
+                if getattr(self, '_progress_source', '') == 'simkl':
+                    from resources.lib.modules import simkl as simkl_mod
+                    hit = simkl_mod.anthology_episode(tmdb, i.get('season'), i.get('episode'))
+                    if hit and self._append_anthology_playback(i, tmdb, imdb, tvdb, hit):
+                        return
                 url = self.tmdb_episode_link % (tmdb, i['season'], i['episode'])
                 item = client.scrapePage(url, timeout='30').json()
                 if item.get('status_code') == 34:
@@ -2055,6 +2230,11 @@ class episodes:
             #log_utils.log('trakt_info', 1)
             return
         try:
+            from resources.lib.modules import simkl as simkl_mod
+            imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+        except Exception:
+            pass
+        try:
             if not imdb or imdb == '0':
                 raise Exception()
             people = trakt.getPeople(imdb, 'shows')
@@ -2344,8 +2524,10 @@ class episodes:
         playbackMenu = 'Select Source' if control.setting('hosts.mode') == '2' else 'Auto Play'
         from resources.lib.modules import simkl as simkl_mod
         from resources.lib.modules import mdblist as mdblist_mod
+        from resources.lib.modules import wetrakr as wetrakr_mod
         simklCredentials = simkl_mod.getSimklCredentialsInfo()
         mdblistCredentials = mdblist_mod.getMdblistCredentialsInfo()
+        wetrakrCredentials = wetrakr_mod.getWeTrakrCredentialsInfo()
         _ind = simkl_mod.getIndicatorsProvider()
         if _ind == 'trakt':
             watchedMenu, unwatchedMenu = 'Watched in Trakt', 'Unwatched in Trakt'
@@ -2353,6 +2535,8 @@ class episodes:
             watchedMenu, unwatchedMenu = 'Watched in Simkl', 'Unwatched in Simkl'
         elif _ind == 'mdblist':
             watchedMenu, unwatchedMenu = 'Watched in MDBList', 'Unwatched in MDBList'
+        elif _ind == 'wetrakr':
+            watchedMenu, unwatchedMenu = 'Watched in WeTrakr', 'Unwatched in WeTrakr'
         else:
             watchedMenu, unwatchedMenu = 'Watched in Gratis Red', 'Unwatched in Gratis Red'
         tv_library = libtools.libtvshows()
@@ -2372,6 +2556,10 @@ class episodes:
                 except:
                     pass
                 imdb, tvdb, tmdb, year, season, episode = i['imdb'], i['tvdb'], i['tmdb'], i['year'], i['season'], i['episode']
+                try:
+                    imdb, tvdb = simkl_mod.fill_anthology_ids(tmdb, imdb, tvdb)
+                except Exception:
+                    pass
                 poster = i['poster'] if 'poster' in i and not i['poster'] == '0' else addonPoster
                 fanart = i['fanart'] if 'fanart' in i and not i['fanart'] == '0' else addonFanart
                 banner1 = i.get('banner', '')
@@ -2414,12 +2602,13 @@ class episodes:
                 url = '%s?action=play&title=%s&year=%s&imdb=%s&tmdb=%s&tvdb=%s&season=%s&episode=%s&tvshowtitle=%s&premiered=%s&meta=%s&t=%s' % (sysaddon, systitle, year, imdb, tmdb, tvdb, season, episode, systvshowtitle, syspremiered, sysmeta, self.systime)
                 sysurl = urllib_parse.quote_plus(url)
                 path = '%s?action=play&title=%s&year=%s&imdb=%s&tmdb=%s&tvdb=%s&season=%s&episode=%s&tvshowtitle=%s&premiered=%s' % (sysaddon, systitle, year, imdb, tmdb, tvdb, season, episode, systvshowtitle, syspremiered)
+                anth = '&simkl_anthology=1' if str(i.get('simkl_anthology') or '') == '1' else ''
                 if isFolder == True:
-                    url = '%s?action=episodes&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s&season=%s&episode=%s' % (sysaddon, systvshowtitle, year, imdb, tmdb, seas_meta, season, episode)
+                    url = '%s?action=episodes&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s&season=%s&episode=%s%s' % (sysaddon, systvshowtitle, year, imdb, tmdb, seas_meta, season, episode, anth)
                 cm = []
                 cm.append(('Clear Providers', 'RunPlugin(%s?action=clear_sources)' % sysaddon))
                 if multi == True:
-                    cm.append(('Browse Series', 'Container.Update(%s?action=seasons&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s,return)' % (sysaddon, systvshowtitle, year, imdb, tmdb, seas_meta)))
+                    cm.append(('Browse Series', 'Container.Update(%s?action=seasons&tvshowtitle=%s&year=%s&imdb=%s&tmdb=%s&meta=%s%s,return)' % (sysaddon, systvshowtitle, year, imdb, tmdb, seas_meta, anth)))
                 if mdblistCredentials == True:
                     cm.append(('MDBList Lists Manager', 'RunPlugin(%s?action=mdblist_manager&name=%s&imdb=%s&tmdb=%s&content=tvshow)' % (sysaddon, systvshowtitle, imdb, tmdb)))
                 if simklCredentials == True:
@@ -2428,6 +2617,8 @@ class episodes:
                     cm.append(('TMDb Lists Manager', 'RunPlugin(%s?action=tmdb_manager&name=%s&tmdb=%s&content=tvshow)' % (sysaddon, systvshowtitle, tmdb)))
                 if traktCredentials == True:
                     cm.append(('Trakt Lists Manager', 'RunPlugin(%s?action=trakt_manager&name=%s&imdb=%s&tmdb=%s&content=tvshow)' % (sysaddon, systvshowtitle, imdb, tmdb)))
+                    if wetrakrCredentials == True:
+                        cm.append(('WeTrakr Lists Manager', 'RunPlugin(%s?action=wetrakr_manager&name=%s&imdb=%s&tmdb=%s&content=tvshow)' % (sysaddon, systvshowtitle, imdb, tmdb)))
                 libtools.append_tvshow_library_cm(cm, sysaddon, tv_library, i['tvshowtitle'], year, imdb, tmdb)
                 if kodi_version < 17:
                     cm.append(('Information', 'Action(Info)'))
@@ -2489,6 +2680,7 @@ class episodes:
                 if castwiththumb and not castwiththumb == '0':
                     info_tag.set_cast(castwiththumb)
                 info_tag.set_info(control.metadataClean(meta))
+                info_tag.set_service_ids(imdb, tmdb, tvdb)
                 info_tag.add_stream_info('video', {'codec': 'h264'})
                 if bucket is not None:
                     bucket.append((i.get('_page', 0), url, item, isFolder))

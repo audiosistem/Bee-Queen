@@ -66,8 +66,6 @@ class source:
             if not isinstance(payload, dict):
                 return self.results
             for name, entry in payload.items():
-                if str(name).strip().lower() in ('astra', 'atlas'):
-                    continue
                 if not isinstance(entry, dict) or not entry.get('url'):
                     continue
                 try:

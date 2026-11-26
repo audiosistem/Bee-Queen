@@ -14,14 +14,14 @@ except ImportError:
 
 
 STATUS_URL = 'https://hydrahd.info/'
-FALLBACK = ('hydrahd.ws', 'hydrahd.io', 'hydrahd.cc', 'hydrahd.me', 'hydrahd.ac')
+FALLBACK = ('hydrahd.gd', 'hydrahd.ws', 'hydrahd.io', 'hydrahd.cc', 'hydrahd.me', 'hydrahd.ac')
 
 
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['hydrahd.ws', 'hydrahd.info', 'hydrahd.io', 'hydrahd.cc']
-        self.base_link = 'https://hydrahd.ws'
+        self.domains = ['hydrahd.gd', 'hydrahd.ws', 'hydrahd.info', 'hydrahd.io', 'hydrahd.cc']
+        self.base_link = 'https://hydrahd.gd'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': self.base_link + '/',
@@ -102,8 +102,8 @@ class source:
                 hosts = found
         except Exception:
             pass
-        if 'hydrahd.ws' in hosts:
-            hosts = ['hydrahd.ws'] + [h for h in hosts if h != 'hydrahd.ws']
+        if 'hydrahd.gd' in hosts:
+            hosts = ['hydrahd.gd'] + [h for h in hosts if h != 'hydrahd.gd']
         return hosts
 
 

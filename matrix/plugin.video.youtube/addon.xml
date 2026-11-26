@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.youtube" name="YouTube" version="7.4.4rw+unofficial.3" provider-name="anxdpanic, bromix, MoojMidge, [COLOR red]The Red Wizard[/COLOR]">
+<addon id="plugin.video.youtube" name="YouTube" version="7.4.4rw+unofficial.4" provider-name="anxdpanic, bromix, MoojMidge, [COLOR red]The Red Wizard[/COLOR]">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.27.1"/>
@@ -116,7 +116,17 @@
         <disclaimer lang="vi_VN">Plugin này không được xác nhận bởi Google</disclaimer>
         <disclaimer lang="zh_CN">此插件未被谷歌认可</disclaimer>
         <disclaimer lang="zh_TW">此附加元件未由Google支持</disclaimer>
-    <news>## v7.4.4rw+unofficial.3
+    <news>## v7.4.4rw+unofficial.4
+### Fixed
+- Keep different audio codecs and channel layouts in their own AdaptationSets
+- Close deferred storage when a plugin call ends instead of waiting on its timer
+- Keep Recommendations when channelId is a list after a quota error
+- Use subscription feed durations for the short-video filter
+- Use another HTTP server port when the configured port cannot be bound
+- Use an MPEG-DASH manifest for audio-only playback so the original track is selected
+- Discard subtitle downloads that are an HTML error page
+
+## v7.4.4rw+unofficial.3
 ### Fixed
 - Exclude Android VR adaptive streams; the Pico profile refresh does not restore usable DASH URLs
 - Close the HTTP proxy listening socket on shutdown so a leaked listener cannot keep the port

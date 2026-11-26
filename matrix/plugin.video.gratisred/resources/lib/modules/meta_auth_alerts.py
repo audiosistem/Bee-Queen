@@ -17,6 +17,7 @@ _SERVICES = {
     'simkl': 'Simkl',
     'mdblist': 'MDBList',
     'tmdb': 'TMDb Lists',
+    'wetrakr': 'WeTrakr',
 }
 
 
@@ -60,6 +61,9 @@ def _user_active(service_id):
         if service_id == 'tmdb':
             from resources.lib.modules import tmdb_utils
             return bool(tmdb_utils.getTMDbCredentialsInfo())
+        if service_id == 'wetrakr':
+            from resources.lib.modules import wetrakr
+            return bool(wetrakr.getWeTrakrCredentialsInfo())
     except Exception:
         return False
     return False

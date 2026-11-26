@@ -169,17 +169,30 @@ class listings:
     def stations_items_list(self, u):
         try:
             link = self.stations_link % u
-            results = client.scrapePage(link, timeout='30').text
-            results = re.findall(r'<strong>.+?">(.+?)</a> [(](\d{4})[)]</strong>', results)
-            for result_t, result_y in results:
+            html = client.scrapePage(link, timeout='30').text
+            # The page is one line. A <strong><a>Title</a> (year) search runs
+            # from a series into the next movie. Name and year are on the item.
+            blocks = re.findall(r'class="list-group-item"(.*?)(?=class="list-group-item"|$)', html, re.S)
+            for block in blocks:
                 try:
-                    title = client_utils.replaceHTMLCodes(result_t)
-                    year = result_y
-                    check = (title, year)
+                    show_type = re.search(r'data-showTypeID="([^"]*)"', block)
+                    year = re.search(r'data-year="([^"]*)"', block)
+                    title = re.search(r'data-episodeTitle="([^"]*)"', block)
+                    if not show_type or show_type.group(1) != 'M':
+                        continue
+                    if not year or not re.match(r'\d{4}$', year.group(1)):
+                        continue
+                    if not title:
+                        continue
+                    name = client_utils.replaceHTMLCodes(title.group(1))
+                    name = re.sub(r'\s+', ' ', name).strip()
+                    if not name or name.lower() in ('movie', 'cinema', 'cinéma'):
+                        continue
+                    check = (name, year.group(1))
                     if check in self.items:
                         continue
-                    self.items.append((title, year))
-                except:
+                    self.items.append(check)
+                except Exception:
                     pass
         except Exception:
             pass

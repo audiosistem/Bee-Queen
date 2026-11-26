@@ -2030,7 +2030,7 @@ class YouTubePlayerClient(YouTubeDataClient):
             }
 
         # extract adaptive streams and create MPEG-DASH manifest
-        if use_mpd and not audio_only:
+        if use_mpd:
             video_data, audio_data = self._process_adaptive_streams(
                 responses=responses,
                 default_lang_code=(default_lang['default']
@@ -2296,10 +2296,16 @@ class YouTubePlayerClient(YouTubeDataClient):
                     # DRC and normal audio are a few hundred bits apart, so
                     # ISA's bandwidth chooser flips between them. Keep DRC in
                     # its own AdaptationSet unless automatic DRC is enabled.
+                    # Codec and channel count stay in front of that flag:
+                    # group[-3] is still the DRC flag for sort and filter.
+                    # Different codecs or layouts are otherwise one set, and
+                    # ISA switches between them (AC-3 and AAC) mid-playback.
                     separate_drc = is_drc and not allow_auto_drc
 
                     mime_group = (
                         mime_type,
+                        codec,
+                        channels,
                         separate_drc,
                         language_code,
                         role_id,
@@ -2627,9 +2633,9 @@ class YouTubePlayerClient(YouTubeDataClient):
                                video_data,
                                audio_data,
                                subs_data):
-        # Following line can be uncommented if needed to use mpd for audio only
-        # if (not video_data and not self._audio_only) or not audio_data:
-        if not video_data or not audio_data:
+        # Audio-only playback has no video AdaptationSet. A normal manifest
+        # still needs both.
+        if (not video_data and not self._audio_only) or not audio_data:
             return None, None
 
         if not self.BASE_PATH:

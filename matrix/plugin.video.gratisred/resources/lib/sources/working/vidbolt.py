@@ -65,12 +65,16 @@ class source:
             tmdb = data.get('tmdb')
             if not tmdb:
                 return self.results
-            if data.get('media') == 'tv':
-                if not data.get('season') or not data.get('episode'):
-                    return self.results
-                self._gaiaflix_tv(hostDict, tmdb, data['season'], data['episode'])
+            media = data.get('media') or 'movie'
+            season = data.get('season') if media == 'tv' else None
+            episode = data.get('episode') if media == 'tv' else None
+            if media == 'tv' and (not season or not episode):
+                return self.results
+            self._site(hostDict, tmdb, media, season, episode)
+            if media == 'tv':
+                self._gaiaflix_tv(hostDict, tmdb, season, episode)
                 self._scrape(hostDict, 'Quasar', 'tv', tmdb, {
-                    'tmdbId': tmdb, 'season': data['season'], 'episode': data['episode']})
+                    'tmdbId': tmdb, 'season': season, 'episode': episode})
             else:
                 self._gaiaflix_movie(hostDict, tmdb)
                 self._scrape(hostDict, 'Quasar', 'movie', tmdb, {'tmdbId': tmdb})
@@ -82,6 +86,9 @@ class source:
     def _candidates(self, payload, base):
         if not isinstance(payload, dict):
             return []
+        inner = payload.get('stream')
+        if isinstance(inner, dict):
+            payload = inner
         rows = payload.get('sources')
         rows = rows if isinstance(rows, list) else []
         if not rows and payload.get('m3u8_path'):
@@ -107,13 +114,19 @@ class source:
                 for key, value in extra.items():
                     if str(key).lower() in ('user-agent', 'referer', 'origin', 'accept') and isinstance(value, str):
                         headers[key] = value
-            out.append((link, headers))
+            hint = ' '.join(str(row.get(key) or '') for key in ('quality', 'name', 'label'))
+            out.append((link, headers, hint))
         return out
 
 
-    def _add(self, hostDict, link, headers, label):
+    def _add(self, hostDict, link, headers, label, hint=''):
         play = link + source_utils.append_headers(headers)
-        item = scrape_sources.make_direct_item(hostDict, play, host='Direct', info='VidBolt %s' % label)
+        info = 'VidBolt %s' % label
+        if hint:
+            info = '%s %s' % (info, hint)
+        item = scrape_sources.make_direct_item(
+            hostDict, play, host='Direct', info=info,
+            quality=source_utils.advertised_quality(hint))
         if not item.get('url') or item['url'] in [row.get('url') for row in self.results]:
             return
         if scrape_sources.check_host_limit(item['source'], self.results):
@@ -122,8 +135,17 @@ class source:
 
 
     def _ingest(self, hostDict, payload, base, label):
-        for link, headers in self._candidates(payload, base):
-            self._add(hostDict, link, headers, label)
+        for link, headers, hint in self._candidates(payload, base):
+            self._add(hostDict, link, headers, label, hint)
+
+
+    def _site(self, hostDict, tmdb, media, season=None, episode=None):
+        params = {'type': media, 'id': tmdb}
+        if media == 'tv':
+            params.update(season=season, episode=episode)
+        endpoint = '%s/api/resolve?%s' % (BASE, urlencode(params))
+        payload = client.request(endpoint, headers=self.headers, timeout='12', output='json')
+        self._ingest(hostDict, payload, BASE, 'Site')
 
 
     def _gaiaflix_movie(self, hostDict, tmdb):

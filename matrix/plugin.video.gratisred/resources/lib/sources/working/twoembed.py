@@ -8,7 +8,7 @@ from resources.lib.modules import twoembed_chain
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['2embed.cc', 'www.2embed.cc', '2embed.skin']
+        self.domains = ['2embed.cc', 'www.2embed.cc', '2embed.skin', 'vidsrc.buzz']
         self.base_link = twoembed_chain.BASE
 
 
@@ -19,11 +19,18 @@ class source:
 
 
     def tvshow(self, imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year):
-        return
+        if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
+            return
+        return urlencode({'tmdb': tmdb, 'media': 'tv'})
 
 
     def episode(self, url, imdb, tmdb, tvdb, title, premiered, season, episode):
-        return
+        if not url:
+            return
+        url = parse_qs(url)
+        url = dict([(i, url[i][0]) if url[i] else (i, '') for i in url])
+        url['season'], url['episode'] = season, episode
+        return urlencode(url)
 
 
     def sources(self, url, hostDict):
@@ -32,7 +39,9 @@ class source:
                 return self.results
             data = parse_qs(url)
             data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
-            embed = twoembed_chain.embed_url(data.get('tmdb'))
+            embed = twoembed_chain.embed_url(
+                data.get('tmdb'), data.get('media') or 'movie',
+                data.get('season'), data.get('episode'))
             if not embed:
                 return self.results
             urls, headers = twoembed_chain.resolve_embed(embed)

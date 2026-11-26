@@ -1053,6 +1053,13 @@ def update_video_items(provider, context, video_id_dict,
 
         # update channel mapping
         channel_id = snippet.get('channelId') or playlist_channel_id
+        # A failed videos.list leaves channelId as a list on some fallback
+        # items. That list cannot be a dict key and is not a valid property.
+        if isinstance(channel_id, (list, tuple)):
+            channel_id = next(
+                (value for value in channel_id if value),
+                None,
+            )
         media_item.channel_id = channel_id
 
         item_from_playlist = playlist_id or media_item.playlist_id

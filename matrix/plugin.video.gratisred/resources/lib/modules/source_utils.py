@@ -276,27 +276,71 @@ def get_origin(txt):
     return ''
 
 
+def _quality_hit(txt, tokens):
+    """Whole-word quality match. 'hd' in hdhub/hdr must not count as 720p."""
+    hay = ' %s ' % (txt or '')
+    for token in tokens:
+        token = (token or '').strip()
+        if not token:
+            continue
+        if ' %s ' % token in hay:
+            return True
+        if token == '4k' and re.search(r'(?:^| )4k(?: |hd\b|uhd\b)', hay):
+            return True
+        core = token[:-1] if token[-1:] in 'pi' and token[:-1].isdigit() else token
+        if core.isdigit() and re.search(r'(?:^| )%s(?:[pi])?(?: |$)' % core, hay):
+            return True
+    return False
+
+
 def get_quality(txt1, txt2=None):
     if not txt2:
         txt = txt1
     else:
-        txt = txt1
-        txt += txt2
-    if any(value in txt for value in RES_4K):
-        _quality = "4K"
-    elif any(value in txt for value in RES_1080):
-        _quality = "1080p"
-    elif any(value in txt for value in RES_720):
-        _quality = "720p"
-    elif any(value in txt for value in RES_SD):
-        _quality = "SD"
-    elif any(value in txt for value in RES_SCR):
-        _quality = "SCR"
-    elif any(value in txt for value in RES_CAM):
-        _quality = "CAM"
+        txt = '%s %s' % (txt1, txt2)
+    if _quality_hit(txt, RES_4K + ['4k', '2160']):
+        return '4K'
+    if _quality_hit(txt, RES_1080):
+        return '1080p'
+    if _quality_hit(txt, [t for t in RES_720 if t != 'hd']) or _has_token(txt, 'hd', 'hdrip', 'hdtv'):
+        return '720p'
+    if _quality_hit(txt, [t for t in RES_SD if t != 'sd']) or _has_token(txt, 'sd'):
+        return 'SD'
+    if _quality_hit(txt, RES_SCR):
+        return 'SCR'
+    if _quality_hit(txt, RES_CAM):
+        return 'CAM'
+    return 'SD'
+
+
+def advertised_quality(*parts):
+    hint = ' '.join(str(part or '') for part in parts if part)
+    if not hint.strip():
+        return None
+    quality = get_quality(cleanup(hint))
+    if quality == 'SD':
+        return None
+    return quality
+
+
+def html_advertised_quality(html):
+    text = re.sub(r'<script[\s\S]*?</script>', ' ', html or '', flags=re.I)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = re.sub(r'dbneg\([^)]*\)', ' ', text)
+    return advertised_quality(text)
+
+
+def dbneg_embed_window(html, start, end):
+    html = html or ''
+    left = html.rfind('embed-selector', 0, start)
+    if left < 0:
+        left = max(0, start - 180)
     else:
-        _quality = "SD"
-    return _quality
+        left = max(0, left - 30)
+    right = html.find('embed-selector', end)
+    if right < 0:
+        right = min(len(html), end + 180)
+    return html[left:right]
 
 
 def get_info(txt1, txt2=None, size=''):
@@ -359,7 +403,14 @@ def get_release_quality(release_name, release_link=None):
                 release_link = cleanupALT(release_link)
         if release_link and release_link == release_name:
             release_link = None
-        quality = get_quality(release_name, release_link)
+        from_url = get_quality(release_name)
+        from_info = get_quality(release_link) if release_link else 'SD'
+        if from_info != 'SD':
+            quality = from_info
+        elif from_url != 'SD':
+            quality = from_url
+        else:
+            quality = 'SD'
         info = get_info(release_name, release_link, size)
         return quality, info
     except:

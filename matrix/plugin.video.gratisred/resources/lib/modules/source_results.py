@@ -1,12 +1,59 @@
 # -*- coding: utf-8 -*-
 import json
+import os
 import sys
 import threading
 
-from kodi_six import xbmcgui
+from kodi_six import xbmc, xbmcgui
 from six.moves import urllib_parse
 
 from resources.lib.modules import control
+
+_PLAYBACK_KEYMAP = 'special://profile/keymaps/gratisred_playback.xml'
+
+
+def _playback_keymap_path():
+    return control.transPath(_PLAYBACK_KEYMAP)
+
+
+def install_playback_keymap(window_id=None):
+    # O has no mapping on this python dialog (the log is "action is ").
+    # <addon> is the fallback for windows 13001-13099; the numeric id is this
+    # dialog. Written here on the GUI thread — the player thread never created
+    # the file.
+    path = _playback_keymap_path()
+    sections = ['addon']
+    try:
+        wid = int(window_id)
+        if wid > 0 and str(wid) not in sections:
+            sections.append(str(wid))
+    except (TypeError, ValueError):
+        pass
+    body = ''.join(
+        '  <%s>\n    <keyboard>\n      <o>PlayerProcessInfo</o>\n    </keyboard>\n  </%s>\n' % (name, name)
+        for name in sections
+    )
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n<keymap>\n%s</keymap>\n' % body
+    try:
+        folder = os.path.dirname(path)
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder)
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(xml)
+        control.execute('ReloadKeymaps')
+        xbmc.log('Gratis Red: playback keymap %s' % path, xbmc.LOGINFO)
+    except Exception as exc:
+        xbmc.log('Gratis Red: playback keymap failed: %s' % exc, xbmc.LOGERROR)
+
+
+def remove_playback_keymap():
+    path = _playback_keymap_path()
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+            control.execute('ReloadKeymaps')
+    except Exception:
+        pass
 
 
 class SourceResultsDialog(xbmcgui.WindowXMLDialog):
@@ -54,6 +101,10 @@ class SourceResultsDialog(xbmcgui.WindowXMLDialog):
         control.window.setProperty('gratisred.results_hold', 'true')
         control.window.clearProperty('gratisred.playback_fullscreen')
         self.clearProperty('gratisred.playback_fullscreen')
+        try:
+            install_playback_keymap(self.getId())
+        except Exception:
+            install_playback_keymap()
         listitems = []
         for entry in self._items:
             label = str(entry.get('label') or '')
@@ -84,6 +135,7 @@ class SourceResultsDialog(xbmcgui.WindowXMLDialog):
             control.window.clearProperty('gratisred.playback_fullscreen')
         except Exception:
             pass
+        remove_playback_keymap()
         xbmcgui.WindowXMLDialog.close(self)
 
     def onClick(self, controlId):
@@ -151,6 +203,16 @@ class SourceResultsDialog(xbmcgui.WindowXMLDialog):
             # Pause and play already reach the player. A second play toggles
             # them straight back, so the picture only blips.
             if action_id in (12, 79, 229):
+                return
+            # O is not mapped on this window (the log is "action is "). A
+            # playback keymap turns it into PlayerProcessInfo. Open the
+            # dialog from here; Action() would come back through onAction.
+            try:
+                button = 0 if isinstance(action, int) else (action.getButtonCode() or 0)
+            except Exception:
+                button = 0
+            if action_id == 69 or button in (0xf04f,):
+                control.execute('ActivateWindow(playerprocessinfo)')
                 return
             builtin = {
                 77: 'PlayerControl(Forward)',

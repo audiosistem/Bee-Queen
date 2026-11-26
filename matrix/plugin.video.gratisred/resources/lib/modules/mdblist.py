@@ -1403,27 +1403,42 @@ def _watched_ids(media, tmdb_id, imdb_id=None):
     return ids
 
 
+def _watched_at_now():
+    """A rewatch with no time is skipped: no history row, and the watchlist item stays."""
+    return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
+
+
+def _with_watched_at(entry, watched_at):
+    if watched_at:
+        entry['watched_at'] = watched_at
+    return entry
+
+
 def _watched_unwatched(action, media, media_id, tvdb_id=0, season=None, episode=None, season_numbers=None, imdb_id=None):
     if action == 'mark_as_watched':
         url, result_key = 'sync/watched', 'updated'
     else:
         url, result_key = 'sync/watched/remove', 'removed'
     ids = _watched_ids(media, media_id, imdb_id)
+    watched_at = _watched_at_now() if action == 'mark_as_watched' else ''
     if media == 'movies':
-        success_key, data = 'movies', {'movies': [{'ids': ids}]}
+        success_key, data = 'movies', {'movies': [_with_watched_at({'ids': ids}, watched_at)]}
     elif media == 'episode':
         success_key = 'episodes'
-        data = {'shows': [{'ids': ids, 'seasons': [{'number': int(season), 'episodes': [{'number': int(episode)}]}]}]}
+        episode_entry = _with_watched_at({'number': int(episode)}, watched_at)
+        data = {'shows': [{'ids': ids, 'seasons': [{'number': int(season), 'episodes': [episode_entry]}]}]}
     elif media == 'shows':
         if season_numbers is None:
             season_numbers = _regular_season_numbers(media_id)
         show = {'ids': ids}
         if season_numbers:
-            show['seasons'] = [{'number': int(n)} for n in season_numbers]
+            show['seasons'] = [_with_watched_at({'number': int(n)}, watched_at) for n in season_numbers]
+        else:
+            _with_watched_at(show, watched_at)
         success_key, data = 'episodes', {'shows': [show]}
     else:
         success_key = 'episodes'
-        data = {'shows': [{'ids': ids, 'seasons': [{'number': int(season)}]}]}
+        data = {'shows': [{'ids': ids, 'seasons': [_with_watched_at({'number': int(season)}, watched_at)]}]}
     result = call_mdblist(url, json_data=data, method='post')
     if not isinstance(result, dict):
         return False

@@ -19,6 +19,11 @@ class source:
         self.base_link = _BASE
         self.domains = ['hdhub.thevolecitor.qzz.io']
         self.probe_link = _BASE + '/stream/movie/tt0111161.json'
+        self.headers = {
+            'User-Agent': client.UserAgent,
+            'Accept': 'application/json',
+            'Referer': 'https://watch.cinewave.qzz.io/',
+        }
         self._title = ''
         self._year = ''
         self._season = None
@@ -26,12 +31,15 @@ class source:
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):
-        url = {'imdb': imdb, 'media': 'movie'}
+        url = {'imdb': imdb, 'tmdb': tmdb or '', 'media': 'movie'}
         return urlencode(url)
 
 
     def tvshow(self, imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year):
-        url = {'imdb': imdb, 'media': 'series', 'title': tvshowtitle or localtvshowtitle or '', 'year': year or ''}
+        url = {
+            'imdb': imdb, 'tmdb': tmdb or '', 'media': 'series',
+            'title': tvshowtitle or localtvshowtitle or '', 'year': year or '',
+        }
         return urlencode(url)
 
 
@@ -50,7 +58,17 @@ class source:
         imdb = str(imdb).strip()
         if not imdb.startswith('tt'):
             imdb = 'tt' + re.sub(r'[^0-9]', '', imdb)
-        return imdb
+        return imdb if re.fullmatch(r'tt\d+', imdb) else None
+
+
+    def _resource_id(self, imdb, tmdb):
+        ident = self._imdb_id(imdb)
+        if ident:
+            return ident
+        tmdb = str(tmdb or '').strip()
+        if tmdb.isdigit() and tmdb not in ('0', 'None'):
+            return 'tmdb:' + tmdb
+        return None
 
 
     def _fetch_streams(self, media_type, resource_id):
@@ -58,8 +76,8 @@ class source:
             api_url = '%s/stream/%s/%s.json' % (_BASE, media_type, resource_id)
             data = client.request(
                 api_url,
-                headers={'User-Agent': client.UserAgent, 'Accept': 'application/json'},
-                timeout='15',
+                headers=self.headers,
+                timeout='20',
                 output='json',
             )
             if isinstance(data, dict):
@@ -77,13 +95,20 @@ class source:
         hints = stream.get('behaviorHints', {}) or {}
         if not isinstance(hints, dict):
             hints = {}
-        raw_name = hints.get('filename') or name
-        if not raw_name or raw_name.lower() in ('hdhub', 'hdhub4u'):
+        raw_name = hints.get('filename') or ''
+        if not raw_name:
+            for line in (desc or '').split('\n'):
+                cleaned = re.sub(r'\[[^\]]*\]', ' ', line or '').strip()
+                cleaned = ' '.join(cleaned.split())
+                if re.search(r'(?:s\d{1,2}e\d{1,3}|2160p|1080p|720p|2160)', cleaned, re.I):
+                    raw_name = cleaned
+                    break
+        if not raw_name or raw_name.lower() in ('hdhub', 'hdhub4u', '4khdhub', '4khdhub 4k'):
             from_url = source_utils.filename_from_url(url)
             if from_url:
                 raw_name = from_url
-        if not raw_name and desc:
-            raw_name = desc.split('\n')[0].strip()
+            elif name and name.lower() not in ('hdhub', 'hdhub4u'):
+                raw_name = name
 
         size_str = ''
         size_bytes = hints.get('videoSize', 0) or 0
@@ -94,16 +119,9 @@ class source:
             if m:
                 size_str = m.group(1).strip()
 
-        haystack = (name + ' ' + desc + ' ' + (raw_name or '')).upper()
-        quality = ''
-        if '4K' in haystack or '2160P' in haystack or 'UHD' in haystack:
-            quality = '4K'
-        elif '1080P' in haystack:
-            quality = '1080p'
-        elif '720P' in haystack:
-            quality = '720p'
-        elif '480P' in haystack:
-            quality = '480p'
+        quality = (source_utils.advertised_quality(raw_name, desc)
+                   or source_utils.advertised_quality(name)
+                   or '')
 
         codec = ''
         if re.search(r'HEVC|x265|H\.265|H265', desc, re.I):
@@ -232,11 +250,10 @@ class source:
                 return
             info = self._build_info(parsed)
             quality = parsed.get('quality') or None
-            item = scrape_sources.make_direct_item(hostDict, url, host='Direct', info=info, prep=True)
+            item = scrape_sources.make_direct_item(
+                hostDict, url, host='Direct', info=info, prep=True, quality=quality)
             if not item.get('url'):
                 return
-            if quality:
-                item['quality'] = quality
             raw = ' '.join((parsed.get('raw_name') or '').split())
             if raw and not item.get('name'):
                 shown = source_utils.display_filename(raw)
@@ -256,8 +273,8 @@ class source:
                 return self.results
             data = parse_qs(url)
             data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
-            imdb = self._imdb_id(data.get('imdb'))
-            if not imdb:
+            resource = self._resource_id(data.get('imdb'), data.get('tmdb'))
+            if not resource:
                 return self.results
             media = data.get('media', 'movie')
             self._title = data.get('title') or ''
@@ -270,10 +287,9 @@ class source:
                 if not (season and episode):
                     return self.results
                 self._season, self._episode = int(season), int(episode)
-                resource_id = '%s:%s:%s' % (imdb, self._season, self._episode)
-                streams = self._fetch_streams('series', resource_id)
+                streams = self._fetch_streams('series', '%s:%s:%s' % (resource, self._season, self._episode))
             else:
-                streams = self._fetch_streams('movie', imdb)
+                streams = self._fetch_streams('movie', resource)
             for stream in streams:
                 self._append_stream(hostDict, stream)
             return self.results

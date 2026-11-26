@@ -33,6 +33,14 @@ def _simkl_credentials():
     return simkl.getSimklCredentialsInfo()
 
 
+def _wetrakr_credentials():
+    try:
+        from resources.lib.modules import wetrakr
+        return wetrakr.getWeTrakrCredentialsInfo()
+    except Exception:
+        return False
+
+
 def _simkl_auth_v2():
     return simkl.getSimklAuthV2()
 
@@ -111,6 +119,7 @@ class navigator:
         self.addDirectoryItem('Explore Simkl', 'movies_simkl_menu', 'simkl.png', 'DefaultMovies.png')
         self.addDirectoryItem('Explore TMDb', 'movies_tmdb_menu', 'tmdb.png', 'DefaultMovies.png')
         self.addDirectoryItem('Explore Trakt', 'movies_trakt_menu', 'trakt.png', 'DefaultMovies.png')
+        self.addDirectoryItem('Explore WeTrakr', 'movies_wetrakr_menu', 'wetrakr.png', 'DefaultMovies.png')
         self.addDirectoryItem('TV Passport Channels', 'tvpassport_menu', 'channels.png', 'DefaultSets.png')
         self.addDirectoryItem('Search Tools', 'search_movies_menu', 'search.png', 'DefaultFolder.png')
         self.endDirectory()
@@ -121,6 +130,7 @@ class navigator:
         self.addDirectoryItem('Explore TMDb', 'tvshows_tmdb_menu', 'tmdb.png', 'DefaultTVShows.png')
         self.addDirectoryItem('Explore Trakt', 'tvshows_trakt_menu', 'trakt.png', 'DefaultTVShows.png')
         self.addDirectoryItem('Explore TVmaze', 'tvshows_tvmaze_menu', 'networks.png', 'DefaultTVShows.png')
+        self.addDirectoryItem('Explore WeTrakr', 'tvshows_wetrakr_menu', 'wetrakr.png', 'DefaultTVShows.png')
         self.addDirectoryItem('Search Tools', 'search_tvshows_menu', 'search.png', 'DefaultFolder.png')
         self.endDirectory()
 
@@ -204,6 +214,29 @@ class navigator:
         self.addDirectoryItem('Simkl Trending Today', 'tvshows&url=simkl_trending_today', 'simkl.png', 'DefaultTVShows.png')
         self.addDirectoryItem('Simkl Trending This Week', 'tvshows&url=simkl_trending_week', 'simkl.png', 'DefaultTVShows.png')
         self.addDirectoryItem('Simkl Trending This Month', 'tvshows&url=simkl_trending_month', 'simkl.png', 'DefaultTVShows.png')
+        self.endDirectory()
+
+
+    def movieWeTrakr(self):
+        self.addDirectoryItem('Trending', 'movies&url=wetrakr_trending', 'wetrakr.png', 'DefaultMovies.png')
+        self.addDirectoryItem('Popular', 'movies&url=wetrakr_popular', 'wetrakr.png', 'DefaultMovies.png')
+        self.addDirectoryItem('Top Rated', 'movies&url=wetrakr_toprated', 'wetrakr.png', 'DefaultMovies.png')
+        self.addDirectoryItem('Public Lists', 'wetrakr_public_lists_menu&media=movies', 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.endDirectory()
+
+
+    def tvWeTrakr(self):
+        self.addDirectoryItem('Trending', 'tvshows&url=wetrakr_trending', 'wetrakr.png', 'DefaultTVShows.png')
+        self.addDirectoryItem('Popular', 'tvshows&url=wetrakr_popular', 'wetrakr.png', 'DefaultTVShows.png')
+        self.addDirectoryItem('Top Rated', 'tvshows&url=wetrakr_toprated', 'wetrakr.png', 'DefaultTVShows.png')
+        self.addDirectoryItem('Public Lists', 'wetrakr_public_lists_menu&media=tvshows', 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.endDirectory()
+
+
+    def wetrakrPublicListsMenu(self, media='movies'):
+        media = 'tvshows' if str(media or '') == 'tvshows' else 'movies'
+        self.addDirectoryItem('Trending', 'wetrakr_public_lists&kind=trending&media=%s' % media, 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Latest', 'wetrakr_public_lists&kind=latest&media=%s' % media, 'wetrakr.png', 'DefaultVideoPlaylists.png')
         self.endDirectory()
 
 
@@ -343,6 +376,8 @@ class navigator:
             self.addDirectoryItem('My TMDb', 'my_tmdb_menu', 'tmdb.png', 'DefaultSets.png')
         if _trakt_credentials():
             self.addDirectoryItem('My Trakt', 'my_trakt_menu', 'trakt.png', 'DefaultSets.png')
+        if _wetrakr_credentials():
+            self.addDirectoryItem('My WeTrakr', 'my_wetrakr_menu', 'wetrakr.png', 'DefaultSets.png')
         self.addDirectoryItem('My Favorites', 'favoritesNavigator', 'most-popular.png', 'DefaultFolder.png')
         self.addDirectoryItem('My Library', 'library_menu', 'mymovies.png', 'DefaultAddonProgram.png')
         self.addDirectoryItem('My Downloads', 'download_menu', 'downloads.png', 'DefaultFolder.png')
@@ -588,6 +623,133 @@ class navigator:
         self.endDirectory()
 
 
+    def mywetrakr(self):
+        if not _wetrakr_credentials():
+            self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
+            self.endDirectory()
+            return
+        self.addDirectoryItem('My WeTrakr Movies', 'my_wetrakr_movies_menu', 'mymovies.png', 'DefaultMovies.png')
+        self.addDirectoryItem('My WeTrakr TV Shows', 'my_wetrakr_tvshows_menu', 'mytvshows.png', 'DefaultTVShows.png')
+        self.addDirectoryItem('My Lists', 'my_wetrakr_lists', 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Refresh WeTrakr Cache', 'refresh_wetrakr_cache', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+        self.endDirectory()
+
+
+    def mywetrakrmovies(self):
+        if not _wetrakr_credentials():
+            self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
+        else:
+            sort = lambda shelf: ('Set Sort Order', 'wetrakr_list_sort&media=movies&status=%s' % shelf)
+            lib = lambda url: ('Add to Library', 'movies_to_library&url=%s' % url)
+            self.addDirectoryItem('Plan to Watch', 'movies&url=wetrakr_plantowatch', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('plantowatch'), lib('wetrakr_plantowatch')])
+            self.addDirectoryItem('Playing', 'movies&url=wetrakr_playing', 'people-watching.png', 'DefaultMovies.png', context=[
+                lib('wetrakr_playing')])
+            self.addDirectoryItem('Watched', 'movies&url=wetrakr_watched', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('watched'), lib('wetrakr_watched')])
+            self.addDirectoryItem('Dropped', 'movies&url=wetrakr_dropped', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('dropped'), lib('wetrakr_dropped')])
+            self.addDirectoryItem('Favorites', 'movies&url=wetrakr_favorites', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('favorites'), lib('wetrakr_favorites')])
+            self.addDirectoryItem('Rated', 'movies&url=wetrakr_rated', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('rated'), lib('wetrakr_rated')])
+        self.endDirectory()
+
+
+    def mywetrakrtvshows(self):
+        if not _wetrakr_credentials():
+            self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
+        else:
+            sort = lambda shelf: ('Set Sort Order', 'wetrakr_list_sort&media=tvshows&status=%s' % shelf)
+            lib = lambda url: ('Add to Library', 'tvshows_to_library&url=%s' % url)
+            self.addDirectoryItem('Plan to Watch', 'tvshows&url=wetrakr_plantowatch', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('plantowatch'), lib('wetrakr_plantowatch')])
+            self.addDirectoryItem('Watching', 'tvshows&url=wetrakr_watching', 'people-watching.png', 'DefaultTVShows.png', context=[
+                sort('watching'), lib('wetrakr_watching')])
+            self.addDirectoryItem('Waiting', 'tvshows&url=wetrakr_waiting', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('waiting'), lib('wetrakr_waiting')])
+            self.addDirectoryItem('Paused', 'tvshows&url=wetrakr_paused', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('paused'), lib('wetrakr_paused')])
+            self.addDirectoryItem('Continue Watching', 'calendar&url=wetrakr_progress', 'people-watching.png', 'DefaultRecentlyAddedEpisodes.png')
+            self.addDirectoryItem('In Progress Episodes', 'calendar&url=wetrakr_ondeck', 'latest-episodes.png', 'DefaultTVShows.png')
+            self.addDirectoryItem('Watched', 'tvshows&url=wetrakr_watched', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('watched'), lib('wetrakr_watched')])
+            self.addDirectoryItem('Dropped', 'tvshows&url=wetrakr_dropped', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('dropped'), lib('wetrakr_dropped')])
+            self.addDirectoryItem('Favorites', 'tvshows&url=wetrakr_favorites', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('favorites'), lib('wetrakr_favorites')])
+            self.addDirectoryItem('Rated', 'tvshows&url=wetrakr_rated', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('rated'), lib('wetrakr_rated')])
+        self.endDirectory()
+
+
+    def mywetrakrlists(self):
+        from resources.lib.modules import wetrakr
+        if not _wetrakr_credentials():
+            self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
+            self.endDirectory()
+            return
+        from resources.lib.modules import shelf_sort
+        lists = wetrakr.user_lists()
+        if not lists:
+            control.infoDialog('No WeTrakr lists found.', sound=True)
+            self.endDirectory()
+            return
+        for item in wetrakr.prepare_user_lists(lists):
+            try:
+                list_id = item.get('id')
+                name = item.get('name') or 'List'
+                if list_id in (None, '', 0, '0'):
+                    continue
+                action = item.get('action') or 'movies'
+                entry = {
+                    'name': name,
+                    'action': action,
+                    'url': 'wetrakr_list_%s' % list_id,
+                    'sort_provider': 'wetrakr',
+                    'sort_key': shelf_sort.personal_shelf_key(list_id),
+                    'library': True,
+                }
+                if action == 'wetrakr_mixed':
+                    entry['sides'] = 'movie,tv'
+                self._add_account_list(entry, 'wetrakr.png', 'DefaultVideoPlaylists.png')
+            except Exception:
+                pass
+        self.endDirectory()
+
+
+    def wetrakrPublicLists(self, kind='trending', page='1', media='movies'):
+        from resources.lib.modules import wetrakr
+        try:
+            page_no = max(1, int(page or 1))
+        except Exception:
+            page_no = 1
+        media = 'tvshows' if str(media or '') == 'tvshows' else 'movies'
+        action = 'tvshows' if media == 'tvshows' else 'movies'
+        from resources.lib.modules import shelf_sort
+        rows, pages = wetrakr.public_lists(kind, page_no, media)
+        if not rows:
+            control.infoDialog('No WeTrakr public lists found.', sound=True)
+        else:
+            for item in rows:
+                list_id = item.get('id')
+                name = item.get('name') or 'List'
+                self._add_account_list({
+                    'name': name,
+                    'action': action,
+                    'url': 'wetrakr_public_%s' % list_id,
+                    'sort_provider': 'wetrakr',
+                    'sort_key': shelf_sort.personal_shelf_key(list_id),
+                    'library': False,
+                }, 'wetrakr.png', 'DefaultVideoPlaylists.png')
+            if page_no < pages:
+                self.addDirectoryItem(
+                    '[I]Next Page[/I]',
+                    'wetrakr_public_lists&kind=%s&page=%s&media=%s' % (kind, page_no + 1, media),
+                    'next.png', 'DefaultFolder.png')
+        self.endDirectory()
+
+
     def mytmdb(self):
         if not _tmdb_credentials():
             self.addDirectoryItem('Authorise TMDb (QR Code)', 'auth_tmdb', 'tmdb.png', 'DefaultAddonProgram.png', isFolder=False)
@@ -780,7 +942,7 @@ class navigator:
         sort_key = entry.get('sort_key') or ''
         library = bool(entry.get('library'))
         context = []
-        if action in ('trakt_mixed', 'tmdb_mixed'):
+        if action in ('trakt_mixed', 'tmdb_mixed', 'wetrakr_mixed'):
             query = '%s&url=%s' % (action, quoted_url)
             sides = set(part for part in str(entry.get('sides') or '').split(',') if part)
             if provider and sort_key:
@@ -902,6 +1064,8 @@ class navigator:
             self.addDirectoryItem('Authorise TMDb (QR Code)', 'auth_tmdb', 'tmdb.png', 'DefaultAddonProgram.png', isFolder=False)
         if not _trakt_credentials():
             self.addDirectoryItem('Authorise Trakt (QR Code)', 'auth_trakt', 'trakt.png', 'DefaultAddonProgram.png', isFolder=False)
+        if not _wetrakr_credentials():
+            self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
         self.addDirectoryItem('[COLOR red]Changelog[/COLOR]', 'changelog', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         #if control.condVisibility('System.HasAddon(plugin.program.lazylinks)'):
         #    self.addDirectoryItem('Open LazyLinks', 'plugin://plugin.program.lazylinks', 'tools.png', 'DefaultAddonProgram.png', isAction=False)
@@ -935,18 +1099,11 @@ class navigator:
 
 
     def installsmenu(self):
-        #if not control.condVisibility('System.HasAddon(plugin.program.lazylinks)'):
-        #    self.addDirectoryItem('plugin.program.lazylinks - Install Addon', 'installAddon&id=plugin.program.lazylinks', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        #else:
-        #    self.addDirectoryItem('plugin.program.lazylinks - Open Addon', 'plugin://plugin.program.lazylinks', 'tools.png', 'DefaultAddonProgram.png', isAction=False)
-        #if not control.condVisibility('System.HasAddon(script.gratisred.artwork)'):
-        #    self.addDirectoryItem('script.gratisred.artwork - Install Addon', 'installAddon&id=script.gratisred.artwork', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        #else:
-        #    self.addDirectoryItem('script.gratisred.artwork - Open Settings', 'open_settings&query=0.0', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        if not control.condVisibility('System.HasAddon(service.mdblist-scrobbler)'):
-            self.addDirectoryItem('service.mdblist-scrobbler - Install Addon', 'installAddon&id=service.mdblist-scrobbler&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+        # Optional installs, alphabetical by add-on id.
+        if not control.condVisibility('System.HasAddon(plugin.video.youtube)'):
+            self.addDirectoryItem('plugin.video.youtube - Install Addon', 'installAddon&id=plugin.video.youtube&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         else:
-            self.addDirectoryItem('service.mdblist-scrobbler - Open Settings', 'open_settings&id=service.mdblist-scrobbler', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+            self.addDirectoryItem('plugin.video.youtube - Open Settings', 'open_settings&id=plugin.video.youtube', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         if not control.condVisibility('System.HasAddon(script.simkl)'):
             self.addDirectoryItem('script.simkl - Install Addon', 'installAddon&id=script.simkl&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         else:
@@ -955,14 +1112,14 @@ class navigator:
             self.addDirectoryItem('script.trakt - Install Addon', 'installAddon&id=script.trakt&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         else:
             self.addDirectoryItem('script.trakt - Open Settings', 'open_settings&id=script.trakt', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        if not control.condVisibility('System.HasAddon(plugin.video.youtube)'):
-            self.addDirectoryItem('plugin.video.youtube - Install Addon', 'installAddon&id=plugin.video.youtube&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+        if not control.condVisibility('System.HasAddon(script.wetrakr)'):
+            self.addDirectoryItem('script.wetrakr - Install Addon', 'installAddon&id=script.wetrakr&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         else:
-            self.addDirectoryItem('plugin.video.youtube - Open Settings', 'open_settings&id=plugin.video.youtube', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        #if not control.condVisibility('System.HasAddon(plugin.video.json_iptv)'):
-        #    self.addDirectoryItem('plugin.video.json_iptv - Install Addon', 'installAddon&id=plugin.video.json_iptv&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
-        #else:
-        #    self.addDirectoryItem('plugin.video.json_iptv - Open Settings', 'open_settings&id=plugin.video.json_iptv', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+            self.addDirectoryItem('script.wetrakr - Open Settings', 'open_settings&id=script.wetrakr', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+        if not control.condVisibility('System.HasAddon(service.mdblist-scrobbler)'):
+            self.addDirectoryItem('service.mdblist-scrobbler - Install Addon', 'installAddon&id=service.mdblist-scrobbler&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
+        else:
+            self.addDirectoryItem('service.mdblist-scrobbler - Open Settings', 'open_settings&id=service.mdblist-scrobbler', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         if not control.condVisibility('System.HasAddon(service.subtitles.a4ksubtitles)'):
             self.addDirectoryItem('service.subtitles.a4ksubtitles - Install Addon', 'installAddon&id=service.subtitles.a4ksubtitles&refresh=installs_menu', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         else:

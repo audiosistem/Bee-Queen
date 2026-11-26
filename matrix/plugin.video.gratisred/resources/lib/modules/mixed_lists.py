@@ -115,6 +115,16 @@ def show_mixed(rows, page_base, next_query, cache_to_disc=False):
         views.setView(content)
 
 
+def open_wetrakr_mixed(url):
+    """Open one of your WeTrakr lists that contains both movies and shows."""
+    from resources.lib.modules import control
+    from resources.lib.modules import wetrakr
+    base, _page = control.list_page(url)
+    text = str(base or '')
+    list_id = text[len('wetrakr_list_'):] if text.startswith('wetrakr_list_') else text
+    show_mixed(wetrakr.mixed_directory_rows(list_id), url, 'action=wetrakr_mixed', cache_to_disc=False)
+
+
 def open_trakt_mixed(url):
     """Open a Trakt list that contains more than one of movie, show, and episode."""
     from resources.lib.indexers import episodes

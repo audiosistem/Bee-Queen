@@ -25,7 +25,7 @@ linkbin_domains = ['linkbin.me']
 #ronemo_domains = ['ronemo.com']
 #source_stream_domains = [] # Saved for ramdom odd ones found later lol.
 #superembed_domains = ['streamembed.net']
-twoembed_domains = ['2embed.cc', '2embed.skin', 'moviekhhd.net']
+twoembed_domains = ['2embed.cc', '2embed.skin', 'moviekhhd.net', 'vidsrc.buzz', 'videm.buzz']
 vidembed_domains = ['goload.io', 'goload.pro', 'membed1.com', 'membed.co', 'membed.net', 'movembed.cc',
     'vidcloud9.com', 'vidembed.cc', 'vidembed.io', 'vidembed.me', 'vidembed.net', 'vidnext.net', 'vidnode.net',
     'anihdplay.com', 'gotaku1.com', 'playtaku.net', 'playtaku.online', 'movstreamhd.pro'
@@ -170,7 +170,7 @@ def check_direct(hostDict, url, host=None): # unused code saved. now works like 
         return False, url
 
 
-def make_direct_item(hostDict, link, host=None, info=None, referer=None, prep=False):
+def make_direct_item(hostDict, link, host=None, info=None, referer=None, prep=False, quality=None):
     item = {}
     try:
         if prep:
@@ -181,10 +181,12 @@ def make_direct_item(hostDict, link, host=None, info=None, referer=None, prep=Fa
         passed_info = info
         info = link if info == None else info
         valid, host = source_utils.is_host_valid(host, hostDict)
-        quality, info = source_utils.get_release_quality(link, info)
+        guessed, info = source_utils.get_release_quality(link, info)
+        if quality:
+            guessed = quality
         if referer:
             link += source_utils.append_headers({'Referer': referer})
-        item = {'source': host, 'quality': quality, 'info': info, 'url': link, 'direct': True}
+        item = {'source': host, 'quality': guessed, 'info': info, 'url': link, 'direct': True}
         name = source_utils.display_filename(link)
         if not name and passed_info and passed_info != link:
             name = source_utils.display_filename(passed_info)
@@ -197,7 +199,7 @@ def make_direct_item(hostDict, link, host=None, info=None, referer=None, prep=Fa
         return item
 
 
-def make_item(hostDict, link, host=None, info=None, prep=False):
+def make_item(hostDict, link, host=None, info=None, prep=False, quality=None):
     item = {}
     try:
         if prep:
@@ -209,8 +211,10 @@ def make_item(hostDict, link, host=None, info=None, prep=False):
         info = link if info == None else info
         valid, host = source_utils.is_host_valid(host, hostDict)
         if valid:
-            quality, info = source_utils.get_release_quality(link, info)
-            item = {'source': host, 'quality': quality, 'info': info, 'url': link, 'direct': False}
+            guessed, info = source_utils.get_release_quality(link, info)
+            if quality:
+                guessed = quality
+            item = {'source': host, 'quality': guessed, 'info': info, 'url': link, 'direct': False}
             name = source_utils.display_filename(link)
             if not name and passed_info and passed_info != link:
                 name = source_utils.display_filename(passed_info)
@@ -224,7 +228,7 @@ def make_item(hostDict, link, host=None, info=None, prep=False):
         return item
 
 
-def process(hostDict, link, host=None, info=None):
+def process(hostDict, link, host=None, info=None, quality=None):
     sources = []
     try:
         link = prepare_link(link)
@@ -292,7 +296,7 @@ def process(hostDict, link, host=None, info=None):
                 #sources.append(source)
         else:
             try:
-                item = make_item(hostDict, link, host=host, info=info)
+                item = make_item(hostDict, link, host=host, info=info, quality=quality)
                 if item:
                     sources.append(item)
                 #else: log_utils.log('scrape_sources - process - non-item link: ' + str(link))
@@ -527,7 +531,7 @@ def vidsrc(link, hostDict, info=None):
 
 
 def twoembed(link, hostDict, info=None):
-    sources = []  # 2embed.cc swish / 2vcdn chain (2026).
+    sources = []  # 2embed.cc / vidsrc.buzz player chain (2026).
     try:
         if scrape_twoembed == 'false':
             return sources
