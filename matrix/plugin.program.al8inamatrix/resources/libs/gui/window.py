@@ -310,12 +310,14 @@ def show_save_data_settings():
 
 
 def show_build_prompt():
+    """Returns True when the user chose 'Build Menu' (the caller opens it once everything else is done)."""
     class BuildPrompt(xbmcgui.WindowXMLDialog):
 
         def __init__(self, *args, **kwargs):
             self.title = CONFIG.THEME3.format(CONFIG.ADDONTITLE)
             self.msg = "Currently no build installed from {0}.\n\nSelect 'Build Menu' to install a Community Build from us or 'Ignore' to never see this message again.\n\nThank you for choosing {1}.".format(CONFIG.ADDONTITLE, CONFIG.ADDONTITLE)
             self.msg = CONFIG.THEME2.format(self.msg)
+            self.open_menu = False
 
         def onInit(self):
             self.image = 101
@@ -337,19 +339,15 @@ def show_build_prompt():
                         level=xbmc.LOGINFO)
             CONFIG.set_setting('nextbuildcheck', tools.get_date(days=CONFIG.UPDATECHECK, formatted=True))
             CONFIG.set_setting('installed', 'ignored')
-            
-            url = 'plugin://{0}/?mode=builds'.format(CONFIG.ADDON_ID)
-            
+            # do NOT open the menu from inside the dialog: it would be closed together with it
+            self.open_menu = True
             self.close()
-            
-            xbmc.executebuiltin('ActivateWindow(Programs, {0}, return)'.format(url))
 
         def do_ignore(self):
             logging.log("[Current Build Check] [User Selected: Ignore Build Menu] [Next Check: {0}]".format(CONFIG.BUILDCHECK),
                         level=xbmc.LOGINFO)
             CONFIG.set_setting('nextbuildcheck', tools.get_date(days=CONFIG.UPDATECHECK, formatted=True))
             CONFIG.set_setting('installed', 'ignored')
-            
             self.close()
 
         def onAction(self, action):
@@ -364,7 +362,34 @@ def show_build_prompt():
 
     fr = BuildPrompt("FirstRunBuild.xml", CONFIG.ADDON_PATH, 'Default')
     fr.doModal()
+    result = fr.open_menu
     del fr
+    return result
+
+
+def open_builds_menu(monitor=None, tries=4, mode='builds'):
+    """Open the Builds list and keep it open. During start-up Kodi may still be reloading the skin / home window and
+    silently drop the request (the menu 'hid'), so it is verified and, if needed, requested again."""
+    url = 'plugin://{0}/?mode={1}'.format(CONFIG.ADDON_ID, mode) if mode else 'plugin://{0}/'.format(CONFIG.ADDON_ID)
+
+    def wait(seconds):
+        if monitor is not None:
+            return not monitor.waitForAbort(seconds)
+        xbmc.sleep(int(seconds * 1000))
+        return True
+
+    for attempt in range(tries):
+        if not wait(0.5):
+            return False
+        xbmc.executebuiltin('ActivateWindow(Programs,{0},return)'.format(url))
+        for _ in range(8):                   # up to ~4 s to appear
+            if not wait(0.5):
+                return False
+            if xbmc.getCondVisibility('Window.IsActive(programs)') and CONFIG.ADDON_ID in xbmc.getInfoLabel('Container.FolderPath'):
+                logging.log("[Wizard Menu] Open (attempt {0})".format(attempt + 1), level=xbmc.LOGINFO)
+                return True
+        logging.log("[Wizard Menu] Not open after attempt {0}, retrying".format(attempt + 1), level=xbmc.LOGINFO)
+    return False
 
 
 def show_update_window(name='Testing Window', current='1.0', new='1.1', icon=CONFIG.ADDON_ICON, fanart=CONFIG.ADDON_FANART):

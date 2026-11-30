@@ -13,13 +13,16 @@ from resources.libs.common.config import CONFIG
 from resources.libs import check
 from resources.libs import clear
 from resources.libs import db
+from resources.libs import pvr
+from resources.libs import startflags
+from resources.libs import firstrun
+from resources.libs import widgetwarm
 from resources.libs.common import logging
 from resources.libs.common import tools
 from resources.libs.gui import window
 
-PVR_ADDON = 'pvr.iptvsimple'
-PVR_MAX_TRIES = 3        # give up after this many failed attempts (so a removed add-on is not forced back forever)
-PVR_WAIT_SECONDS = 60    # how long to wait for the install to finish
+DEFER_SECONDS = 45        # heavy clean-up waits this long after the interface is ready
+UI_READY_TIMEOUT = 25    # seconds to wait for Kodi's interface (home window) before showing anything
 
 monitor = None  # created in run-time below and released at the end, so Kodi does not warn about classes left in memory
 
@@ -32,36 +35,35 @@ def wait_for_video():
     return not monitor.abortRequested()
 
 
-def install_pvr_simple():
-    """Install and enable the IPTV Simple client once the build is active."""
-    if xbmc.getCondVisibility('System.HasAddon({0})'.format(PVR_ADDON)):
-        CONFIG.set_setting('pvr_tries', '0')
-        return
-
-    tries = int(float(CONFIG.get_setting('pvr_tries') or 0))
-    if tries >= PVR_MAX_TRIES:
-        logging.log("[PVR Auto-Install] Skipped: {0} failed attempts already".format(tries), level=xbmc.LOGINFO)
-        return
-    CONFIG.set_setting('pvr_tries', str(tries + 1))
-
-    logging.log("[PVR Auto-Install] {0} missing, installing (attempt {1})".format(PVR_ADDON, tries + 1), level=xbmc.LOGINFO)
-    xbmc.executebuiltin('InstallAddon({0})'.format(PVR_ADDON))
-
-    # InstallAddon is asynchronous: wait until the add-on really exists before trying to enable it
+def wait_for_ui():
+    """Wait until the interface is really up. Two situations:
+    - Kodi is starting (startup animation / skin still loading, e.g. after a Fresh): wait for a quiet Home window,
+      anything opened earlier is closed again by Kodi - that is why the menus used to 'hide'.
+    - the add-on was just installed while Kodi is running (the user is in the add-on browser, not on Home):
+      the interface is already up, so show the first-run window IMMEDIATELY.
+    Returns False if Kodi is shutting down."""
+    stable = 0
     waited = 0
-    while waited < PVR_WAIT_SECONDS:
-        if monitor.waitForAbort(1):
-            return
-        waited += 1
-        if xbmc.getCondVisibility('System.HasAddon({0})'.format(PVR_ADDON)):
+    while waited < UI_READY_TIMEOUT:
+        if monitor.abortRequested():
+            return False
+        starting = xbmc.getCondVisibility('Window.IsActive(startup)')
+        busy = (xbmc.getCondVisibility('Window.IsActive(busydialog)')
+                or xbmc.getCondVisibility('Window.IsActive(busydialognocancel)'))
+        at_home = xbmc.getCondVisibility('Window.IsVisible(home)')
+        if starting or busy:
+            ready_after = None
+        elif at_home:
+            ready_after = 3 if not xbmc.getCondVisibility('System.HasModalDialog') else None
+        else:
+            ready_after = 1                  # some other window is showing: Kodi is up and running
+        stable = stable + 1 if ready_after else 0
+        if ready_after and stable >= ready_after:
             break
-    else:
-        logging.log("[PVR Auto-Install] Timed out waiting for {0}".format(PVR_ADDON), level=xbmc.LOGWARNING)
-        return
-
-    xbmc.executeJSONRPC('{{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled",'
-                        '"params":{{"addonid":"{0}","enabled":true}},"id":1}}'.format(PVR_ADDON))
-    logging.log("[PVR Auto-Install] {0} installed and enabled".format(PVR_ADDON), level=xbmc.LOGINFO)
+        if monitor.waitForAbort(1):
+            return False
+        waited += 1
+    return not monitor.abortRequested()
 
 
 def auto_install_repo():
@@ -110,6 +112,9 @@ def installed_build_check():
             from resources.libs import traktit
             traktit.trakt_it('restore', 'all')
         CONFIG.clear_setting('install')
+        if not CONFIG.get_setting('buildname'):
+            # a backup was restored (or a build installed outside the wizard): never offer the online builds
+            CONFIG.set_setting('installed', 'ignored')
 
 
 def build_update_due():
@@ -123,53 +128,85 @@ def build_update_due():
     return now >= due
 
 
+def _safe(label, func, *args):
+    """One failing step must never stop the following ones (or leave a half-shown interface)."""
+    try:
+        return func(*args)
+    except Exception as e:
+        logging.log("[Startup] {0} failed: {1}".format(label, e), level=xbmc.LOGERROR)
+
+
+def ui_flow(just_installed):
+    # B. Everything below shows windows: wait until Kodi's interface is really ready
+    if not wait_for_ui():
+        return
+    _safe('path check', check.check_paths)
+
+    # 0. Back from a plain Fresh Start: just show the wizard menu and stay there. No PVR / build prompt yet, so a
+    #    build or a backup can be chosen from the menu first.
+    if startflags.pop('open_menu'):
+        if CONFIG.get_setting('first_install') == 'true':
+            _safe('save data window', window.show_save_data_settings)
+        window.open_builds_menu(monitor, mode=None)
+        return
+
+    # 2. PVR IPTV Simple Client: asked on the first display after every build (re)install / Fresh Start
+    if pvr.is_pending():
+        _safe('PVR prompt', pvr.ask_and_install, monitor)
+
+    # 1+3. Build / backup just installed: only the PVR question above, nothing else (no first-run window, no list of
+    #      online builds). Otherwise: first run + 'no build installed' prompt (also reachable from default.py).
+    open_builds = False
+    buildname = CONFIG.get_setting('buildname')
+    if just_installed and not buildname:
+        logging.log("[Startup] Backup/build installed outside the wizard: online build prompt skipped", level=xbmc.LOGINFO)
+        CONFIG.set_setting('first_install', 'false')
+    elif not buildname:
+        open_builds = _safe('first run', firstrun.run)
+    elif build_update_due():
+        logging.log("[Build Update] Checking '{0}' (installed v{1})".format(buildname, CONFIG.get_setting('buildversion')), level=xbmc.LOGINFO)
+        _safe('build update check', check.check_build_update)
+    else:
+        logging.log("[Build Update] Next check: {0}".format(CONFIG.get_setting('nextbuildcheck')), level=xbmc.LOGINFO)
+
+    # 4. The user chose "Build Menu": open it LAST and make sure it stays open
+    if open_builds:
+        window.open_builds_menu(monitor)
+
+
+
+def deferred_maintenance():
+    """Heavy clean-up (cache, packages, thumbnails: file deletion + database work) runs only AFTER the home screen and
+    its widgets have loaded; at the very start it competes with them for disk and for the thumbnails database."""
+    if monitor.waitForAbort(DEFER_SECONDS):
+        return
+    if not wait_for_video():
+        return
+    _safe('auto clean', clear.auto_clean)       # Settings > Maintenance > Auto Clean On Startup
+
+
 def run():
     if not wait_for_video():
         return
 
     tools.ensure_folders()
-    check.check_paths()
 
-    # 1. First run: ask what to keep when a build is installed
-    if CONFIG.get_setting('first_install') == 'true':
-        window.show_save_data_settings()
+    # Home widgets: start loading them in the background at once (see widgetwarm.py)
+    _safe('widget warm', widgetwarm.start)
 
-    build_installed = CONFIG.get_setting('installed')
-
-    # 2. No build installed yet: offer one (network is only touched in this case)
-    if build_installed == 'false' and tools.open_url(CONFIG.BUILDFILE, check=True):
-        window.show_build_prompt()
-
-    # 3. Build installed: check for a newer version when due (UPDATECHECK days in uservar.py)
-    buildname = CONFIG.get_setting('buildname')
-    if not buildname:
-        logging.log("[Build Update] No build installed through the wizard (setting 'buildname' is empty): nothing to check", level=xbmc.LOGINFO)
-    elif build_update_due():
-        logging.log("[Build Update] Checking '{0}' (installed v{1})".format(buildname, CONFIG.get_setting('buildversion')), level=xbmc.LOGINFO)
-        check.check_build_update()
-    else:
-        logging.log("[Build Update] Next check: {0}".format(CONFIG.get_setting('nextbuildcheck')), level=xbmc.LOGINFO)
-
-    # 4. Optional repo auto-install
-    if CONFIG.AUTOINSTALL == 'Yes':
-        auto_install_repo()
-
-    # 5. Restore binaries saved by the build, if any
+    # A. Silent work first: it needs no interface, so it is done before anything can be shown
     if os.path.exists(os.path.join(CONFIG.USERDATA, 'build_binaries.txt')):
         from resources.libs import restore
-        restore.restore('binaries')
+        _safe('restore binaries', restore.restore, 'binaries')
+    _safe('plugin cleanup', clear.startup_plugin_cleanup)   # Settings > Maintenance > Clear Plugin Data on Startup
+    if CONFIG.AUTOINSTALL == 'Yes':
+        _safe('repo auto-install', auto_install_repo)
+    just_installed = CONFIG.get_setting('installed') == 'true'   # first start after a build / backup install
+    if just_installed:
+        _safe('post-install restore', installed_build_check)
 
-    # 6. Build is active: restore Trakt data and make sure the PVR client exists
-    if CONFIG.get_setting('installed') == 'true':
-        installed_build_check()
-        install_pvr_simple()
-
-    # 7. Plugin data clean-up (Settings > Maintenance > Clear Plugin Data on Startup; never touches settings.xml)
-    clear.startup_plugin_cleanup()
-
-    # 8. Scheduled clean-up (Settings > Maintenance > Auto Clean On Startup)
-    clear.auto_clean()
-
+    ui_flow(just_installed)
+    deferred_maintenance()
 
 try:
     monitor = xbmc.Monitor()

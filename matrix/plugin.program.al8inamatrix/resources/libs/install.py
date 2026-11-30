@@ -162,6 +162,7 @@ def wipe():
             
     progress_dialog.close()
     CONFIG.clear_setting('build')
+    return True
 
 
 def fresh_start(install=None, over=False):
@@ -205,7 +206,8 @@ def fresh_start(install=None, over=False):
     else:
         yes_pressed = dialog.yesno(CONFIG.ADDONTITLE, "[COLOR {0}]Do you wish to restore your".format(CONFIG.COLOR2) +' \n' + "Kodi configuration to default settings?[/COLOR]", nolabel='[B][COLOR red]No, Cancel[/COLOR][/B]', yeslabel='[B][COLOR springgreen]Continue[/COLOR][/B]')
     if yes_pressed:
-        wipe()
+        if wipe() is False:     # cancelled while clearing
+            return False
         
         if over:
             return True
@@ -214,8 +216,14 @@ def fresh_start(install=None, over=False):
         elif install:
             from resources.libs.wizard import Wizard
 
-            Wizard().build('normal', install, over=True)
+            Wizard().build(install, over=True, fresh=False)   # already wiped above
         else:
+            # plain Fresh Start: next start stays on the wizard menu (to pick a build or a backup) and shows
+            # neither the PVR nor the build prompt yet; PVR is asked after a build/backup is installed
+            from resources.libs import pvr, startflags
+            pvr.clear_pending()
+            startflags.set('open_menu')
+            CONFIG.set_setting('installed', 'ignored')   # no 'no build installed' prompt after a Fresh Start
             dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2))
             from resources.libs import update
             update.addon_updates('reset')

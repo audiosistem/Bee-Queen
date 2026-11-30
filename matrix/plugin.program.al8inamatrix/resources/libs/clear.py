@@ -401,7 +401,7 @@ def clear_cache(over=None):
                        '[COLOR {0}]Clear Cache: Removed {1} Files[/COLOR]'.format(CONFIG.COLOR2, delfiles))
 
 
-def old_thumbs():
+def old_thumbs(quiet=False):
     from resources.libs import db
     from resources.libs.common import tools
 
@@ -413,7 +413,7 @@ def old_thumbs():
     size = 0
     if os.path.exists(dbfile):
         try:
-            textdb = database.connect(dbfile, isolation_level=None)
+            textdb = database.connect(dbfile, isolation_level=None, timeout=5)
             textexe = textdb.cursor()
         except Exception as e:
             logging.log("DB Connection Error: {0}".format(str(e)), level=xbmc.LOGERROR)
@@ -434,9 +434,17 @@ def old_thumbs():
     for id in ids:
         textexe.execute("DELETE FROM sizes WHERE idtexture = ?", (id, ))
         textexe.execute("DELETE FROM texture WHERE id = ?", (id, ))
-    textexe.execute("VACUUM")
-    textdb.commit()
+    if not quiet:      # VACUUM rewrites the whole database and locks it: never at start-up, it would stall the widgets
+        try:
+            textexe.execute("VACUUM")
+        except Exception as e:
+            logging.log("Thumbs VACUUM skipped: {0}".format(e), level=xbmc.LOGINFO)
+    try:
+        textdb.commit()
+    except Exception:
+        pass
     textexe.close()
+    textdb.close()
     for image in images:
         path = os.path.join(CONFIG.THUMBNAILS, image)
         try:
@@ -446,7 +454,9 @@ def old_thumbs():
         except:
             pass
     removed = tools.convert_size(size)
-    if len(images) > 0:
+    if quiet:
+        logging.log("[Auto Clean] Old thumbnails: {0} files / {1}".format(len(images), removed), level=xbmc.LOGINFO)
+    elif len(images) > 0:
         logging.log_notify(CONFIG.ADDONTITLE,
                            '[COLOR {0}]Clear Thumbs: {1} Files / {2} MB[/COLOR]!'.format(CONFIG.COLOR2, str(len(images)), removed))
     else:
@@ -716,9 +726,19 @@ def remove_addon_menu():
 
 
 def auto_clean():
-    """Scheduled clean-up, driven by the 'Auto Clean On Startup' settings (nothing called them before)."""
+    """'Auto Clean On Startup' (Settings > Maintenance). Old thumbnails are cleared at EVERY start when ticked;
+    cache and packages follow the chosen frequency. One failing step never stops the others."""
     if CONFIG.AUTOCLEANUP != 'true':
         return
+
+    def step(label, func, *args, **kwargs):
+        try:
+            func(*args, **kwargs)
+        except Exception as e:
+            logging.log("[Auto Clean] {0} failed: {1}".format(label, e), level=xbmc.LOGERROR)
+
+    if CONFIG.AUTOTHUMBS == 'true':
+        step('old thumbnails', old_thumbs, quiet=True)
 
     days = [0, 1, 3, 7, 30]
     freq = CONFIG.AUTOFREQ if 0 <= CONFIG.AUTOFREQ < len(days) else 3
@@ -728,8 +748,6 @@ def auto_clean():
     CONFIG.set_setting('nextautocleanup', tools.get_date(days=days[freq], formatted=True))
     logging.log("[Auto Clean] Running (frequency: {0})".format(CONFIG.CLEANFREQ[freq]))
     if CONFIG.AUTOCACHE == 'true':
-        clear_cache(over=True)
-    if CONFIG.AUTOTHUMBS == 'true':
-        old_thumbs()
+        step('cache', clear_cache, over=True)
     if CONFIG.AUTOPACKAGES == 'true':
-        clear_packages_startup()
+        step('packages', clear_packages_startup)

@@ -49,8 +49,7 @@ class Router:
         # MAIN MENU
         if mode is None:
             from resources.libs.gui.main_menu import MainMenu
-            MainMenu().get_listing()
-            self._finish(handle)
+            self._listing(handle, MainMenu().get_listing)
 
         # SETTINGS
         elif mode == 'settings':  # OpenWizard settings
@@ -67,12 +66,10 @@ class Router:
         # MENU SECTIONS
         elif mode == 'builds':  # Builds
             from resources.libs.gui.build_menu import BuildMenu
-            BuildMenu().get_listing()
-            self._finish(handle)
+            self._listing(handle, BuildMenu().get_listing)
         elif mode == 'viewbuild':  # Builds -> "Your Build"
             from resources.libs.gui.build_menu import BuildMenu
-            BuildMenu().view_build(name)
-            self._finish(handle)
+            self._listing(handle, BuildMenu().view_build, name)
         elif mode == 'buildinfo':  # Builds -> Build Info
             from resources.libs.gui.build_menu import BuildMenu
             BuildMenu().build_info(name)
@@ -82,8 +79,12 @@ class Router:
         elif mode == 'install':  # Builds -> Fresh Install/Standard Install/Apply guifix
             from resources.libs.wizard import Wizard
 
-            if action == 'build':
-                Wizard().build(name)
+            # 'fresh' / 'normal' come from the update window and the context menu (the latter passes it as url)
+            action = action or (url if url in ('fresh', 'normal') else None)
+            if action in ('build', 'fresh'):
+                Wizard().build(name)                    # wipes first, as always
+            elif action == 'normal':
+                Wizard().build(name, fresh=False)       # installs over the current setup, no wipe
             elif action == 'gui':
                 Wizard().gui(name)
             elif action == 'theme':  # Builds -> "Your Build" -> "Your Theme"
@@ -92,22 +93,12 @@ class Router:
         elif mode == 'maint':  # Maintenance + Maintenance -> any "Tools" section
             from resources.libs.gui.maintenance_menu import MaintenanceMenu
 
-            if name == 'clean':
-                MaintenanceMenu().clean_menu()
-            elif name == 'addon':
-                MaintenanceMenu().addon_menu()
-            elif name == 'misc':
-                MaintenanceMenu().misc_menu()
-            elif name == 'backup':
-                MaintenanceMenu().backup_menu()
-            elif name == 'tweaks':
-                MaintenanceMenu().tweaks_menu()
-            elif name == 'logging':
-                MaintenanceMenu().logging_menu()
-            elif name is None:
-                MaintenanceMenu().get_listing()
-                
-            self._finish(handle)
+            sections = {'clean': 'clean_menu', 'addon': 'addon_menu', 'misc': 'misc_menu', 'backup': 'backup_menu',
+                        'tweaks': 'tweaks_menu', 'logging': 'logging_menu', None: 'get_listing'}
+            if name in sections:
+                self._listing(handle, getattr(MaintenanceMenu(), sections[name]))
+            else:
+                self._finish(handle)
 
         elif mode == 'enableaddons':  # Maintenance - > Addon Tools -> Enable/Disable Addons
             menu.enable_addons()
@@ -473,10 +464,28 @@ class Router:
             from resources.libs.gui import window
             window.show_contact(CONFIG.CONTACT)
         
+    def _listing(self, handle, builder, *args):
+        """Build a directory listing. endOfDirectory is ALWAYS called: when a listing raised (slow/unreachable server,
+        stale settings after a Fresh Start...) Kodi used to throw the user out of the add-on, i.e. the menu 'hid'."""
+        try:
+            builder(*args)
+        except Exception as e:
+            logging.log("[Menu] Listing failed: {0}".format(e), level=xbmc.LOGERROR)
+            try:
+                from resources.libs.common import directory
+                directory.add_file('[COLOR red]Could not load this menu ({0})[/COLOR]'.format(e), themeit=CONFIG.THEME3)
+            except Exception:
+                pass
+        finally:
+            self._finish(handle)
+
     def _finish(self, handle):
         from resources.libs.common import directory
-        
-        directory.set_view()
-        
+
+        try:
+            directory.set_view()
+        except Exception:
+            pass
+
         xbmcplugin.setContent(handle, 'files')
         xbmcplugin.endOfDirectory(handle)                       

@@ -708,32 +708,41 @@ def _is_url(url):
         return False
 
 
+_URL_MEMO = {}      # per invocation: the same build/notification file is asked for many times in one menu or install
+
+
 def _check_url(url, cred):
     import requests
     from resources.libs.common import logging
 
+    key = ('head', url)
+    if cred is None and key in _URL_MEMO:
+        return _URL_MEMO[key]
+
+    result = False
     if _is_url(url):
         try:
             # timeout is essential: this runs from the startup service and must never hang Kodi
             response = requests.head(url, headers={'user-agent': CONFIG.USER_AGENT}, allow_redirects=True,
-                                     auth=cred, timeout=10.0)
+                                     auth=cred, timeout=6.0)
 
             if response.status_code < 400:
                 logging.log("URL check passed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return True
+                result = True
             elif response.status_code == 401:
                 logging.log("URL requires authentication for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return 'auth'
+                result = 'auth'
             else:
                 logging.log("URL check failed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return False
         except Exception as e:
             logging.log("URL check error for {0}: [{1}]".format(url, e), level=xbmc.LOGDEBUG)
-            return False
     else:
         logging.log("URL is not of a valid schema: {0}".format(url), level=xbmc.LOGDEBUG)
-        return False
-        
+
+    if cred is None:
+        _URL_MEMO[key] = result
+    return result
+
 
 def open_url(url, stream=False, check=False, cred=None, count=0):
     import requests
@@ -744,7 +753,11 @@ def open_url(url, stream=False, check=False, cred=None, count=0):
     dialog = xbmcgui.Dialog()
     user_agent = {'user-agent': CONFIG.USER_AGENT}
     count = 0
-    
+
+    memo_key = ('get', url)
+    if not check and not stream and cred is None and memo_key in _URL_MEMO:
+        return _URL_MEMO[memo_key]
+
     valid = _check_url(url, cred)
 
     if not valid:
@@ -756,7 +769,12 @@ def open_url(url, stream=False, check=False, cred=None, count=0):
         if valid == 'auth' and not cred:
             cred = (get_keyboard(heading='Username'), get_keyboard(heading='Password'))
             
-        response = requests.get(url, headers=user_agent, timeout=10.000, stream=stream, auth=cred)
+        try:
+            response = requests.get(url, headers=user_agent, timeout=10.000, stream=stream, auth=cred)
+        except Exception as e:      # a dead server must give an empty result, not an exception that closes the menu
+            from resources.libs.common import logging
+            logging.log("Download error for {0}: [{1}]".format(url, e), level=xbmc.LOGWARNING)
+            return False
 
         if response.status_code == 401:
             retry = dialog.yesno(CONFIG.ADDONTITLE, 'Either the username or password were invalid. Would you like to try again?', yeslabel='Try Again', nolabel='Cancel')
@@ -770,4 +788,6 @@ def open_url(url, stream=False, check=False, cred=None, count=0):
                 dialog.ok(CONFIG.ADDONTITLE, 'Authentication Failed.')
                 return False
         
+        if not stream and cred is None and response is not False and getattr(response, 'status_code', 500) < 400:
+            _URL_MEMO[memo_key] = response
         return response

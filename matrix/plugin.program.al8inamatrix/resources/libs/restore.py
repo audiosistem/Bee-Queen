@@ -125,6 +125,9 @@ class Restore:
         percent, errors, error = extract.all(file, loc)
         self._view_errors(percent, errors, error, file)
 
+        if loc == CONFIG.HOME:      # a full build backup: ask about PVR IPTV Simple Client on the next first display
+            from resources.libs import pvr
+            pvr.mark_pending()
         CONFIG.set_setting('installed', 'true')
         CONFIG.set_setting('extract', percent)
         CONFIG.set_setting('errors', errors)

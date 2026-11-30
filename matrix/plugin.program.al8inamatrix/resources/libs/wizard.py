@@ -26,6 +26,7 @@ from resources.libs import check
 from resources.libs import db
 from resources.libs import extract
 from resources.libs import install
+from resources.libs import pvr
 from resources.libs import skin
 from resources.libs.common import logging
 from resources.libs.common import tools
@@ -49,7 +50,7 @@ class Wizard:
                            yeslabel='[B][COLOR springgreen]Yes[/COLOR][/B]'):
             install.wipe()
 
-    def build(self, name, over=False):
+    def build(self, name, over=False, fresh=True):
         # if action == 'normal':
             # if CONFIG.KEEPTRAKT == 'true':
                 # from resources.libs import traktit
@@ -96,15 +97,19 @@ class Wizard:
             Downloader().download(buildzip, lib)
             xbmc.sleep(500)
             
-            if os.path.getsize(lib) == 0:
+            if not os.path.exists(lib) or os.path.getsize(lib) == 0:
+                self.dialogProgress.close()
                 try:
                     os.remove(lib)
                 except:
                     pass
-                    
+                logging.log_notify(CONFIG.ADDONTITLE, '[COLOR {0}]Build Install: Download failed![/COLOR]'.format(CONFIG.COLOR2))
                 return
                 
-            install.wipe()
+            if fresh:
+                if install.wipe() is False:      # cancelled by the user
+                    self.dialogProgress.close()
+                    return
                 
             skin.look_and_feel_data('save')
             
@@ -116,6 +121,7 @@ class Wizard:
 
             if int(float(percent)) > 0:
                 db.fix_metas()
+                pvr.mark_pending()      # ask about PVR IPTV Simple Client on the first display after this install
                 CONFIG.set_setting('buildname', name)
                 CONFIG.set_setting('buildversion', check.check_build(name, 'version'))
                 CONFIG.set_setting('buildtheme', '')
@@ -145,7 +151,7 @@ class Wizard:
                 themecount = BuildMenu().theme_count(name)
 
                 if themecount > 0:
-                    self.theme(name, 'theme')
+                    self.theme(name, None)
 
                 db.addon_database(CONFIG.ADDON_ID, 1)
                 db.force_check_updates(over=True)
@@ -337,7 +343,7 @@ def wizard(action, name, url):
     cls = Wizard()
 
     if action in ['fresh', 'normal']:
-        cls.build(action, name)
+        cls.build(name, fresh=(action == 'fresh'))
     elif action == 'gui':
         cls.gui(name)
     elif action == 'theme':

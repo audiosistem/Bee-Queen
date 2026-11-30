@@ -25,5 +25,13 @@ if __name__ == '__main__':
     _handle = int(sys.argv[1])
     _params = sys.argv[2][1:]
     
+    if not _params:      # add-on opened by hand: on a clean Kodi show the first-run options and the build choice
+        try:
+            from resources.libs import firstrun
+            if firstrun.run(from_menu=True):
+                _params = 'mode=builds'
+        except Exception:
+            pass
+
     dispatcher = router.Router()
     dispatcher.dispatch(_handle, _params)

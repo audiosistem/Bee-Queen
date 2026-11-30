@@ -30,7 +30,10 @@ class MainMenu:
         from resources.libs.common import logging
         from resources.libs.common import tools
 
-        errors = int(logging.error_checking(count=True))
+        try:
+            errors = int(logging.error_checking(count=True) or 0)
+        except Exception:
+            errors = 0
         errorsfound = str(errors) + ' Error(s) Found' if errors > 0 else 'None Found'
 
         if CONFIG.AUTOUPDATE == 'Yes':
@@ -55,12 +58,15 @@ class MainMenu:
         if len(CONFIG.BUILDNAME) > 0:
             version = check.check_build(CONFIG.BUILDNAME, 'version')
             build = '{0} (v{1})'.format(CONFIG.BUILDNAME, CONFIG.BUILDVERSION)
-            if tools.is_newer(version, CONFIG.BUILDVERSION):
+            if version and tools.is_newer(version, CONFIG.BUILDVERSION):
                 build = '{0} [COLOR red][B][UPDATE v{1}][/B][/COLOR]'.format(build, version)
             directory.add_dir(build, {'mode': 'viewbuild', 'name': CONFIG.BUILDNAME}, themeit=CONFIG.THEME4)
 
             from resources.libs.gui.build_menu import BuildMenu
-            themefile = BuildMenu().theme_count(CONFIG.BUILDNAME)
+            try:
+                themefile = BuildMenu().theme_count(CONFIG.BUILDNAME)
+            except Exception:
+                themefile = False
             if themefile:
                 directory.add_file('None' if CONFIG.BUILDTHEME == "" else CONFIG.BUILDTHEME, {'mode': 'theme', 'name': CONFIG.BUILDNAME},
                                    themeit=CONFIG.THEME5)
