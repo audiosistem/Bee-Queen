@@ -1,8 +1,8 @@
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 from caches.watched_cache import get_bookmarks, get_resumetime, get_watched_info_movie, get_watched_status_movie, set_resumetime
 from indexers.metadata import art_infodict, movie_meta, movie_show_infodict, tmdb_image_base
 from modules import kodi_utils, settings
-from modules.utils import TaskPool, get_datetime, manual_function_import
+from modules.utils import get_datetime, manual_function_import
 # logger = kodi_utils.logger
 
 KODI_VERSION, make_cast_list, default_duration = kodi_utils.get_kodi_version(), kodi_utils.make_cast_list, 3600
@@ -159,11 +159,12 @@ class Menu(Movies):
 	trakt_main = ('trakt_movies_trending', 'trakt_movies_trending_recent', 'trakt_movies_most_watched', 'trakt_moviesanime_trending', 'trakt_moviesanime_most_watched')
 	tmdb_personal = ('tmdb_watchlist', 'tmdb_favorites', 'tmdb_recommendations')
 	trakt_personal = ('trakt_collection', 'trakt_watchlist', 'trakt_favorites', 'trakt_collection_lists', 'trakt_watchlist_lists')
-	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist')
+	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist', 'mdblist_streaming', 'mdblist_trending')
 	similar = ('tmdb_movies_similar', 'tmdb_movies_recommendations')
 
 	def build_movies_results(self):
-		for i in TaskPool().tasks_enumerate(self.build_movie_content, self.list, Thread): i.join()
+		with ThreadPoolExecutor(int(kodi_utils.get_setting('max_threads', '10'))) as tpe:
+			for i in enumerate(self.list, 1): tpe.submit(self.build_movie_content, *i)
 		self.items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
 		return self.items
 

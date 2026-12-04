@@ -64,7 +64,7 @@ def clear_property(prop):
 	return xbmcgui.Window(10000).clearProperty(prop)
 
 def addon_installed(addon_id):
-	return get_visibility('System.AddonIsEnabled(%s)' % addon_id)
+	return xbmc.getCondVisibility('System.AddonIsEnabled(%s)' % addon_id)
 
 def get_addoninfo(info, addon_id=''):
 	return Addon(id=addon_id).getAddonInfo(info)
@@ -138,8 +138,8 @@ def rename_file(old, new):
 def list_dirs(location):
 	return xbmcvfs.listdir(location)
 
-def make_listitem():
-	return xbmcgui.ListItem(offscreen=True)
+def make_listitem(offscreen=True):
+	return xbmcgui.ListItem(offscreen=offscreen)
 
 def local_string(string):
 	try: _string = int(string)
@@ -154,7 +154,7 @@ def execute_builtin(command):
 	return xbmc.executebuiltin(command)
 
 def get_kodi_version():
-	return int(get_infolabel('System.BuildVersion')[0:2])
+	return int(xbmc.getInfoLabel('System.BuildVersion')[0:2])
 
 def skin_location():
 	return 'vop.oediv.nigulp/snodda/emoh//:laiceps'[::-1]
@@ -176,10 +176,10 @@ def close_all_dialog():
 	execute_builtin('Dialog.Close(all,true)')
 
 def container_content():
-	return get_infolabel('Container.Content')
+	return xbmc.getInfoLabel('Container.Content')
 
 def external_browse():
-	return 'pov' not in get_infolabel('Container.PluginName')
+	return 'pov' not in xbmc.getInfoLabel('Container.PluginName')
 
 def widget_refresh():
 	return execute_builtin('UpdateLibrary(video,special://skin/foo)')
@@ -341,7 +341,7 @@ def set_view(view_type):
 	dbcur.execute("""PRAGMA journal_mode = OFF""")
 	dbcur.execute("""INSERT OR REPLACE INTO views VALUES (?, ?)""", (view_type, view_id))
 	set_view_property(view_type, view_id)
-	notification(get_infolabel('Container.Viewmode').upper(), 1500)
+	notification(xbmc.getInfoLabel('Container.Viewmode').upper(), 1500)
 
 def set_view_property(view_type, view_id):
 	set_property('pov_%s' % view_type, view_id)
@@ -383,11 +383,12 @@ def remove_meta_keys(dict_item, dict_removals):
 
 def volume_checker(volume_setting=None):
 	try: # 0% == -60db, 100% == 0db
-		if get_visibility('Player.Muted'): return
+		if xbmc.getCondVisibility('Player.Muted'): return
 		from modules.utils import string_alphanum_to_num
 		if not volume_setting: volume_setting = get_setting('volumecheck.percent', '100')
 		max_volume = int(min(int(volume_setting), 100))
-		current_volume_db = int(string_alphanum_to_num(get_infolabel('Player.Volume').split('.')[0]))
+		current_volume_db = xbmc.getInfoLabel('Player.Volume').split('.')[0]
+		current_volume_db = int(string_alphanum_to_num(current_volume_db))
 		current_volume_percent = int(100 - ((float(current_volume_db)/60)*100))
 		if current_volume_percent > max_volume: execute_builtin('SetVolume(%d)' % int(max_volume))
 	except: pass
@@ -494,14 +495,14 @@ def toggle_language_invoker():
 	tree.write(addon_xml)
 	set_setting('reuse_language_invoker', new_value)
 	ok_dialog(text=32981)
-	execute_builtin('LoadProfile(%s)' % get_infolabel('system.profilename'))
+	execute_builtin('LoadProfile(%s)' % xbmc.getInfoLabel('system.profilename'))
 
 def upload_logfile():
 	# Thanks 123Venom
 	log_file, url = 'special://logpath/kodi.log', 'https://paste.kodi.tv'
 	if not path_exists(log_file): return ok_dialog(text='Error. Log File Not Found.')
 	from platform import python_version
-	text = f"Kodi: {get_infolabel('System.BuildVersion')}[CR]Python: {python_version()}[CR]{local_string(32676)}"
+	text = f"Kodi: {xbmc.getInfoLabel('System.BuildVersion')}[CR]Python: {python_version()}[CR]{local_string(32676)}"
 	if not confirm_dialog(text=text, top_space=False): return
 	show_busy_dialog()
 	try:

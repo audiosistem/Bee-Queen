@@ -16,7 +16,7 @@ roles_exclude = 'himself', 'herself', 'self', 'narrator', 'voice (voice)'
 button_ids = 10, 11, 50
 genres_exclude = 10763, 10764, 10767
 more_from_movies_id, more_from_tvshows_id = 2050, 2051
-imdb_videos_id, more_from_director_id = 2052, 2053
+imdb_videos_id, more_from_movie_director_id, more_from_tv_director_id = 2052, 2053, 2054
 gender_dict = tmdb_api.tmdb_gender_dict()
 
 class People(BaseDialog):
@@ -32,7 +32,8 @@ class People(BaseDialog):
 		Thread(target=self.make_imdb_videos).start()
 		Thread(target=self.make_more_from, args=('movie',)).start()
 		Thread(target=self.make_more_from, args=('tvshow',)).start()
-		Thread(target=self.make_more_from, args=('director',)).start()
+		Thread(target=self.make_more_from, args=('director', 'movie')).start()
+		Thread(target=self.make_more_from, args=('director', 'tv')).start()
 
 	def run(self):
 		self.doModal()
@@ -57,7 +58,7 @@ class People(BaseDialog):
 		if action not in self.selection_actions: return
 		chosen_listitem = self.get_listitem(self.control_id)
 		chosen_var = chosen_listitem.getProperty(self.item_action_dict[self.control_id])
-		if self.control_id in (2050, 2051, 2053):
+		if self.control_id in (2050, 2051, 2053, 2054):
 			mediatype = 'movie' if self.control_id in (2050, 2053) else 'tvshow'
 			function = metadata.movie_meta if mediatype == 'movie' else metadata.tvshow_meta
 			meta = function('tmdb_id', chosen_var, metadata_user_info(), get_datetime())
@@ -107,7 +108,7 @@ class People(BaseDialog):
 		self.tvshow_data = [i for i in acting_data if i['media_type'] == 'tv']
 		self.director_data = [i for i in directing_data if i['job'].lower() == 'director']
 
-	def make_more_from(self, mediatype):
+	def make_more_from(self, mediatype, mediakey=None):
 		try:
 			if mediatype == 'movie':
 				list_type = mediatype
@@ -124,11 +125,13 @@ class People(BaseDialog):
 					try: data = [i for i in data if not any(x in genres_exclude for x in i['genre_ids']) and i['character'].lower() not in roles_exclude]
 					except: pass
 			else:#director
-				list_type = 'movie'
-				_id = more_from_director_id
+				list_type = mediakey
+				_id = more_from_movie_director_id if mediakey == 'movie' else more_from_tv_director_id
 				data = self.director_data
 			item_list = list(self.make_tmdb_listitems(data, list_type))
-			self.setProperty('tikiskins.person.more_from_%s.number' % mediatype, '(x%02d)' % len(item_list))
+			if mediakey: label = 'tikiskins.person.more_from_%s_%s.number' % (mediatype, mediakey)
+			else: label = 'tikiskins.person.more_from_%s.number' % mediatype
+			self.setProperty(label, '(x%02d)' % len(item_list))
 			self.item_action_dict[_id] = 'tikiskins.person.tmdb_id'
 			control = self.getControl(_id)
 			control.addItems(item_list)
@@ -167,10 +170,10 @@ class People(BaseDialog):
 				if not poster_path: thumbnail = backup_thumbnail
 				else: thumbnail = tmdb_api.tmdb_image_base % (self.poster_resolution, poster_path)
 				year = item.get(release_key)
-				if year in (None, ''): year = 'N/A'
-				else:
+				if year not in (None, ''):
 					try: year = year.split('-')[0]
 					except: pass
+				else: year = 'N/A'
 				listitem.setProperty('tikiskins.person.name', item[name_key])
 				listitem.setProperty('tikiskins.person.release_date', year)
 				listitem.setProperty('tikiskins.person.vote_average', '%.1f' % item['vote_average'])

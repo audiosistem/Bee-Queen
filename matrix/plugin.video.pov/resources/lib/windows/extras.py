@@ -239,11 +239,11 @@ class Extras(BaseDialog):
 		try:
 			network = self.meta['studio']
 			if self.is_movie:
+				function = tmdb_api.tmdb_movies_networks
 				network_id = next(i['id'] for i in tmdb_api.tmdb_company_id(network)['results'] if i['name'] == network)
 			else:
+				function = tmdb_api.tmdb_tv_networks
 				network_id = next(item['id'] for item in meta_networks() if item.get('name') == network)
-			if self.is_movie: function = tmdb_api.tmdb_movies_networks
-			else: function = tmdb_api.tmdb_tv_networks
 			data = self.remove_current_tmdb_mediaitem(function(network_id, 1)['results'])
 			self.make_tmdb_listitems(networks_id, data, 'more_from_networks')
 		except: pass

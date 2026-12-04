@@ -1,9 +1,9 @@
 import json
-from queue import SimpleQueue
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
+from queue import Empty, SimpleQueue
 from modules import kodi_utils
 from modules.settings import nav_jump_use_alphabet, page_limit, paginate
-from modules.utils import TaskPool, paginate_list
+from modules.utils import paginate_list
 # logger = kodi_utils.logger
 
 ls, get_setting, media_path = kodi_utils.local_string, kodi_utils.get_setting, kodi_utils.media_path
@@ -53,17 +53,11 @@ class BaseMediaListBuilder:
 		self.params = params
 		self.is_widget = kodi_utils.external_browse()
 		self.use_alphabet = nav_jump_use_alphabet() > 0
-		self.max_threads = int(kodi_utils.get_setting('pov.max_threads', '100'))
+		self.max_threads = int(kodi_utils.get_setting('max_threads', '10'))
 		self.page = int(params.get('new_page', '1'))
 		self.list_id = params.get('list_id')
 		self.user = params.get('user')
 		self.name = params.get('name')
-
-	def _thread_target(self, q):
-		while not q.empty():
-			try: target, *args = q.get()
-			except: pass
-			else: target(*args)
 
 	def fetch_results(self):
 		raise NotImplementedError
@@ -81,13 +75,14 @@ class BaseMediaListBuilder:
 		if paginate() and results: process_list, total_pages = paginate_list(results, self.page, page_limit())
 		else: process_list, total_pages = results, 1
 		media_groups = self.process_media_types(queue, process_list)
-		max_threads = min(queue.qsize(), self.max_threads)
-		threads = (Thread(target=self._thread_target, args=(queue,)) for _ in range(max_threads))
-		threads = list(TaskPool.process(threads))
-		[i.join() for i in threads]
+		with ThreadPoolExecutor(self.max_threads) as tpe:
+			while True:
+				try: target, *args = queue.get_nowait()
+				except Empty: break
+				tpe.submit(target, *args)
 		items = [x for i in media_groups.values() for x in i.items]
 		items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
-		content, _ = max(media_groups.items(), key=lambda k: len(k[1].items))
+		content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if media_groups else 'files'
 		url_base = {'mode': self.mode, **self.get_url_params()}
 		if total_pages > 2 and not self.is_widget and self.use_alphabet:
 			jump_url = {**url_base, 'current_page': self.page, 'total_pages': total_pages,

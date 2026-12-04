@@ -1,5 +1,8 @@
-  plugin.video.pov 6.10.16+ (POV) can be used directly as an external source
+  plugin.video.pov 6.10+ (POV) can be used directly as an external source
   for other addons that are compatible with the original FenomScrapers.
+
+  [COLOR dodgerblue][B]Version 6.12[/B][/COLOR]
+* Refactored threading.
 
   [COLOR dodgerblue][B]Version 6.10[/B][/COLOR]
 * Refactored to fix Kodi 22 Piers log warnings.

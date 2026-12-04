@@ -1,4 +1,3 @@
-from threading import Thread
 from caches.watched_cache import get_bookmarks, get_resumetime, get_watched_info_tv, get_watched_status_episode, get_watched_status_season, set_resumetime
 from indexers.metadata import all_episodes_meta, episode_infodict, info_tagger, season_episodes_meta, season_infodict, tmdb_image_base, tvshow_meta
 from modules import kodi_utils, settings
@@ -142,7 +141,7 @@ class Episodes(BaseSeason):
 		show = MetaParser(params['tmdb_id'], self.meta_user_info, self.current_date,
 			self.poster_main, self.poster_backup, self.fanart_main, self.fanart_backup)
 		if params.get('season') == 'all':
-			episodes_data = all_episodes_meta(show.meta, self.meta_user_info, Thread)
+			episodes_data = all_episodes_meta(show.meta, self.meta_user_info)
 			if not show_specials(): episodes_data = [i for i in episodes_data if i['season'] != 0]
 		else: episodes_data = season_episodes_meta(params['season'], show.meta, self.meta_user_info)
 		for item in episodes_data:

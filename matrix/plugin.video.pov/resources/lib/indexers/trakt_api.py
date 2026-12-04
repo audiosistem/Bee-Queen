@@ -3,7 +3,6 @@ from operator import itemgetter
 from threading import Thread
 from caches import trakt_cache
 from caches.main_cache import cache_object
-from indexers.tmdb_api import movie_external_id, tvshow_external_id
 from modules import kodi_utils, settings
 from modules.cache import check_databases
 from modules.utils import get_datetime, jsondate_to_datetime, paginate_list, sort_for_article, sort_list
@@ -19,7 +18,6 @@ session.mount(base_url, HTTPAdapter(max_retries=retry))
 
 def call_trakt(path, params=None, data=None, method=None, with_auth=True, pagination=False, page=1):
 	if isinstance(path, dict): return call_trakt(str(path.pop('path')), **path)
-	else: path = str(path)
 	headers = {'Content-Type': 'application/json', 'trakt-api-key': READ_TOKEN, 'trakt-api-version': '2'}
 	if with_auth and (token := get_setting('trakt.token')): headers['Authorization'] = 'Bearer %s' % token
 	try:
@@ -45,20 +43,23 @@ def call_trakt(path, params=None, data=None, method=None, with_auth=True, pagina
 		logger('trakt error', str(e))
 
 def _get_trakt_paginated_list(url):
-	if 'extended=progress' in url: params = {'limit': 100, 'page': 1}
-	else: params = {'limit': 250, 'page': 1}
+	if isinstance(url, dict): url, params = url['path'], url.get('params')
+	else: params = None
+	params = params or {}
+	params.setdefault('limit', 250)
+	if params.get('extended') == 'progress': params['limit'] = 100
 	try: items, pages = call_trakt(url, params=params, pagination=True)
 	except: return []
 	if pages <= 1: return items
 	args = ({'path': url, 'params': {**params, 'page': page}} for page in range(2, pages + 1))
-	with ThreadPoolExecutor() as executor: # keep max_workers as default, min(32, os.cpu_count() + 4)
-		for result in executor.map(call_trakt, args): # ThreadPoolExecutor map preserves order
+	with ThreadPoolExecutor() as tpe: # keep max_workers as default, min(32, os.cpu_count() + 4)
+		for result in tpe.map(call_trakt, args): # ThreadPoolExecutor map preserves order
 			if isinstance(result, list): items.extend(result) # caution, hides thread exceptions
 	return items
 
 def trakt_refresh():
 	try:
-		data = {'grant_type': 'refresh_token', 'redirect_uri': 'urn:ietf:wg:oauth:2.0:oob'}
+		data = {'grant_type': 'refresh_token'}
 		data['refresh_token'] = get_setting('trakt.refresh')
 		data['client_secret'] = get_setting('trakt.client_secret')
 		data['client_id'] = get_setting('trakt.client_id')
@@ -108,12 +109,22 @@ def trakt_ratings_info(mediatype, imdb_id):
 	def _process(dummy):
 		result = call_trakt(url, params={'extended': 'all'}, with_auth=False)
 		data = []
-		for i in ('imdb', 'metascore', 'rotten_tomatoes', 'letterboxd', 'trakt', 'tmdb'):
+		for key, val, label, decimals in (
+			('imdb', 'rating', 'imdb', None),
+			('metascore', 'rating', 'metascore', None),
+			('rotten_tomatoes', 'rating', 'rotten_tomatoes', None),
+			('rotten_tomatoes', 'user_rating', 'rotten_tomatoes_user', None),
+			('letterboxd', 'rating', 'letterboxd', None),
+			('trakt', 'rating', 'trakt', 2),
+			('tmdb', 'rating', 'tmdb', 2)
+		):
 			try:
-				if not result.get(i) or not result[i]['rating']: continue
-				if i in ('trakt', 'tmdb'): rating = '%.2f' % result[i]['rating']
-				else: rating = str(result[i]['rating'])
-				data.append({'source': i, 'value': rating})
+				entry = result.get(key)
+				rating = entry.get(val)
+				if rating is None: continue
+				if decimals is not None: value = str(round(rating, decimals))
+				else: value = str(rating)
+				data.append({'source': label, 'value': value})
 			except: pass
 		return data
 	mediatype = 'movies' if mediatype in ('movie', 'movies') else 'shows'
@@ -212,7 +223,7 @@ def trakt_droplist(mediatype, page_no):
 			})
 		return results
 	string = 'trakt_hidden_items_dropped'
-	url = '/users/hidden/dropped?type=show'
+	url = {'path': '/users/hidden/dropped', 'params': {'type': 'show'}}
 	data = trakt_cache.cache_trakt_object(_process, string, url)
 	if page_no == 'all': return data
 	original_list = sort_for_article(data, 'title', settings.ignore_articles())
@@ -315,7 +326,7 @@ def trakt_fetch_collection_watchlist(list_type, mediatype):
 		else: collected_at = 'last_collected_at'
 	else: collected_at = 'listed_at'
 	string = 'trakt_%s_%s' % (list_type, string_insert)
-	url = '/users/me/%s/%s?extended=full' % (list_type, path_insert)
+	url = {'path': '/users/me/%s/%s' % (list_type, path_insert), 'params': {'extended': 'full'}}
 	return trakt_cache.cache_trakt_object(_process, string, url)
 
 def get_trakt_list_contents(list_type, list_id, user, slug):
@@ -450,13 +461,13 @@ def trakt_get_hidden_items(list_type):
 	results = trakt_droplist('shows', 'all')
 	return [i['media_ids']['tmdb'] for i in results]
 
-def get_trakt_movie_id(item):
+def get_trakt_movie_id(item, movie_external_id):
 	if item.get('tmdb'): return item['tmdb']
 	for k, v in (('imdb_id', 'imdb'),):
 		try: return movie_external_id(k, item[v])['id']
 		except: pass
 
-def get_trakt_tvshow_id(item):
+def get_trakt_tvshow_id(item, tvshow_external_id):
 	if item.get('tmdb'): return item['tmdb']
 	for k, v in (('imdb_id', 'imdb'), ('tvdb_id', 'tvdb')):
 		try: return tvshow_external_id(k, item[v])['id']
@@ -474,15 +485,17 @@ def trakt_indicators_movies():
 		if tmdb_id: insert_list.append(_build_movie_row(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import movie_external_id
 		def _process_lookup(item):
-			tmdb_id = get_trakt_movie_id(item['movie']['ids'])
+			tmdb_id = get_trakt_movie_id(item['movie']['ids'], movie_external_id)
 			return _build_movie_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		insert_list.extend([i for i in results if i is not None])
 	trakt_cache.TraktCache().set_bulk_movie_watched(insert_list)
 
 def trakt_indicators_tv():
-	items = _get_trakt_paginated_list('/sync/watched/shows?extended=progress')
+	url = {'path': '/sync/watched/shows', 'params': {'extended': 'progress'}}
+	items = _get_trakt_paginated_list(url)
 	if not items: return trakt_cache.TraktCache().set_bulk_tvshow_watched([])
 	def _build_episode_rows(item, tmdb_id):
 		show, seasons = item['show'], item['seasons']
@@ -501,10 +514,11 @@ def trakt_indicators_tv():
 		if tmdb_id: insert_list.extend(_build_episode_rows(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import tvshow_external_id
 		def _process_lookup(item):
-			tmdb_id = get_trakt_tvshow_id(item['show']['ids'])
+			tmdb_id = get_trakt_tvshow_id(item['show']['ids'], tvshow_external_id)
 			return _build_episode_rows(item, tmdb_id) if tmdb_id else []
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		for sublist in results:
 			if sublist: insert_list.extend(sublist)
 	trakt_cache.TraktCache().set_bulk_tvshow_watched(insert_list)
@@ -521,10 +535,11 @@ def trakt_progress_movies(progress_info):
 		if tmdb_id: insert_list.append(_build_movie_row(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import movie_external_id
 		def _process_lookup(item):
-			tmdb_id = get_trakt_movie_id(item['movie']['ids'])
+			tmdb_id = get_trakt_movie_id(item['movie']['ids'], movie_external_id)
 			return _build_movie_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		insert_list.extend([i for i in results if i is not None])
 	trakt_cache.TraktCache().set_bulk_movie_progress(insert_list)
 
@@ -540,10 +555,11 @@ def trakt_progress_tv(progress_info):
 		if tmdb_id: id_lookup_map[slug] = tmdb_id
 		else: lookup_list[slug] = show
 	if lookup_list:
+		from indexers.tmdb_api import tvshow_external_id
 		def _process_lookup(show):
-			tmdb_id = get_trakt_tvshow_id(show['ids'])
+			tmdb_id = get_trakt_tvshow_id(show['ids'], tvshow_external_id)
 			return (show['ids']['slug'], tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list.values())
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list.values())
 		for res in results:
 			if not res: continue
 			slug, tmdb_id = res
@@ -569,12 +585,11 @@ def trakt_get_activity():
 def trakt_sync_activities_thread(*args, **kwargs):
 	Thread(target=trakt_sync_activities, args=args, kwargs=kwargs).start()
 
-def trakt_sync_activities(force_update=False, init_callback=None, monitor=None):
+def trakt_sync_activities(force_update=False, init_callback=None):
 	def _compare(latest, cached):
 		try: return latest > cached
 		except: return True
 	if not get_setting('trakt_user', ''): return 'no account'
-	if monitor and monitor.abortRequested(): return
 	if callable(init_callback): init_callback()
 	elif init_callback is True: trakt_expires()
 	else: pass

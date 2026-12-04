@@ -1,28 +1,32 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Thread
 from caches.main_cache import cache_object
 from caches.meta_cache import cache_function
 from modules import kodi_utils, settings
-from modules.utils import TaskPool, get_datetime, jsondate_to_datetime, paginate_list, sort_for_article
-from modules.session import session, HTTPAdapter, Retry
+from modules.utils import get_datetime, jsondate_to_datetime, paginate_list, sort_for_article
+from modules.session import session, HTTPAdapter, Retry, TokenBucket
 
 get_setting, set_setting, logger = kodi_utils.get_setting, kodi_utils.set_setting, kodi_utils.logger
 EXPIRES_4_HOURS, EXPIRES_2_DAYS, EXPIRES_1_WEEK, EXPIRES_1_MONTH = 4, 48, 168, 672
+THREADS = int(kodi_utils.addon().getSetting('max_threads') or 10)
+RATE = int(kodi_utils.addon().getSetting('rate_token') or 50)
+CAPACITY = int(kodi_utils.addon().getSetting('capacity_token') or 40)
 READ_TOKEN = kodi_utils.addon().getSetting('tmdb_read_token')
 tmdb_image_base = 'https://image.tmdb.org/t/p/%s%s'
 base_url = 'https://api.themoviedb.org'
 timeout = 5
+limiter = TokenBucket(rate=RATE, capacity=CAPACITY)
 retry = Retry(total=None, status=1, status_forcelist=(429, 502, 503, 504), backoff_factor=1)
-session.mount(base_url, HTTPAdapter(pool_maxsize=100, max_retries=retry))
+session.mount(base_url, HTTPAdapter(pool_maxsize=THREADS, max_retries=retry))
 
-def get_tmdb(url):
+def get_tmdb(path):
 	headers = {'Authorization': 'Bearer %s' % READ_TOKEN}
 	try:
+		limiter.acquire()
 		response = session.request(
-			'get',                  # requests.Session
-			base_url + url,         # unexpectedly performs better than low-level
-			headers=headers,        # urllib3.HTTPSConnectionPool
-			timeout=timeout         # when threaded
+			'get',
+			base_url + path,
+			headers=headers,
+			timeout=timeout
 		)
 		if 'json' in response.headers.get('Content-Type', ''):
 			result = response.json()
@@ -532,9 +536,8 @@ def list_delete(list_id):
 	url = '/4/list/%s' % list_id
 	return call_tmdblist(url, method='delete')
 
-def tmdb_clean_watchlist(silent=False, monitor=None):
+def tmdb_clean_watchlist(silent=False):
 	if not get_setting('tmdb.token'): return
-	if monitor and monitor.abortRequested(): return
 	if not silent and not kodi_utils.confirm_dialog(): return
 	try:
 		from caches.watched_cache import get_watched_info_movie, get_watched_info_tv
@@ -553,7 +556,8 @@ def tmdb_clean_watchlist(silent=False, monitor=None):
 			for i in get_watched_info_tv(watched_indicators) if i in watchlist_ids
 		]
 		if not items: return '0 items to remove.'
-		for i in TaskPool(40).tasks(add_to_watchlist_favorites, items, Thread): i.join()
+		with ThreadPoolExecutor(40) as tpe:
+			for i in items: tpe.submit(add_to_watchlist_favorites, *i)
 		clear_tmdbl_cache()
 		if not silent: kodi_utils.notify_success()
 		return '%d items removed.' % len(items)

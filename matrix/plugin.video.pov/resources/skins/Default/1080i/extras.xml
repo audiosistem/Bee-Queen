@@ -10,16 +10,16 @@
 				<texture>black.png</texture>
 			</control>
 			<control type="image">
+				<animation type="WindowOpen" reversible="false">
+					<effect type="fade" start="0" end="100" time="1000" tween="sine" />
+					<effect type="slide" start="0,-550" end="0" time="600" center="auto" delay="200" tween="quadratic" easing="out" />
+				</animation>
 				<left>780</left>
 				<top>10</top>
 				<width max="1090">auto</width>
 				<height>680</height>
 				<aspectratio>scale</aspectratio>
 				<texture diffuse="gradient-diffuse-horizontal.png">$INFO[Window.Property(tikiskins.extras.fanart)]</texture>
-				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="1000" tween="sine" />
-					<effect type="slide" start="0,-550" end="0" time="600" center="auto" delay="200" tween="quadratic" easing="out" />
-				</animation>
 			</control>
 		</control>
 		<!-- POV Logo and Tips-->
@@ -393,7 +393,7 @@
 				<effect type="fade" start="0" end="100" time="600" tween="sine" delay="200" easing="in" />
 				<effect type="slide" start="0,770" end="0" time="600" center="auto" tween="quadratic" delay="200" easing="out" />
 			</animation>
-			<top>525</top>
+			<top>500</top>
 			<left>50</left>
 			<width>1820</width>
 			<height>770</height>
@@ -403,7 +403,7 @@
 			<usecontrolcoords>true</usecontrolcoords>
 			<!-- Options -->
 			<control type="group">
-				<height>750</height>
+				<height>470</height>
 				<control type="group">
 					<control type="label">
 						<width max="1160">auto</width>
@@ -414,11 +414,11 @@
 						<aligny>bottom</aligny>
 						<label>[B]$INFO[Window.Property(tikiskins.extras.media_type),[CAPITALIZE],[/CAPITALIZE]] Options[/B] $INFO[Window.Property(tikiskins.extras.actions.number)]</label>
 					</control>
-					<control type="panel" id="2049">
+					<control type="list" id="2049">
 						<pagecontrol>4049</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
-						<height>360</height>
+						<height>80</height>
 						<onup>2061</onup>
 						<ondown>4049</ondown>
 						<viewtype label="">list</viewtype>
@@ -426,17 +426,9 @@
 						<orientation>horizontal</orientation>
 						<itemlayout height="360" width="227">
 							<control type="image">
-								<height>360</height>
+								<height>80</height>
 								<width>220</width>
 								<texture colordiffuse="FF302F2F">white.png</texture>
-							</control>
-							<control type="image">
-								<left>10</left>
-								<top>80</top>
-								<width>200</width>
-								<height>200</height>
-								<aspectratio>scale</aspectratio>
-								<texture>$INFO[ListItem.Property(tikiskins.extras.thumbnail)]</texture>
 							</control>
 							<control type="label">
 								<left>0</left>
@@ -455,17 +447,9 @@
 								<animation effect="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="118,180">Focus</animation>
 								<animation effect="zoom" start="102" end="100" time="100" tween="sine" easing="inout" center="118,180">Unfocus</animation>
 								<control type="image">
-									<height>360</height>
+									<height>80</height>
 									<width>220</width>
 									<texture colordiffuse="FFB7B4BB">white.png</texture>
-								</control>
-								<control type="image">
-									<left>10</left>
-									<top>80</top>
-									<width>200</width>
-									<height>200</height>
-									<aspectratio>scale</aspectratio>
-									<texture colordiffuse="FF302F2F">$INFO[ListItem.Property(tikiskins.extras.thumbnail)]</texture>
 								</control>
 								<control type="label">
 									<left>0</left>
@@ -538,15 +522,8 @@
 						<top>45</top>
 						<control type="image">
 							<height>360</height>
-							<width>933</width>
+							<width>472</width>
 							<texture colordiffuse="FF302F2F">white.png</texture>
-							<visible>Integer.IsGreater(Container(2062).NumItems,1)</visible>
-						</control>
-						<control type="image">
-							<height>360</height>
-							<width>1169</width>
-							<texture colordiffuse="FF302F2F">white.png</texture>
-							<visible>Integer.IsGreater(Container(2062).NumItems,2)</visible>
 						</control>
 						<control type="image">
 							<left>6</left>
@@ -569,7 +546,7 @@
 							<autoscroll time="1500" delay="6000" repeat="3000">true</autoscroll>
 						</control>
 					</control>
-					<control type="panel" id="2062">
+					<control type="list" id="2062">
 						<pagecontrol>4062</pagecontrol>
 						<top>45</top>
 						<left>460</left>
@@ -581,6 +558,11 @@
 						<scrolltime>200</scrolltime>
 						<orientation>horizontal</orientation>
 						<itemlayout height="360" width="236">
+							<control type="image">
+								<height>360</height>
+								<width>236</width>
+								<texture colordiffuse="FF302F2F">white.png</texture>
+							</control>
 							<control type="image">
 								<left>6</left>
 								<top>6</top>
@@ -698,7 +680,7 @@
 						<label>[B]Cast[/B]  |  [I]$INFO[Container(2050).ListItem.Property(tikiskins.extras.name)]$INFO[Container(2050).ListItem.Property(tikiskins.extras.role), as ][/I]</label>
 						<visible>Control.HasFocus(2050)</visible>
 					</control>
-					<control type="panel" id="2050">
+					<control type="list" id="2050">
 						<pagecontrol>4050</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -844,7 +826,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Reviews[/B] $INFO[Window.Property(tikiskins.extras.imdb_reviews.number)]</label>
 					</control>
-					<control type="panel" id="2052">
+					<control type="list" id="2052">
 						<pagecontrol>4052</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -940,7 +922,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Trivia[/B] $INFO[Window.Property(tikiskins.extras.imdb_trivia.number)]</label>
 					</control>
-					<control type="panel" id="2053">
+					<control type="list" id="2053">
 						<pagecontrol>4053</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1036,7 +1018,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Blunders[/B] $INFO[Window.Property(tikiskins.extras.imdb_blunders.number)]</label>
 					</control>
-					<control type="panel" id="2054">
+					<control type="list" id="2054">
 						<pagecontrol>4054</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1132,7 +1114,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Parental Guide[/B] $INFO[Window.Property(tikiskins.extras.imdb_parentsguide.number)]</label>
 					</control>
-					<control type="panel" id="2055">
+					<control type="list" id="2055">
 						<top>45</top>
 						<width>1820</width>
 						<height>360</height>
@@ -1234,7 +1216,7 @@
 						<textcolor>FFCCCCCC</textcolor>
 						<label>[B]Videos[/B] $INFO[Window.Property(tikiskins.extras.imdb_videos.number)]</label>
 					</control>
-					<control type="panel" id="2056">
+					<control type="list" id="2056">
 						<pagecontrol>4056</pagecontrol>
 						<top>45</top>
 						<width>1180</width>
@@ -1354,7 +1336,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Posters[/B] $INFO[Window.Property(tikiskins.extras.tmdb_artwork.posters.number)]</label>
 					</control>
-					<control type="panel" id="2057">
+					<control type="list" id="2057">
 						<pagecontrol>4057</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1476,7 +1458,7 @@
 						<aligny>bottom</aligny>
 						<label>[B]Fanart[/B] $INFO[Window.Property(tikiskins.extras.tmdb_artwork.backdrops.number)]</label>
 					</control>
-					<control type="panel" id="2058">
+					<control type="list" id="2058">
 						<pagecontrol>4058</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1604,7 +1586,7 @@
 						<label>[B]Recommended[/B]  |  [I]$INFO[Container(2051).ListItem.Property(tikiskins.extras.name)] • $INFO[Container(2051).ListItem.Property(tikiskins.extras.release_date)] • $INFO[Container(2051).ListItem.Property(tikiskins.extras.vote_average)][/I]</label>
 						<visible>Control.HasFocus(2051)</visible>
 					</control>
-					<control type="panel" id="2051">
+					<control type="list" id="2051">
 						<pagecontrol>4051</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1733,7 +1715,7 @@
 						<label>[B]More from $INFO[Window.Property(tikiskins.extras.year)][/B]  |  [I]$INFO[Container(2059).ListItem.Property(tikiskins.extras.name)] • $INFO[Container(2059).ListItem.Property(tikiskins.extras.release_date)] • $INFO[Container(2059).ListItem.Property(tikiskins.extras.vote_average)][/I]</label>
 						<visible>Control.HasFocus(2059)</visible>
 					</control>
-					<control type="panel" id="2059">
+					<control type="list" id="2059">
 						<pagecontrol>4059</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1862,7 +1844,7 @@
 						<label>[B]More from $INFO[Window.Property(tikiskins.extras.genre)][/B]  |  [I]$INFO[Container(2060).ListItem.Property(tikiskins.extras.name)] • $INFO[Container(2060).ListItem.Property(tikiskins.extras.release_date)] • $INFO[Container(2060).ListItem.Property(tikiskins.extras.vote_average)][/I]</label>
 						<visible>Control.HasFocus(2060)</visible>
 					</control>
-					<control type="panel" id="2060">
+					<control type="list" id="2060">
 						<pagecontrol>4060</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
@@ -1991,7 +1973,7 @@
 						<label>[B]More from $INFO[Window.Property(tikiskins.extras.network)][/B]  |  [I]$INFO[Container(2061).ListItem.Property(tikiskins.extras.name)] • $INFO[Container(2061).ListItem.Property(tikiskins.extras.release_date)] • $INFO[Container(2061).ListItem.Property(tikiskins.extras.vote_average)][/I]</label>
 						<visible>Control.HasFocus(2061)</visible>
 					</control>
-					<control type="panel" id="2061">
+					<control type="list" id="2061">
 						<pagecontrol>4061</pagecontrol>
 						<top>45</top>
 						<width>1820</width>

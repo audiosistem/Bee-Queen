@@ -1,6 +1,5 @@
 import json
 from random import choice
-from threading import Thread
 from indexers.metadata import all_episodes_meta, season_episodes_meta, tvshow_meta
 from modules import kodi_utils, settings
 from modules.sources import Sources
@@ -32,7 +31,7 @@ def get_random_episode(tmdb_id, continual=False):
 	tmdb_key = str(tmdb_id)
 	meta = tvshow_meta('tmdb_id', tmdb_id, meta_user_info, current_date)
 	try:
-		all_episodes = all_episodes_meta(meta, meta_user_info, Thread)
+		all_episodes = all_episodes_meta(meta, meta_user_info)
 		episodes_data = []
 		for ep in all_episodes:
 			if ep.get('season') == 0 or not ep.get('premiered'): continue

@@ -1,8 +1,8 @@
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 from caches.watched_cache import get_watched_info_tv, get_watched_status_tvshow
 from indexers.metadata import art_infodict, movie_show_infodict, tvshow_meta
 from modules import kodi_utils, settings
-from modules.utils import TaskPool, get_datetime, manual_function_import
+from modules.utils import get_datetime, manual_function_import
 # logger = kodi_utils.logger
 
 KODI_VERSION, make_cast_list = kodi_utils.get_kodi_version(), kodi_utils.make_cast_list
@@ -103,8 +103,8 @@ class TVShows:
 			})
 			cm_append((self.cm_sort['options'], options_str, run_plugin % options_params))
 			if self.open_extras:
-				url_params = extras_params
 				cm_append((self.cm_sort['extras'], browse_str, container_update % url_params))
+				url_params = extras_params
 			else:
 				cm_append((self.cm_sort['extras'], extras_str, run_plugin % extras_params))
 			cm_append((self.cm_sort['trakt'], traktmanager_str, run_plugin % trakt_manager_params))
@@ -173,11 +173,12 @@ class Menu(TVShows):
 	trakt_main = ('trakt_tv_trending', 'trakt_tv_trending_recent', 'trakt_tv_most_watched', 'trakt_tvanime_trending', 'trakt_tvanime_most_watched')
 	tmdb_personal = ('tmdb_watchlist', 'tmdb_favorites', 'tmdb_recommendations')
 	trakt_personal = ('trakt_collection', 'trakt_watchlist', 'trakt_favorites', 'trakt_droplist', 'trakt_collection_lists', 'trakt_watchlist_lists')
-	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist', 'mdblist_droplist')
+	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist', 'mdblist_droplist', 'mdblist_streaming', 'mdblist_trending')
 	similar = ('tmdb_tv_similar', 'tmdb_tv_recommendations')
 
 	def worker(self):
-		for i in TaskPool().tasks_enumerate(self.build_tvshow_content, self.list, Thread): i.join()
+		with ThreadPoolExecutor(int(kodi_utils.get_setting('max_threads', '10'))) as tpe:
+			for i in enumerate(self.list, 1): tpe.submit(self.build_tvshow_content, *i)
 		self.items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
 		return self.items
 

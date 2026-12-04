@@ -1,4 +1,3 @@
-from indexers.pov_api import randomagent
 from modules import kodi_utils
 from modules.session import session, HTTPAdapter, Retry
 # logger = kodi_utils.logger
@@ -7,12 +6,12 @@ base_url = 'https://app.real-debrid.com'
 timeout, check_timeout = 10, (3.05, 6.05)
 retry = Retry(total=None, status=1, status_forcelist=(429,), backoff_factor=1)
 session.mount(base_url, HTTPAdapter(max_retries=retry))
-user_agent = randomagent()
 
-def tio_check_cache(unchecked_hashes_chunk, imdb, season, episode, collector):
+def tio_check_cache(imdb, season, episode):
 	import re, secrets
+	from indexers.pov_api import randomagent
 	pattern = re.compile(r'\b\w{40}\b')
-	headers = {'User-Agent': user_agent}
+	headers = {'User-Agent': randomagent()}
 	path = 'realdebrid=%s' % str.upper(secrets.token_urlsafe(39)[:52])
 	if str(season).isdigit(): params = 'series/%s:%s:%s.json' % (imdb, season, episode)
 	else: params = 'movie/%s.json' % (imdb)
@@ -21,26 +20,8 @@ def tio_check_cache(unchecked_hashes_chunk, imdb, season, episode, collector):
 		response = session.request('get', url, headers=headers, timeout=check_timeout)
 		if not response.ok: raise Exception(response.reason)
 		files = response.json()['streams']
-		collector.extend(pattern.findall(file['url'])[-1] for file in files if '+' in file['name'] and 'url' in file)
+		return [pattern.findall(file['url'])[-1] for file in files if '+' in file['name'] and 'url' in file]
 	except Exception as e: kodi_utils.logger('tio error', str(e))
-
-def dmm_check_cache(unchecked_hashes_chunk, imdb, season, episode, collector):
-	""" DMM API allows max 100 hashes per request, do not thread multiple calls, 100 sample size should be enough """
-	unchecked_hashes_chunk = [i for i in unchecked_hashes_chunk if len(i) == 40]
-	if len(unchecked_hashes_chunk) > 100:
-		unchecked_hashes_chunk = __import__('random').sample(unchecked_hashes_chunk, 100)
-	data = {'hashes': unchecked_hashes_chunk, 'imdbId': imdb}
-	headers = {'User-Agent': user_agent}
-	headers['Referer'] = '%s/%s/%s' % ('https://debridmediamanager.com', 'show' if season else 'movie', imdb)
-	url = 'https://debridmediamanager.com/api/challenge', 'https://debridmediamanager.com/api/availability/check'
-	try:
-		get_secret = session.request('get', url[0], headers=headers, timeout=check_timeout[0]).json()
-		data['dmmProblemKey'], data['solution'] = get_secret['token'], get_secret['hash']
-		response = session.request('post', url[1], json=data, headers=headers, timeout=check_timeout)
-		if not response.ok: raise Exception(response.reason)
-		files = response.json()['available']
-		collector.extend(file['hash'] for file in files if 'hash' in file)
-	except Exception as e: kodi_utils.logger('dmm error', str(e))
 
 class RealDebridAPI:
 	icon = 'realdebrid.png'

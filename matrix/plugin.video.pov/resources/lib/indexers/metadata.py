@@ -1,6 +1,6 @@
 from caches.meta_cache import MetaCache
 from indexers import tmdb_api
-from modules.utils import TaskPool, jsondate_to_datetime, subtract_dates
+from modules.utils import jsondate_to_datetime, subtract_dates
 # from modules.kodi_utils import logger
 
 EXPIRES_2_DAYS, EXPIRES_4_DAYS, EXPIRES_7_DAYS, EXPIRES_14_DAYS, EXPIRES_182_DAYS = 2, 4, 7, 14, 182
@@ -350,14 +350,14 @@ def season_episodes_meta(season, meta, user_info):
 	except: pass
 	return episodes_data
 
-def all_episodes_meta(meta, user_info, Thread):
-	def _get_tmdb_episodes(season):
-		try: data.extend(season_episodes_meta(season, meta, user_info))
-		except: pass
+def all_episodes_meta(meta, user_info):
+	from concurrent.futures import ThreadPoolExecutor
+	data = []
 	try:
-		data = []
-		seasons = [(i['season_number'],) for i in meta['season_data']] # TaskPool requires tuple
-		for i in TaskPool().tasks(_get_tmdb_episodes, seasons, Thread): i.join()
+		seasons = (i['season_number'] for i in meta['season_data'])
+		with ThreadPoolExecutor(10) as tpe:
+			for fut in [tpe.submit(season_episodes_meta, season, meta, user_info) for season in seasons]:
+				if isinstance(fut.result(), list): data.extend(fut.result())
 	except: pass
 	return data
 

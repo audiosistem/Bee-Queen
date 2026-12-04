@@ -2,42 +2,13 @@ import re
 import time
 import random
 import hashlib
-import _strptime  # fix bug in python import
 import unicodedata
 from datetime import date, datetime, timedelta
+import _strptime  # fix bug in python import
 from html import unescape
 from importlib import import_module
 from queue import SimpleQueue
-from modules.kodi_utils import get_setting, local_string as ls, logger
-
-class TaskPool:
-	@staticmethod
-	def process(_threads):
-		for index, i in enumerate(_threads, 1):
-			try: i.start()
-			except Exception as e: logger('thread error', f"{index}: {e}")
-			else: yield i
-
-	def __init__(self, maxsize=None):
-		self.maxsize = maxsize or int(get_setting('pov.max_threads', '100'))
-		self._queue = SimpleQueue()
-
-	def _thread_target(self, queue, target):
-		while not queue.empty():
-			try: target(*queue.get())
-			except Exception as e: logger('queue error', f"{e}")
-
-	def tasks(self, _target, _list, _thread):
-		maxsize = min(len(_list), self.maxsize)
-		[self._queue.put(tag) for tag in _list]
-		threads = [_thread(target=self._thread_target, args=(self._queue, _target)) for i in range(maxsize)]
-		return list(self.process(threads))
-
-	def tasks_enumerate(self, _target, _list, _thread):
-		maxsize = min(len(_list), self.maxsize)
-		[self._queue.put((p, tag)) for p, tag in enumerate(_list, 1)]
-		threads = [_thread(target=self._thread_target, args=(self._queue, _target)) for i in range(maxsize)]
-		return list(self.process(threads))
+from modules.kodi_utils import local_string as ls
 
 def manual_function_import(location, function_name):
 	return getattr(import_module(location), function_name)

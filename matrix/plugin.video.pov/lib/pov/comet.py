@@ -21,11 +21,7 @@ class source(source_utils.SourceRegistry):
 	_INFO = re.compile(r'💾.*')
 	def __init__(self):
 		self.language = ['en']
-		self.base_link = (
-			"https://comet.feels.legal",
-			"https://comet.forthewizards.uk",
-			"https://cometfortheweebs.midnightignite.me"
-		)[int(getSetting('comet.url', '0'))]
+		self.base_link = 'https://%s' % getSetting('comet_url')
 		self.movieSearch_link = '/stream/movie/%s.json'
 		self.tvSearch_link = '/stream/series/%s:%s:%s.json'
 		self.min_seeders = 0

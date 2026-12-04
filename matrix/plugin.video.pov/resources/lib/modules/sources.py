@@ -3,7 +3,7 @@ import json
 import time
 import pkgutil
 import importlib
-from concurrent.futures import ThreadPoolExecutor as TPE, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Thread
 from caches.providers_cache import ExternalProvidersCache
 from indexers.pov_api import sources as pov_sources
@@ -615,7 +615,7 @@ class ExternalManager:
 
 	@dialog_hook
 	def results(self, info):
-		tpe = TPE(max(1, len(self.external_providers), len(self.debrid_torrents)))
+		tpe = ThreadPoolExecutor(max(1, len(self.external_providers), len(self.debrid_torrents)))
 		try:
 			threads = set()
 			total_results = []

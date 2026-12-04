@@ -19,11 +19,7 @@ class source(source_utils.SourceRegistry):
 	_cache = {}
 	def __init__(self):
 		self.language = ['en']
-		self.base_link = (
-			"https://stremthru.13377001.xyz",
-			"https://stremthru.stremio.ru",
-			"https://stremthrufortheweebs.midnightignite.me"
-		)[int(getSetting('torz.url', '0'))]
+		self.base_link = 'https://%s' % getSetting('torz_url')
 		self.movieSearch_link = '/v0/torrents?sid=%s'
 		self.tvSearch_link = '/v0/torrents?sid=%s:%s:%s'
 		self.min_seeders = 0

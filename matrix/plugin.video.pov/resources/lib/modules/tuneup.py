@@ -31,7 +31,7 @@ def clear_streams():
 		""", (str(back_date),))
 		result = dbcur.fetchall()
 		expired = total - len(result)
-		if expired <= 0: return notification('No streams to clear.')
+		if expired <= 0: return notification('No streams to clear')
 		if not dialog.yesno('POV', '[CR][CR]Delete %d Items?' % expired): return
 		progress_dialog = xbmcgui.DialogProgress()
 		progress_dialog.create('Streams Remover', '')
@@ -50,7 +50,7 @@ def clear_streams():
 			dbcon.commit()
 			xbmc.sleep(500)
 			dbcur.execute("""VACUUM""")
-			notification('Success. Cleared %d Entries' % expired)
+			notification('Success, cleared %d Entries' % expired)
 		finally: progress_dialog.close()
 
 def clear_thumbnails():
@@ -64,7 +64,7 @@ def clear_thumbnails():
 	if not dialog.yesno('POV', f"{dbfile.name}[CR][CR]Are you sure?"): return
 	minimum_uses = 30
 	days = dialog.numeric(0, 'Remove Thumbs Older Than (Days)...', defaultt=str(minimum_uses))
-	if not days: return notification('No Days Set')
+	if not days: return notification('No days set')
 	current_date = datetime.now().date()
 	back_date = (current_date - timedelta(days=int(days))).strftime('%Y-%m-%d %H:%M:%S')
 	with database.connect(str(dbfile)) as dbcon:
@@ -106,6 +106,6 @@ def clear_thumbnails():
 				file.unlink(missing_ok=True)
 				deleted_count += 1
 				progress_dialog.update(0, line % (count, deleted_count))
-			notification('Success. Cleared %d files.' % deleted_count)
+			notification('Success, cleared %d files' % deleted_count)
 		finally: progress_dialog.close()
 

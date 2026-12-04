@@ -1,4 +1,3 @@
-from datetime import datetime
 from threading import Thread
 from modules import kodi_utils, settings
 
@@ -182,6 +181,7 @@ def checkSettingsFile():
 	return logger('POV', 'CheckSettingsFile Service Finished')
 
 def databaseMaintenance():
+	from datetime import datetime
 	from caches.meta_cache import MetaCache
 	MetaCache().prefetch()
 	current_time = int(datetime.now().timestamp())
@@ -281,9 +281,9 @@ class SyncMonitorService:
 			else: self.wait_if_busy()
 			value, interval = settings.trakt_sync_interval()
 			next_update_str = self.update_string % value
-			self.sync_trakt(next_update_str)
-			self.sync_mdblist(next_update_str)
-			self.sync_tmdb()
+			if not self.monitor.abortRequested(): self.sync_trakt(next_update_str)
+			if not self.monitor.abortRequested(): self.sync_mdblist(next_update_str)
+			if not self.monitor.abortRequested(): self.sync_tmdb()
 			self.monitor.waitForAbort(interval)
 		logger('POV', 'SyncMonitor Service Finished')
 
@@ -302,7 +302,7 @@ class SyncMonitorService:
 			logger('POV', self.service_string % ('POV %s - Widgets Refresh' % monitor_name, 'Setting Disabled. Skipping Widget Refresh'))
 
 	def sync_trakt(self, next_update_str):
-		try: status = self.trakt_sync_activities(init_callback=True, monitor=self.monitor)
+		try: status = self.trakt_sync_activities(init_callback=True)
 		except: status = 'failed'
 		if status == 'success':
 			logger('POV', self.service_string % ('POV TraktMonitor - Success', 'Trakt Update Performed'))
@@ -315,7 +315,7 @@ class SyncMonitorService:
 			logger('POV', self.service_string % ('POV TraktMonitor - Success. No Changes Needed', next_update_str))
 
 	def sync_mdblist(self, next_update_str):
-		try: status = self.mdbl_sync_activities(init_callback=True, monitor=self.monitor)
+		try: status = self.mdbl_sync_activities(init_callback=True)
 		except: status = 'failed'
 		if status == 'success':
 			logger('POV', self.service_string % ('POV MDBListMonitor - Success', 'MDBList Update Performed'))
@@ -330,7 +330,7 @@ class SyncMonitorService:
 	def sync_tmdb(self):
 		try:
 			if get_setting('tmdb.token') and get_setting('tmdblist.watchlist_sync') == 'true':
-				status = self.tmdb_clean_watchlist(silent=True, monitor=self.monitor)
+				status = self.tmdb_clean_watchlist(silent=True)
 				if status: logger('POV', 'TMDb Lists Service Update - Success. %s' % status)
 		except: pass
 
@@ -359,13 +359,13 @@ class SettingsMonitor(kodi_utils.xbmc_monitor):
 		checkSettingsFile()
 		try: databaseMaintenance()
 		except: pass
-		try: viewsSetWindowProperties()
-		except: pass
 		try: reuseLanguageInvokerCheck()
 		except: pass
 		try: threads = (Thread(target=premAccntNotification), Thread(target=SyncMonitorService(self)))
 		except: threads = ()
 		for i in threads: i.start()
+		try: viewsSetWindowProperties()
+		except: pass
 		try: autoRun()
 		except: pass
 		try: clearSubs()

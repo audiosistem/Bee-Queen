@@ -17,28 +17,24 @@
 		<setting label="Indexers" type="lsep" />
 		<setting id="provider.bitmagnet" label="bitmagnet" type="bool" default="false" />
 		<setting id="provider.comet" label="comet" type="bool" default="false" />
-			<setting id="comet.url" label="comet instance" type="enum" default="0" values="comet.feels.legal|comet.forthewizards.uk|cometfortheweebs.midnightignite.me" subsetting="true" visible="eq(-1,true)" />
-		<setting id="provider.dmm" label="dmm" type="bool" default="false" />
+			<setting id="comet_url" label="comet instance" type="labelenum" default="comet.feels.legal" values="comet.feels.legal|comet.forthewizards.uk|cometfortheweebs.midnightignite.me" subsetting="true" visible="eq(-1,true)" />
 		<setting id="provider.mediafusion" label="mediafusion" type="bool" default="false" />
 		<setting id="provider.meteor" label="meteor" type="bool" default="false" />
 		<setting id="provider.torrentio" label="torrentio" type="bool" default="true" />
 		<setting id="provider.torrentsdb" label="torrentsdb" type="bool" default="false" />
 		<setting id="provider.torz" label="stremthru torz" type="bool" default="true" />
-			<setting id="torz.url" label="torz instance" type="enum" default="0" values="stremthru.13377001.xyz|stremthru.stremio.ru|stremthrufortheweebs.midnightignite.me" subsetting="true" visible="eq(-1,true)" />
+			<setting id="torz_url" label="torz instance" type="labelenum" default="stremthru.13377001.xyz" values="stremthru.13377001.xyz|stremthru.notprod.fyi|stremthrufortheweebs.midnightignite.me" subsetting="true" visible="eq(-1,true)" />
 		<setting id="provider.zilean" label="zilean" type="bool" default="false" />
-			<setting id="zilean.url" label="zilean instance" type="enum" default="0" values="zileanfortheweebs.midnightignite.me|zilean.stremio.ru" subsetting="true" visible="eq(-1,true)" />
 		<setting label="Web Sources" type="lsep" />
 		<setting id="provider.animetosho" label="animetosho" type="bool" default="false" />
 		<setting id="provider.kickass2" label="kickass2" type="bool" default="false" />
-		<setting id="provider.knaben" label="knaben" type="bool" default="false" />
+		<setting id="provider.knaben" label="knaben" type="bool" default="true" />
 		<setting id="provider.nyaa" label="nyaa" type="bool" default="false" />
-		<setting id="provider.piratebay" label="piratebay" type="bool" default="true" />
-		<setting id="provider.rutor" label="rutor" type="bool" default="false" />
+		<setting id="provider.piratebay" label="piratebay" type="bool" default="false" />
 		<setting id="provider.therarbg" label="therarbg" type="bool" default="false" />
 		<setting id="provider.torlock" label="torlock" type="bool" default="false" />
 		<setting id="provider.torrentdownload" label="torrentdownload" type="bool" default="false" />
 		<setting id="provider.torrentfunk" label="torrentfunk" type="bool" default="false" />
-		<setting id="provider.torrentgalaxy" label="torrentgalaxy" type="bool" default="false" />
 	</category>
 	<!-- AIOStreams -->
 	<category label="AIOStreams">
@@ -186,7 +182,10 @@
 		<setting id="widget_hide_watched" label="Hide Watched Items in Widgets" type="bool" default="false" />
 		<setting id="kodi_menu_cache" label="Enable Kodi Menu Caching" type="bool" default="true" />
 		<setting id="rli_fix" label="Enable Reuse Language Invoker Fix" type="bool" default="true" />
-		<setting id="pov.max_threads" label="Maximum threads" type="slider" default="100" range="20,10,100" option="int" />
+		<setting id="i_know_what_im_doing" label="Advanced Settings" type="bool" default="false" />
+		<setting id="max_threads" label="Maximum Threads" type="slider" default="10" range="10,10,100" option="int" subsetting="true" visible="eq(-1,true)" />
+		<setting id="rate_token" label="Limiter Rate (0 = Unlimited)" type="slider" default="50" range="0,10,100" option="int" subsetting="true" visible="eq(-2,true)" />
+		<setting id="capacity_token" label="Limiter Capacity" type="slider" default="40" range="20,10,100" option="int" subsetting="true" visible="eq(-3,true)" />
 		<!-- Downloads -->
 		<setting label="Downloads" type="lsep" />
 		<setting id="movie_download_directory" label="Movies Directory" type="folder" option="writeable" default="special://profile/addon_data/plugin.video.pov/Movies Downloads/" />

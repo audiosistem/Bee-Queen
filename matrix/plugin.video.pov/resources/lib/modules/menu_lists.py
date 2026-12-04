@@ -14,13 +14,15 @@ root_list = [
 ]
 
 movie_list = [
-	{'name': 32458, 'iconImage': 'trending.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_trending'},
-	{'name': 32449, 'iconImage': 'trending.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_trending_recent'},
-	{'name': 32043, 'iconImage': 'most_watched.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_most_watched'},
-	{'name': 'Trending This Week', 'iconImage': 'most_watched.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_trending'},
-	{'name': 32459, 'iconImage': 'popular.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_popular'},
+	{'name': 32458, 'iconImage': 'trakt.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_trending'},
+	{'name': 32449, 'iconImage': 'trakt.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_trending_recent'},
+	{'name': 32043, 'iconImage': 'trakt.png', 'mode': 'build_movie_list', 'action': 'trakt_movies_most_watched'},
+	{'name': 'Trending This Week', 'iconImage': 'tmdb.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_trending'},
+	{'name': 32459, 'iconImage': 'tmdb.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_popular'},
+	{'name': 32461, 'iconImage': 'tmdb.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_latest_releases'},
+	{'name': 32458, 'iconImage': 'mdblist.png', 'mode': 'build_movie_list', 'action': 'mdblist_trending'},
+	{'name': 'Streaming Charts', 'iconImage': 'mdblist.png', 'mode': 'build_movie_list', 'action': 'mdblist_streaming'},
 	{'name': 32460, 'iconImage': 'fresh.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_premieres'},
-	{'name': 32461, 'iconImage': 'dvd.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_latest_releases'},
 	{'name': 32469, 'iconImage': 'lists.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_upcoming'},
 	{'name': 32463, 'iconImage': 'most_voted.png', 'mode': 'build_movie_list', 'action': 'tmdb_movies_blockbusters'},
 	{'name': 32468, 'iconImage': 'oscar_winners.png', 'mode': 'build_movie_list', 'action': 'tmdb_oscar_winners'},
@@ -32,12 +34,14 @@ movie_list = [
 ]
 
 tvshow_list = [
-	{'name': 32458, 'iconImage': 'trending.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_trending'},
-	{'name': 32449, 'iconImage': 'trending.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_trending_recent'},
-	{'name': 32043, 'iconImage': 'most_watched.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_most_watched'},
-	{'name': 'Trending This Week', 'iconImage': 'most_watched.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_trending'},
-	{'name': 32459, 'iconImage': 'popular.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_popular'},
-	{'name': 32460, 'iconImage': 'fresh.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_premieres'},
+	{'name': 32458, 'iconImage': 'trakt.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_trending'},
+	{'name': 32449, 'iconImage': 'trakt.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_trending_recent'},
+	{'name': 32043, 'iconImage': 'trakt.png', 'mode': 'build_tvshow_list', 'action': 'trakt_tv_most_watched'},
+	{'name': 'Trending This Week', 'iconImage': 'tmdb.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_trending'},
+	{'name': 32459, 'iconImage': 'tmdb.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_popular'},
+	{'name': 32460, 'iconImage': 'tmdb.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_premieres'},
+	{'name': 32458, 'iconImage': 'mdblist.png', 'mode': 'build_tvshow_list', 'action': 'mdblist_trending'},
+	{'name': 'Streaming Charts', 'iconImage': 'mdblist.png', 'mode': 'build_tvshow_list', 'action': 'mdblist_streaming'},
 	{'name': 32469, 'iconImage': 'lists.png', 'mode': 'build_tvshow_list', 'action': 'tmdb_tv_upcoming'},
 	{'name': 32470, 'iconImage': 'genres.png', 'mode': 'navigator.genres', 'menu_type': 'tvshow'},
 	{'name': 32480, 'iconImage': 'networks.png', 'mode': 'navigator.networks', 'menu_type': 'tvshow'},

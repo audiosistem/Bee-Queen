@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor as TPE, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from time import monotonic
 import urllib3
 import xbmc
@@ -76,7 +76,7 @@ def health():
 	modules = module_factory(magneto_sources(ret_all=True), data)
 	len_modules = len(modules)
 	line0 = 'Title: %s' % data['rootname']
-	with TPE(len_modules or 1) as tpe:
+	with ThreadPoolExecutor(len_modules or 1) as tpe:
 		futures = [tpe.submit(get_movie_source, i) for i in modules]
 		for i, future in enumerate(as_completed(futures), 1):
 			module = future.result()

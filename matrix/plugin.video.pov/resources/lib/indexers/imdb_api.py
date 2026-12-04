@@ -5,6 +5,7 @@ from modules.session import http
 # from modules.kodi_utils import logger
 
 graphql_headers, graphql_url = {
+	**http.headers,
 	'User-Agent': 'curl/7.55.1',
 	'x-imdb-client-name': 'imdb-web-next-localized',
 	'x-imdb-user-language': 'en-US',

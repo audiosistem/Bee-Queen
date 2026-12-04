@@ -2,7 +2,6 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Thread
 from caches import mdbl_cache
 from caches.main_cache import cache_object
-from indexers.tmdb_api import movie_external_id, tvshow_external_id
 from modules import kodi_utils, settings
 from modules.cache import check_databases
 from modules.utils import get_datetime, jsondate_to_datetime, paginate_list, sort_for_article
@@ -10,16 +9,18 @@ from modules.session import session, HTTPAdapter, Retry
 
 get_setting, set_setting, logger = kodi_utils.get_setting, kodi_utils.set_setting, kodi_utils.logger
 EXPIRES_1_HOURS, EXPIRES_2_DAYS, MAX_LIST_ITEMS = 1, 48, 250_000
+official_url = 'https://mdblist.com'
 base_url = 'https://api.mdblist.com'
 timeout = 10
 retry = Retry(total=None, status=1, status_forcelist=(502, 503, 504), backoff_factor=1)
 session.mount(base_url, HTTPAdapter(max_retries=retry))
 
 def call_mdblist(path, params=None, json=None, method=None):
-	headers = None
+	if isinstance(path, dict): return call_mdblist(str(path.pop('path')), **path)
 	params = params or {}
+	headers = {}
 	if not bool(get_setting('mdblist.refresh')): params.setdefault('apikey', get_setting('mdblist.token'))
-	else: headers = {'Authorization': 'Bearer %s' % get_setting('mdblist.token')}
+	else: headers['Authorization'] = 'Bearer %s' % get_setting('mdblist.token')
 	try:
 		response = session.request(
 			method or 'get',
@@ -41,18 +42,20 @@ def call_mdblist(path, params=None, json=None, method=None):
 		logger('mdblist error', str(e))
 
 def _get_mdbl_paginated_list(url):
-	params = {'limit': 1000}
+	if isinstance(url, dict): url, params = url['path'], url.get('params')
+	else: params = None
+	params = params or {}
+	params.setdefault('limit', 1000)
 	items = {'movies': [], 'shows': [], 'episodes': [], 'items': []}
-	try:
-		for _ in range(MAX_LIST_ITEMS // params['limit']):
-			result = call_mdblist(url, params=params)
-			if not isinstance(result, dict): break
-			for k in items:
-				if k in result and isinstance(result[k], list):
-					items[k].extend(result[k])
-			if not result['pagination']['has_more']: break
-			params['cursor'] = result['pagination']['next_cursor']
-	except: pass
+	for _ in range(MAX_LIST_ITEMS // params['limit']):
+		try: result = call_mdblist(url, params=params)
+		except: result = None
+		if not isinstance(result, dict): break
+		for key in items:
+			if key in result and isinstance(result[key], list):
+				items[key].extend(result[key])
+		if not result['pagination']['has_more']: break
+		params['cursor'] = result['pagination']['next_cursor']
 	return items
 
 def mdbl_refresh():
@@ -87,6 +90,22 @@ def mdbl_calendar_days(recently_aired, current_date):
 	start = (current_date - timedelta(days=previous_days)).strftime('%Y-%m-%d')
 	finish = (current_date + timedelta(days=future_days)).strftime('%Y-%m-%d')
 	return start, finish
+
+def mdblist_trending(mediatype, page_no):
+	from modules.utils import chunks
+	string = 'mdblist_trending_%s' % mediatype
+	url = '%s/lists/official/%s/trending/json' % (official_url, mediatype)
+	results = cache_object(session.request, string, ['get', url], EXPIRES_2_DAYS, json=True)
+	results = list(chunks(results, 20))
+	return results[page_no - 1], len(results)
+
+def mdblist_streaming(mediatype, page_no):
+	from modules.utils import chunks
+	string = 'mdblist_streaming_%s' % mediatype
+	url = '%s/lists/official/%s/streaming-charts/json' % (official_url, mediatype)
+	results = cache_object(session.request, string, ['get', url], EXPIRES_2_DAYS, json=True)
+	results = list(chunks(results, 20))
+	return results[page_no - 1], len(results)
 
 def mdbl_top_lists():
 	string = 'mdbl_top_lists'
@@ -137,7 +156,7 @@ def mdbl_calendar_data(url):
 def mdbl_get_my_calendar(recently_aired, current_date):
 	start, finish = mdbl_calendar_days(recently_aired, current_date)
 	string = 'mdbl_get_my_calendar_%s_%s' % (start, finish)
-	url = '/calendar/events?limit=1000&start=%s&end=%s' % (start, finish)
+	url = {'path': '/calendar/events', 'params': {'limit': 1000, 'start': start, 'end': finish}}
 	return mdbl_cache.cache_mdbl_object(mdbl_calendar_data, string, url)
 
 def mdblist_collection(mediatype, page_no):
@@ -186,8 +205,9 @@ def mdbl_collection_watchlist_items(list_type, mediatype):
 
 def get_mdbl_list_contents(list_type, list_id):
 	string = 'mdbl_list_contents_%s_%s' % (list_type, list_id)
-	if list_type == 'external': url = '/external/lists/%s/items?unified=true' % list_id
-	else: url = '/lists/%s/items?unified=true' % list_id
+	if list_type == 'external': path = '/external/lists/%s/items'
+	else: path = '/lists/%s/items'
+	url = {'path': path % list_id, 'params': {'unified': 'true'}}
 	return mdbl_cache.cache_mdbl_object(_get_mdbl_paginated_list, string, url)['items']
 
 def mdbl_get_lists(list_type):
@@ -251,20 +271,29 @@ def delete_mdbl_list(params):
 	kodi_utils.container_refresh()
 
 def mdbl_watched_unwatched(action, media, media_id, tvdb_id=0, season=None, episode=None, key='tmdb'):
-	if action == 'mark_as_watched': url, result_key = '/sync/watched', 'updated'
-	else: url, result_key = '/sync/watched/remove', 'removed'
+	if action == 'mark_as_watched':
+		url, result_key = '/sync/watched', 'updated'
+		from datetime import datetime, timezone
+		watched_at = datetime.now(timezone.utc).isoformat()
+	else:
+		url, result_key = '/sync/watched/remove', 'removed'
+		watched_at = None
 	try: media_id = int(media_id)
 	except: pass
 	if media == 'movies':
 		success_key = 'movies'
-		data = {'movies': [{'ids': {key: media_id}}]}
+		item = {'ids': {key: media_id}}
+		if watched_at: item['watched_at'] = watched_at
+		data = {'movies': [item]}
 	else:
 		success_key = 'episodes'
 		if media == 'episode':
 			seasons = [{'number': int(season), 'episodes': [{'number': int(episode)}]}]
-			data = {'shows': [{'ids': {key: media_id}, 'seasons': seasons}]}
-		elif media == 'shows': data = {'shows': [{'ids': {key: media_id}}]}
-		else: data = {'shows': [{'ids': {key: media_id}, 'seasons': [{'number': int(season)}]}]}#season
+			item = {'ids': {key: media_id}, 'seasons': seasons}
+			if watched_at: item['watched_at'] = watched_at
+		elif media == 'shows': item = {'ids': {key: media_id}}
+		else: item = {'ids': {key: media_id}, 'seasons': [{'number': int(season)}]}#season
+		data = {'shows': [item]}
 	result = call_mdblist(url, json=data, method='post')
 	success = result[result_key][success_key] > 0
 	if not success:
@@ -303,13 +332,13 @@ def mdbl_get_hidden_items(list_type):
 	results = mdblist_droplist('shows', 'all')
 	return [i['id'] for i in results]
 
-def get_mdbl_movie_id(item):
+def get_mdbl_movie_id(item, movie_external_id):
 	if item.get('tmdb'): return item['tmdb']
 	for k, v in (('imdb_id', 'imdb'),):
 		try: return movie_external_id(k, item[v])['id']
 		except: pass
 
-def get_mdbl_tvshow_id(item):
+def get_mdbl_tvshow_id(item, tvshow_external_id):
 	if item.get('tmdb'): return item['tmdb']
 	for k, v in (('imdb_id', 'imdb'), ('tvdb_id', 'tvdb')):
 		try: return tvshow_external_id(k, item[v])['id']
@@ -327,10 +356,11 @@ def mdbl_indicators_movies(watched_info):
 		if tmdb_id: insert_list.append(_build_movie_row(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import movie_external_id
 		def _process_lookup(item):
-			tmdb_id = get_mdbl_movie_id(item['movie']['ids'])
+			tmdb_id = get_mdbl_movie_id(item['movie']['ids'], movie_external_id)
 			return _build_movie_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		insert_list.extend([i for i in results if i is not None])
 	mdbl_cache.MDBLCache().set_bulk_movie_watched(insert_list)
 
@@ -348,10 +378,11 @@ def mdbl_indicators_tv(watched_info):
 		if tmdb_id: insert_list.append(_build_episode_row(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import tvshow_external_id
 		def _process_lookup(item):
-			tmdb_id = get_mdbl_tvshow_id(item['episode']['show']['ids'])
+			tmdb_id = get_mdbl_tvshow_id(item['episode']['show']['ids'], tvshow_external_id)
 			return _build_episode_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		insert_list.extend([i for i in results if i is not None])
 	mdbl_cache.MDBLCache().set_bulk_tvshow_watched(insert_list)
 
@@ -367,10 +398,11 @@ def mdbl_progress_movies(progress_info):
 		if tmdb_id: insert_list.append(_build_progress_row(item, tmdb_id))
 		else: lookup_list.append(item)
 	if lookup_list:
+		from indexers.tmdb_api import movie_external_id
 		def _process_lookup(item):
-			tmdb_id = get_mdbl_movie_id(item['movie']['ids'])
+			tmdb_id = get_mdbl_movie_id(item['movie']['ids'], movie_external_id)
 			return _build_progress_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list)
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
 		insert_list.extend([i for i in results if i is not None])
 	mdbl_cache.MDBLCache().set_bulk_movie_progress(insert_list)
 
@@ -386,10 +418,11 @@ def mdbl_progress_tv(progress_info):
 		if tmdb_id: id_lookup_map[slug] = tmdb_id
 		else: lookup_list[slug] = show
 	if lookup_list:
+		from indexers.tmdb_api import tvshow_external_id
 		def _process_lookup(show):
-			tmdb_id = get_mdbl_tvshow_id(show['ids'])
+			tmdb_id = get_mdbl_tvshow_id(show['ids'], tvshow_external_id)
 			return (show['ids']['mdblist'], tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as executor: results = executor.map(_process_lookup, lookup_list.values())
+		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list.values())
 		for res in results:
 			if not res: continue
 			slug, tmdb_id = res
@@ -409,18 +442,18 @@ def mdbl_playback_progress():
 	return call_mdblist(url)
 
 def mdbl_get_activity():
-	url = '/sync/last_activities?append_to_response=liked_lists'
-	return call_mdblist(url)
+	params = {'append_to_response': 'liked_lists'}
+	url = '/sync/last_activities'
+	return call_mdblist(url, params=params)
 
 def mdbl_sync_activities_thread(*args, **kwargs):
 	Thread(target=mdbl_sync_activities, args=args, kwargs=kwargs).start()
 
-def mdbl_sync_activities(force_update=False, init_callback=None, monitor=None):
+def mdbl_sync_activities(force_update=False, init_callback=None):
 	def _compare(latest, cached):
 		try: return (latest or '') > (cached or '')
 		except: return True
 	if not get_setting('mdblist_user', ''): return 'no account'
-	if monitor and monitor.abortRequested(): return
 	if callable(init_callback): init_callback()
 	elif init_callback is True: mdbl_expires()
 	else: pass

@@ -49,7 +49,7 @@
 			<visible>String.StartsWith(Window.Property(tikiskins.window_style),list)</visible>
 			<control type="group">
 				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="250" tween="sine" delay="350" easing="in" />
+					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
 					<effect type="slide" start="500" end="0" time="250" center="auto" delay="350" tween="quadratic" easing="out" />
 				</animation>
 				<control type="image">

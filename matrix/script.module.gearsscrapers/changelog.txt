@@ -1,3 +1,23 @@
+[COLORcyan] VERSION 1.6.8[/COLOR]
+
+
+[COLOR=gold] What's New[/COLOR]
+
+• Russian and other foreign releases are now marked even when their name looks English, so Gears can leave them out.
+
+
+━━━━━━━━━━━━━━━━━━━━
+[COLORcyan] VERSION 1.6.6[/COLOR]
+
+
+[COLOR=gold] What's New[/COLOR]
+
+• New providers: Bitcq and 0Magnet (movies, episodes and season packs). Off by default: switch them on in the provider lists.
+• Ready for Kodi 22 (Python 3.14) and still working on Kodi 21.
+• EZTV no longer runs for movie searches and DMM stays quiet when its site does not answer.
+
+
+━━━━━━━━━━━━━━━━━━━━
 [COLORcyan] VERSION 1.6.5[/COLOR]
 
 

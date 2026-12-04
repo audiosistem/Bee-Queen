@@ -1,9 +1,6 @@
 import sys
-from urllib.parse import unquote
 from indexers.tmdb_api import tmdb_gender_dict, tmdb_image_base, tmdb_people_info
-from menus.images import Images
 from modules import kodi_utils, settings
-from windows import open_window
 # from modules.kodi_utils import logger
 
 KODI_VERSION = kodi_utils.get_kodi_version()
@@ -13,11 +10,13 @@ poster_empty = kodi_utils.media_path('people.png')
 gender_dict = tmdb_gender_dict()
 
 def popular_people():
+	from menus.images import Images
 	Images().run({'mode': 'popular_people_image_results', 'page_no': 1})
 
 def person_data_dialog(params):
-	if 'query' in params: query = unquote(params['query'])
-	else: query = None
+	from urllib.parse import unquote
+	from windows import open_window
+	query = unquote(params['query']) if 'query' in params else None
 	kwargs = {i: params.get(i) for i in ('actor_id', 'actor_name', 'actor_image')}
 	open_window(('windows.people', 'People'), 'people.xml', query=query, **kwargs)
 

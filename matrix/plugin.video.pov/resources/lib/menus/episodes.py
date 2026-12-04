@@ -1,10 +1,10 @@
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 from caches import watched_cache as ws
 from indexers.mdblist_api import mdbl_get_my_calendar, mdblist_watchlist
 from indexers.metadata import art_infodict, episode_infodict, info_tagger, season_episodes_meta, tvshow_meta
 from indexers.trakt_api import trakt_anime_calendar, trakt_fetch_collection_watchlist, trakt_get_my_anime_calendar, trakt_get_my_calendar
 from modules import kodi_utils, settings
-from modules.utils import TaskPool, adjust_premiered_date, date_difference, get_datetime, get_next_episode_pointer, make_day, title_key
+from modules.utils import adjust_premiered_date, date_difference, get_datetime, get_next_episode_pointer, make_day, title_key
 # logger = kodi_utils.logger
 
 KODI_VERSION, make_cast_list = kodi_utils.get_kodi_version(), kodi_utils.make_cast_list
@@ -193,7 +193,8 @@ class Episodes:
 
 class Menu(Episodes):
 	def worker(self):
-		for i in TaskPool().tasks_enumerate(self.build_episode_content, self.list, Thread): i.join()
+		with ThreadPoolExecutor(int(kodi_utils.get_setting('max_threads', '10'))) as tpe:
+			for i in enumerate(self.list, 1): tpe.submit(self.build_episode_content, *i)
 		if self.list_type.startswith('next_episode'): self._sort_next_episode()
 		elif self.list_type in ('trakt_calendar', 'trakt_recently_aired'): self._sort_calendar()
 		else: self.items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))

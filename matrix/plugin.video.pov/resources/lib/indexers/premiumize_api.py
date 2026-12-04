@@ -98,8 +98,8 @@ class PremiumizeAPI:
 	def get_item_details(self, item_id):
 		string = 'pov_pm_item_details_%s' % item_id
 		path = '/api/item/details'
-		data = {'id': item_id}
-		return cache_object(lambda p: self.api('post', p, data=data), string, path, 24)
+		params = {'id': item_id}
+		return cache_object(lambda p: self.api('get', p, params=params), string, path, 24)
 
 	def parse_magnet_pack(self, magnet_url, info_hash):
 		from modules.source_utils import supported_video_extensions

@@ -6,7 +6,6 @@
 from threading import Lock
 from json import loads as jsloads
 from pov.modules import client, source_utils
-from pov.modules.control import setting as getSetting
 
 
 class source(source_utils.SourceRegistry):
@@ -19,10 +18,7 @@ class source(source_utils.SourceRegistry):
 	_cache = {}
 	def __init__(self):
 		self.language = ['en']
-		self.base_link = (
-			"https://zileanfortheweebs.midnightignite.me",
-			"https://zilean.stremio.ru"
-		)[int(getSetting('zilean.url', '0'))]
+		self.base_link = "https://zileanfortheweebs.midnightignite.me"
 		self.movieSearch_link = '/dmm/filtered?ImdbId=%s'
 		self.tvSearch_link = '/dmm/filtered?ImdbId=%s&Season=%s&Episode=%s'
 		self.min_seeders = 0
