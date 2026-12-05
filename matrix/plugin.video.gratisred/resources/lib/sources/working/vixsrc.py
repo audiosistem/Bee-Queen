@@ -10,6 +10,7 @@ class source:
         self.results = []
         self.domains = ['vixsrc.to']
         self.base_link = vixsrc_chain.SITE
+        self.probe_link = vixsrc_chain.embed_url('550', 'movie')
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):

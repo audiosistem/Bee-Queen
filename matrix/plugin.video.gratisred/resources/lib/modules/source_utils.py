@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import datetime
 import re
 
 from kodi_six import xbmc
@@ -53,6 +54,22 @@ def check_host_limit(item, items): # lazy way to use less code and limit the sou
 
 
 websites = set()
+def presigned_expired(url):
+    """A Cloudflare R2 link signed hours ago is already dead. Leave it off the list."""
+    try:
+        base = (url or '').split('|', 1)[0]
+        query = urllib_parse.parse_qs(urllib_parse.urlparse(base).query)
+        signed = (query.get('X-Amz-Date') or query.get('x-amz-date') or [None])[0]
+        expires = (query.get('X-Amz-Expires') or query.get('x-amz-expires') or [None])[0]
+        if not signed or expires in (None, ''):
+            return False
+        started = datetime.datetime.strptime(signed, '%Y%m%dT%H%M%SZ').replace(tzinfo=datetime.timezone.utc)
+        deadline = started + datetime.timedelta(seconds=int(expires))
+        return datetime.datetime.now(datetime.timezone.utc) >= deadline
+    except Exception:
+        return False
+
+
 def check_dupes(url):
     parsed = urllib_parse.urlparse(url)
     website = parsed.hostname + parsed.path

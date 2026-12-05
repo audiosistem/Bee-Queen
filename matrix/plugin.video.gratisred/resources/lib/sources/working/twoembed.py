@@ -10,6 +10,7 @@ class source:
         self.results = []
         self.domains = ['2embed.cc', 'www.2embed.cc', '2embed.skin', 'vidsrc.buzz']
         self.base_link = twoembed_chain.BASE
+        self.probe_link = twoembed_chain.embed_url('550', 'movie')
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):

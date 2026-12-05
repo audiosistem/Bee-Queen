@@ -102,6 +102,19 @@ try:
 except Exception:
     log_utils.log('Force 2.0.5 providers failed.', 1)
 
+# New providers in 2.1.7. Set once so an update turns them on. A later
+# untick is left alone.
+_NEW_PROVIDERS_217 = (
+    'plaviohd', 'rivestream',
+)
+try:
+    if control.setting('providers.forced.217') != 'true':
+        for _name in _NEW_PROVIDERS_217:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.217', 'true')
+except Exception:
+    log_utils.log('Force 2.1.7 providers failed.', 1)
+
 # New providers in 2.1.2. Set once so an update turns them on. A later
 # untick is left alone.
 _NEW_PROVIDERS_213 = (

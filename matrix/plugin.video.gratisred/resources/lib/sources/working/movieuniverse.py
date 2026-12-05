@@ -19,6 +19,7 @@ class source:
         self.results = []
         self.domains = ['movieuniverse.skin', 'videm.buzz', 'videm.xyz']
         self.base_link = BASE
+        self.probe_link = BASE + '/watch-movieuniverse-550'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': BASE + '/home',

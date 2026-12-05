@@ -18,6 +18,7 @@ class source:
         self.domains = ['fzmovies.live']
         self.base_link = 'https://www.fzmovies.live'
         self.search_link = '/advancedsearch.php?'
+        self.probe_link = self.base_link + self.search_link + 'category=Hollywood&year=1999&year2=1999&moviename=fight'
         self.headers = client.dnt_headers
         self.notes = 'for Movies only'
 

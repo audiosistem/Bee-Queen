@@ -4,8 +4,11 @@ Scraper Tester
 --------------
 Lightweight reachability tester for the 'working' scrapers shipped with the
 addon. For each scraper, we import the module, instantiate its `source` class
-and HTTP-GET its `base_link` (falling back to any entry in `self.domains` if
-the primary base is unreachable). Results are presented in a Kodi dialog.
+and HTTP-GET the address that scraper actually requests. `probe_link` (a URL,
+a list, or a function) is that address. Otherwise a `search_link` is filled
+and requested. The homepage is only used when the scraper has nothing more
+specific, and a live homepage is never allowed to hide a dead API. Results
+are presented in a Kodi dialog.
 
 Triggered from:
   - Settings > Provider Settings > "Test All Scrapers"
@@ -76,6 +79,20 @@ def _body_text(body):
     return body[:6000]
 
 
+def _challenge(body, headers=None):
+    """A Cloudflare interstitial. A 403 from an origin behind Cloudflare is not one."""
+    try:
+        if headers:
+            mit = headers.get('cf-mitigated') or headers.get('CF-Mitigated') or ''
+            if str(mit).lower() == 'challenge':
+                return True
+    except Exception:
+        pass
+    head = _body_text(body)[:2000]
+    return ('Just a moment' in head or 'cf-chl' in head
+            or 'challenge-platform' in head or '__cf_chl_' in head)
+
+
 def _retired_page(body):
     """A homepage can return HTTP 200 and still be a shutdown notice."""
     low = _body_text(body).lower()
@@ -96,8 +113,11 @@ def _probe(url, timeout=8, use_flaresolverr=False):
             if page is None:
                 return False, 'NO-RESP', elapsed
             code = str(getattr(page, 'status_code', '') or '')
+            body = getattr(page, 'text', '') or ''
+            if _challenge(body, getattr(page, 'headers', None)):
+                return False, 'CF-%s' % (code or '403'), elapsed
             ok = code.startswith('2') or code.startswith('3')
-            if ok and _retired_page(getattr(page, 'text', '') or ''):
+            if ok and _retired_page(body):
                 return False, 'RETIRED', elapsed
             return ok, code or 'NO-CODE', elapsed
         except Exception as e:
@@ -110,8 +130,10 @@ def _probe(url, timeout=8, use_flaresolverr=False):
             elapsed = int((time.time() - started) * 1000)
             if resp and isinstance(resp, tuple) and len(resp) >= 1:
                 code = str(resp[0])
-                ok = code.startswith('2') or code.startswith('3')
                 body = resp[1] if len(resp) > 1 else ''
+                if _challenge(body):
+                    return False, 'CF-%s' % code, elapsed
+                ok = code.startswith('2') or code.startswith('3')
                 if ok and _retired_page(body):
                     return False, 'RETIRED', elapsed
                 return ok, code, elapsed
@@ -124,6 +146,8 @@ def _probe(url, timeout=8, use_flaresolverr=False):
             r = _requests.get(url, headers={'User-Agent': _UA}, timeout=timeout,
                               allow_redirects=True)
             elapsed = int((time.time() - started) * 1000)
+            if _challenge(r.text or '', r.headers):
+                return False, 'CF-%s' % r.status_code, elapsed
             if r.status_code < 400 and _retired_page(r.text or ''):
                 return False, 'RETIRED', elapsed
             return (r.status_code < 400), str(r.status_code), elapsed
@@ -131,6 +155,60 @@ def _probe(url, timeout=8, use_flaresolverr=False):
             return False, type(e).__name__, int((time.time() - started) * 1000)
 
     return False, 'no-http-client', 0
+
+
+def _as_urls(value):
+    if callable(value):
+        try:
+            value = value()
+        except Exception:
+            return []
+    if isinstance(value, (list, tuple)):
+        return [str(url) for url in value if url]
+    if value:
+        return [str(value)]
+    return []
+
+
+def _join(base, path):
+    if path.startswith('http://') or path.startswith('https://'):
+        return path
+    return base.rstrip('/') + '/' + path.lstrip('/')
+
+
+def _fill(template):
+    """Put a sample query into the scraper's own search path."""
+    template = template or ''
+    try:
+        if template.count('%s') == 2:
+            return template % ('fight+club', '1999')
+        if template.count('%s') == 1:
+            return template % 'fight+club'
+        if template.count('{}') == 1 and '%s' not in template:
+            return template.format('fight+club')
+    except Exception:
+        return ''
+    return ''
+
+
+def _candidates(inst):
+    """The URL this scraper requests. An explicit probe is not replaced by the homepage."""
+    explicit = _as_urls(getattr(inst, 'probe_link', None))
+    if explicit:
+        return explicit
+    base = (getattr(inst, 'base_link', None) or '').strip()
+    filled = _fill(getattr(inst, 'search_link', None) or '')
+    if base and filled:
+        return [_join(base, filled)]
+    urls = []
+    if base:
+        urls.append(base)
+    for domain in list(getattr(inst, 'domains', []) or []):
+        if not domain or domain in base:
+            continue
+        domain = str(domain)
+        urls.append(domain if domain.startswith('http') else 'https://' + domain.lstrip('/'))
+    return urls
 
 
 def _load_scraper(name):
@@ -159,23 +237,32 @@ def _test_one(name):
     if inst is None:
         return result
 
-    base = getattr(inst, 'probe_link', None) or getattr(inst, 'base_link', None) or ''
-    domains = list(getattr(inst, 'domains', []) or [])
-    result['base'] = base or '(no base_link)'
+    candidates = _candidates(inst)
+    result['base'] = candidates[0] if candidates else '(no base_link)'
 
     fs_scraper = name in FLARESOLVERR_SCRAPERS
     use_fs = fs_scraper and _flaresolverr_configured()
 
+    # One scraper that calls more than one API is OK only when each API answers.
+    if getattr(inst, 'probe_require_all', False) and len(candidates) > 1:
+        elapsed = 0
+        last_code = ''
+        for url in candidates:
+            ok, code, ms = _probe(url, use_flaresolverr=use_fs)
+            elapsed += ms
+            if str(code).startswith('CF-'):
+                result.update(ok=False, cf=True, status=code, used=url, ms=elapsed)
+                return result
+            if not ok:
+                result.update(ok=False, cf=False, status=code, used=url, ms=elapsed)
+                return result
+            last_code = code
+        result.update(ok=True, cf=False, status=last_code or '200', used=candidates[0], ms=elapsed)
+        return result
+
     tried = []
-    candidates = []
-    if base:
-        candidates.append(base)
-    for d in domains:
-        if not d:
-            continue
-        if d in base:
-            continue
-        candidates.append('https://' + d.lstrip('/'))
+    challenge = None
+    hard = None
 
     for url in candidates:
         tried.append(url)
@@ -183,14 +270,22 @@ def _test_one(name):
         if ok:
             result.update(ok=True, cf=False, status=code, used=url, ms=ms)
             return result
-        # CF / FlareSolverr providers: a failed probe is not grounds to treat as dead.
+        # A challenge page is yellow. A named FlareSolverr scraper stays yellow
+        # when the probe cannot get past Cloudflare at all.
+        if str(code).startswith('CF-'):
+            challenge = (code, url, ms)
+            continue
         if fs_scraper and code in ('403', '503', 'ConnectionError', 'NO-RESP', 'NO-CODE'):
             tag = ('CF-%s' % code) if code in ('403', '503') else ('FS-%s' % code)
-            result.update(ok=False, cf=True, status=tag, used=url, ms=ms)
-            return result
-        result.update(ok=False, cf=False, status=code, used=url, ms=ms)
+            challenge = (tag, url, ms)
+            continue
+        hard = (code, url, ms)
 
-    if not tried:
+    if hard:
+        result.update(ok=False, cf=False, status=hard[0], used=hard[1], ms=hard[2])
+    elif challenge:
+        result.update(ok=False, cf=True, status=challenge[0], used=challenge[1], ms=challenge[2])
+    elif not tried:
         result['status'] = 'NO-URL'
     return result
 
@@ -256,11 +351,8 @@ def _test_all():
               '[COLOR yellow]%d CF[/COLOR] / '
               '[COLOR red]%d dead[/COLOR] (of %d)' % (alive, cf, dead, len(results)))
     lines = [header, '']
-    if cf and not _flaresolverr_configured():
-        lines.append('[COLOR yellow]CF[/COLOR] = Cloudflare block — configure FlareSolverr in Playback Settings.')
-        lines.append('')
-    elif cf:
-        lines.append('[COLOR yellow]CF[/COLOR] = FlareSolverr provider — probe failed but may still work during playback.')
+    if cf:
+        lines.append('[COLOR yellow]CF[/COLOR] = Cloudflare challenge. A scraper that uses FlareSolverr can still return links.')
         lines.append('')
     if any(r.get('status') == 'RETIRED' for r in results):
         lines.append('[COLOR red]RETIRED[/COLOR] = the address answered with a shutdown page, so it will not return streams.')

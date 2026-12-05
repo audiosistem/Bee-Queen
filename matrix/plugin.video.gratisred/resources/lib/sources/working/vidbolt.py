@@ -27,6 +27,7 @@ class source:
         self.results = []
         self.domains = ['vidbolt.xyz', 'api.movy.lol', 'scraper.vidbolt.xyz']
         self.base_link = BASE
+        self.probe_link = BASE + '/api/resolve?type=movie&id=550'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': BASE + '/',

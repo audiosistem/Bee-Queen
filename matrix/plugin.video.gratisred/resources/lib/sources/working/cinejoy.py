@@ -120,6 +120,7 @@ class source:
         self.results = []
         self.domains = ['cinejoy.pk', 'api.wing.st']
         self.base_link = 'https://cinejoy.pk'
+        self.probe_link = API_URL + '/'
         self.headers = dict(HEADERS)
 
 

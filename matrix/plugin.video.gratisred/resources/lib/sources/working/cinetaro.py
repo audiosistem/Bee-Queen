@@ -14,6 +14,7 @@ class source:
         self.domains = ['cinetaro.to', 'cinextream.cc']
         self.base_link = 'https://cinetaro.to'
         self.api_link = 'https://cinextream.cc/api/proxy'
+        self.probe_link = self.api_link + '?server=Nest&tmdb=550&type=movie'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': 'https://cinextream.cc/',

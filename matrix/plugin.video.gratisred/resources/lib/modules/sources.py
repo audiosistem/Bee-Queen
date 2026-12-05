@@ -557,6 +557,18 @@ def _remember_resolving_clock(header, label, started, limit_seconds, background=
         pass
 
 
+def _without_expired(sources):
+    kept = []
+    for item in sources or []:
+        try:
+            if source_utils.presigned_expired(item.get('url')):
+                continue
+        except Exception:
+            pass
+        kept.append(item)
+    return kept
+
+
 def _providers_heading(percent, background):
     if _skin_draws_progress_percent(background):
         return 'Providers:'
@@ -876,7 +888,7 @@ class sources:
             t2 = int(datetime.datetime.now().strftime("%Y%m%d%H%M"))
             update = abs(t2 - t1) > 60
             if update == False:
-                sources = eval(six.ensure_str(match[4]))
+                sources = _without_expired(eval(six.ensure_str(match[4])))
                 return self.sources.extend(sources)
         except:
             pass
@@ -905,6 +917,7 @@ class sources:
             sources = [json.loads(t) for t in set(json.dumps(d, sort_keys=True) for d in sources)]
             for i in sources:
                 i.update({'provider': source})
+            sources = _without_expired(sources)
             self.sources.extend(sources)
             dbcur.execute("DELETE FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, '', ''))
             dbcur.execute("INSERT INTO rel_src Values (?, ?, ?, ?, ?, ?)", (source, imdb, '', '', repr(sources), datetime.datetime.now().strftime("%Y-%m-%d %H:%M")))
@@ -927,7 +940,7 @@ class sources:
             t2 = int(datetime.datetime.now().strftime("%Y%m%d%H%M"))
             update = abs(t2 - t1) > 60
             if update == False:
-                sources = eval(six.ensure_str(match[4]))
+                sources = _without_expired(eval(six.ensure_str(match[4])))
                 return self.sources.extend(sources)
         except:
             pass
@@ -975,6 +988,7 @@ class sources:
             sources = [json.loads(t) for t in set(json.dumps(d, sort_keys=True) for d in sources)]
             for i in sources:
                 i.update({'provider': source})
+            sources = _without_expired(sources)
             self.sources.extend(sources)
             dbcur.execute("DELETE FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, season, episode))
             dbcur.execute("INSERT INTO rel_src Values (?, ?, ?, ?, ?, ?)", (source, imdb, season, episode, repr(sources), datetime.datetime.now().strftime("%Y-%m-%d %H:%M")))

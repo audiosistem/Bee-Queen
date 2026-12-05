@@ -192,7 +192,7 @@
         <setting id="providers.enableall" type="action" label="Enable ALL Providers" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=enable_all)" />
         <setting id="providers.disableall" type="action" label="Disable ALL Providers" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=disable_all)" />
         <setting type="lsep" label="Scraper Tester" />
-        <setting id="providers.test_all" type="action" label="Test ALL Scrapers (reachability)" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=scraper_test)" />
+        <setting id="providers.test_all" type="action" label="Test ALL Scrapers" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=scraper_test)" />
         <setting id="providers.test_one" type="action" label="Test a Single Scraper" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=scraper_test_one)" />
         <setting type="lsep" label="Providers" />
         <setting id="provider.library" type="bool" label="provider.library (Uses Your Library)" default="false" />
@@ -217,7 +217,9 @@
         <setting id="provider.movieuniverse" type="bool" label="provider.movieuniverse" default="true" />
         <setting id="provider.myvideolinks_net" type="bool" label="provider.myvideolinks_net" default="true" />
         <setting id="provider.naijavault_com" type="bool" label="provider.naijavault_com" default="true" />
+        <setting id="provider.plaviohd" type="bool" label="provider.plaviohd (PlavioHD / CNCVerse)" default="true" />
         <setting id="provider.projectfreetv_cyou" type="bool" label="provider.projectfreetv_cyou (FlareSolverr)" default="true" />
+        <setting id="provider.rivestream" type="bool" label="provider.rivestream" default="true" />
         <setting id="provider.seriesloaded_ng" type="bool" label="provider.seriesloaded_ng" default="true" />
         <setting id="provider.srstop_link" type="bool" label="provider.srstop_link" default="true" />
         <setting id="provider.stagatv_com" type="bool" label="provider.stagatv_com" default="true" />

@@ -381,33 +381,6 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="3.4.0" provider-name="AudioSistem">
-    <requires>
-        <import addon="xbmc.python" version="3.0.0" />
-        <import addon="script.module.requests" />
-        <import addon="script.module.six" />
-        <import addon="script.kodi.android.update" optional="true" version="1.1.7" />
-        <import addon="script.speedtester" optional="true" version="1.1.2" />
-    </requires>
-
-    <extension point="xbmc.python.pluginsource" library="default.py">
-        <provides>executable</provides>
-    </extension>
-
-    <extension point="xbmc.service" library="startup.py" start="startup" />
-
-    <extension point="xbmc.addon.metadata">
-        <summary lang="en">[COLOR chocolate]Open Wizard[/COLOR]</summary>
-        <description lang="en">Al8inA Wizard-- All Credit To drinfernoo &amp; slamious for the Matrix Mods</description>
-        <platform>all</platform>
-        <reuselanguageinvoker>false</reuselanguageinvoker>
-        <source />
-        <news>v3.4.0: Home widgets (TMDb Helper) are pre-loaded in the background right at Kodi start, 3 in parallel, so they are ready when Home shows them. Setting: Pre-load Home widgets at startup. v3.3.9: the wizard no longer shows its own PVR question; only the Kodi ADD-ON REQUIRED dialog is shown, once per build/backup install, and the client is enabled automatically after it installs. v3.3.8: the Kodi ADD-ON REQUIRED question (raised by the install itself) is answered Yes within 0.1 s instead of being closed (closing could cancel the install). v3.3.7: the Kodi question ADD-ON REQUIRED / IPTV Simple Client is dismissed automatically after you accepted the PVR install. v3.3.6: widgets no longer slowed at start-up: heavy auto-clean runs 45 s after the interface is ready, no database VACUUM at start. v3.3.5: after a backup/build the first start shows only the PVR IPTV question (install runs silently on Yes); online builds are never offered after a backup restore. v3.3.4: right after installing the add-on the first-run window appears at once (no waiting for the Home window). v3.3.3: Clear Week Old Thumbnails on Startup runs at every start (silent, independent of the frequency, default on, robust against a locked database). v3.3.2: clean Kodi first run: options + build choice also appear when the add-on is opened by hand and no longer depend on a network check or a long wait. v3.3.1: after a plain Fresh Start the wizard menu is shown and kept, with no PVR/build prompt (PVR is asked after a build or backup restore). v3.3.0: menus no longer hide after a Fresh/build install (start-up waits for the interface, listings always finish, Build Menu is verified and reopened if Kodi drops it); PVR IPTV Simple Client is asked about on the first display after EVERY build install / Fresh Start (also when installed but disabled); Fresh/Normal install buttons fixed; cached network checks; smaller package.</news>
-        <assets>
-            <icon>icon.png</icon>
-            <fanart>fanart.jpg</fanart>
-        </assets>
-    </extension>
 </addon><addon id="plugin.program.bq" name="BQ" version="1.5" provider-name="AS">
     <requires>
         <import addon="script.module.kodi-six" />
@@ -652,7 +625,7 @@ The author is not connected to or in any other way affiliated with Kodi, Team Ko
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.blacklodge" name="Blacklodge" provider-name="bob" version="1.06.41g">
+</addon><addon id="plugin.video.blacklodge" name="Blacklodge" provider-name="bob" version="1.06.41g1">
     <requires>
         <import addon="resource.images.blacklodge.artwork" />
         <import addon="script.module.requests" />
@@ -665,7 +638,7 @@ The author is not connected to or in any other way affiliated with Kodi, Team Ko
     <extension library="blacklodge.py" point="xbmc.python.pluginsource">
         <provides>video</provides>
     </extension>
-    
+    <extension library="service.py" point="xbmc.service" start="startup" />
     <extension point="xbmc.addon.metadata">
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <summary lang="en_GB">Blacklodge</summary>
@@ -951,7 +924,7 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.5" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.9" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <requires>
         <import addon="script.gratisred.artwork" version="1.0.7" />
         <import addon="script.module.kodi-six" />
@@ -979,9 +952,10 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-11-25
-[B]- Summary of v2.1.5 (see Tools &gt; Changelog for the detail):[/B]
- * Simkl: a show TMDb splits and Simkl keeps as one series opens from a Simkl list with every season Simkl stores</news>
+        <news>2026-12-04
+[B]- Summary of v2.1.9 (see Tools &gt; Changelog for the detail):[/B]
+ * Sources: a Cloudflare link with an expired signature is left off the list
+ * Python 3.15: playback finds sources</news>
         <assets>
             <icon>resources/images/icon.png</icon>
             <fanart>resources/images/fanart.jpg</fanart>
@@ -4015,7 +3989,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.blackscrapers" name="Blackscrapers Module" version="1.00.44g" provider-name="janedoe">
+</addon><addon id="script.module.blackscrapers" name="Blackscrapers Module" version="1.00.44g1" provider-name="janedoe">
     <requires>
         <import addon="script.module.beautifulsoup4" />
         <import addon="script.module.requests" />
@@ -4755,7 +4729,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         </assets>
         <news>Changed the fanart to be a simple small image that has a matching color tone to the theme chosen.</news>
     </extension>
-</addon><addon id="script.service.fastautosubs" version="1.0.23" name="[B][COLOR FF00BFFF]Fast AutoSubs[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="script.service.fastautosubs" version="1.0.24" name="[B][COLOR FF00BFFF]Fast AutoSubs[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />
@@ -4956,7 +4930,7 @@ v5.3.2 (2020-09-30)
 - Adaugat suport pentru cautare cand in nume apar coduri de tara (US, UK).
     </news>
   </extension>
-</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.31" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.32" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.requests" version="2.22.0" />

@@ -2,6 +2,8 @@ import base64
 import hashlib
 import json
 import os
+import threading
+import time
 from six.moves.urllib_parse import parse_qs, urlencode
 
 from resources.lib.modules.aesgcm import aes_gcm_decrypt
@@ -10,12 +12,19 @@ from resources.lib.modules import scrape_sources
 from resources.lib.modules import source_utils
 
 
-API = 'https://new.vidnest.fun'
+API = 'https://promox.vidnest.fun'
 SITE = 'https://vidnest.fun'
 # vidnest.fun player, Nov 2026. Request query _n, then AES-GCM v2.
+# new.vidnest.fun is a dead Cloudflare origin (523). The player calls promox.
 _SECRET = 'K3p8vQ2mX9rL5wZ0fN7bG1sH4tJ6dC9_y8S3wM1nQ5pL2'
 _ALPH = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/='
 _TABLE = dict((c, i) for i, c in enumerate(_ALPH))
+# Alfa returns /hls/... paths. The player prefixes a vidrift worker.
+_VIDRIFT = 'https://vidrift-cf.money-2.workers.dev'
+# One request per server, in parallel. The player itself gives each server 3s.
+# A short shared budget keeps a slow server from holding the whole scrape.
+_TIMEOUT = '8'
+_BUDGET = 9
 # slug, label, response shape. Paths match the current vidnest.fun player.
 # Sigma (HollyMovieHD) is already its own scraper. Zeta's path 404s.
 _PROVIDERS = (
@@ -24,7 +33,7 @@ _PROVIDERS = (
     ('vidzee', 'Gama', 'streams_lang'),
     ('ophim', 'Lamda', 'streams_lang'),
     ('flixhq', 'Beta', 'url_only'),
-    ('onehd', 'Alfa', 'streams_lang'),
+    ('onehd', 'Alfa', 'streams_orig'),
     ('rpmvid', 'Prime', 'streams_lang'),
     ('klikxxi', 'Ophim', 'sources'),
     ('allmovies', 'Delta', 'streams_lang'),
@@ -90,6 +99,17 @@ def _unwrap(env):
         return {}
 
 
+def _absolute(url):
+    if not url:
+        return url
+    url = str(url).strip()
+    if url.startswith('http://') or url.startswith('https://'):
+        return url
+    if url.startswith('/'):
+        return _VIDRIFT + url
+    return url
+
+
 def _playable(url):
     if not url or not str(url).startswith('http'):
         return False
@@ -100,7 +120,9 @@ def _playable(url):
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['vidnest.fun', 'new.vidnest.fun']
+        self._lock = threading.Lock()
+        self._accepting = False
+        self.domains = ['vidnest.fun', 'promox.vidnest.fun']
         self.base_link = SITE
         self.headers = {
             'User-Agent': client.UserAgent,
@@ -108,6 +130,11 @@ class source:
             'Referer': SITE + '/',
             'Accept': 'application/json,*/*',
         }
+
+
+    def probe_link(self):
+        # The player calls promox, not the vidnest.fun homepage. _n is required.
+        return '%s/yflix/movie/550?_n=%s' % (API, _nonce())
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):
@@ -146,8 +173,24 @@ class source:
                 tail = 'tv/%s/%s/%s' % (tmdb, data['season'], data['episode'])
             else:
                 tail = 'movie/%s' % tmdb
-            for slug, label, kind in _PROVIDERS:
-                self._provider(hostDict, '%s/%s/%s?_n=%s' % (API, slug, tail, _nonce()), label, kind)
+            self._accepting = True
+            try:
+                threads = []
+                for slug, label, kind in _PROVIDERS:
+                    link = '%s/%s/%s?_n=%s' % (API, slug, tail, _nonce())
+                    thread = threading.Thread(target=self._provider, args=(hostDict, link, label, kind))
+                    thread.daemon = True
+                    thread.start()
+                    threads.append(thread)
+                deadline = time.time() + _BUDGET
+                for thread in threads:
+                    remaining = deadline - time.time()
+                    if remaining <= 0:
+                        break
+                    thread.join(remaining)
+            finally:
+                with self._lock:
+                    self._accepting = False
             return self.results
         except Exception:
             return self.results
@@ -163,17 +206,23 @@ class source:
 
 
     def _add_link(self, hostDict, link, label, extra_headers=None):
+        link = _absolute(link)
         if not _playable(link):
             return
         play = link + source_utils.append_headers(self._headers_for(extra_headers))
         item = scrape_sources.make_direct_item(hostDict, play, host='Direct', info='Vidnest %s' % label)
-        if item.get('url') and not scrape_sources.check_host_limit(item['source'], self.results):
-            self.results.append(item)
+        if not item.get('url'):
+            return
+        with self._lock:
+            if not self._accepting:
+                return
+            if not scrape_sources.check_host_limit(item['source'], self.results):
+                self.results.append(item)
 
 
     def _provider(self, hostDict, url, label, kind):
         try:
-            raw = client.request(url, headers=self.headers, timeout='12')
+            raw = client.request(url, headers=self.headers, timeout=_TIMEOUT)
             if not raw:
                 return
             data = _unwrap(json.loads(raw))
@@ -183,18 +232,46 @@ class source:
                 for row in data.get('sources') or []:
                     if isinstance(row, dict):
                         self._add_link(hostDict, row.get('url'), label, row.get('headers'))
-            elif kind == 'streams_lang':
+            elif kind in ('streams_lang', 'streams_orig'):
                 for row in data.get('streams') or []:
-                    if isinstance(row, dict):
-                        self._add_link(hostDict, row.get('url'), label, row.get('headers'))
+                    if not isinstance(row, dict):
+                        continue
+                    if kind == 'streams_orig':
+                        lang = (row.get('language') or '').strip().lower()
+                        if lang not in ('original', 'multi', ''):
+                            continue
+                    self._add_link(hostDict, row.get('url'), label, row.get('headers'))
             elif kind == 'url_only':
                 self._add_link(hostDict, data.get('url'), label, data.get('headers'))
             elif kind == 'vidlink':
-                stream = (data.get('data') or {}).get('stream') or {}
-                if isinstance(stream, dict):
-                    self._add_link(hostDict, stream.get('playlist'), label, stream.get('headers'))
+                self._vidlink(hostDict, data, label)
         except Exception:
             return
+
+
+    def _vidlink(self, hostDict, data, label):
+        stream = (data.get('data') or {}).get('stream') or {}
+        if not isinstance(stream, dict):
+            return
+        if stream.get('playlist'):
+            self._add_link(hostDict, stream.get('playlist'), label, stream.get('headers'))
+        qualities = stream.get('qualities') or {}
+        best = None
+        best_rank = -1
+        if isinstance(qualities, dict):
+            for key, row in qualities.items():
+                if not isinstance(row, dict) or not row.get('url'):
+                    continue
+                try:
+                    rank = int(key)
+                except Exception:
+                    rank = 0
+                if rank >= best_rank:
+                    best = row
+                    best_rank = rank
+        if best:
+            headers = best.get('headers') or stream.get('headers')
+            self._add_link(hostDict, best.get('url'), label, headers)
 
 
     def resolve(self, url):

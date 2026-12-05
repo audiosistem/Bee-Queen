@@ -1,0 +1,12 @@
+[2026-12-05 06:50:03] plugin://plugin.program.al8inamatrix/: [ mode: maint ] [ name: clean ] 
+[2026-12-05 06:50:04] plugin://plugin.program.al8inamatrix/: [ mode: fullclean ] 
+[2026-12-05 06:50:07] C:\Users\user\AppData\Roaming\Kodi\cache\archive_cache
+[2026-12-05 06:50:07] [Success] wiped C:\Users\user\AppData\Roaming\Kodi\userdata\addon_data\script.module.resolveurl\cache 
+[2026-12-05 06:50:07] [Failed] to wipe: C:\Users\user\AppData\Roaming\Kodi\cache\tmdbhelper\locks
+[2026-12-05 06:50:07] Deleting File: C:\Users\user\AppData\Roaming\Kodi\userdata\Database\Textures13.db
+[2026-12-05 06:50:07] Deleting Folder: C:\Users\user\AppData\Roaming\Kodi\userdata\addon_data\script.module.metadatautils\animatedgifs
+[2026-12-05 06:50:07] Deleting Folder: C:\Users\user\AppData\Roaming\Kodi\userdata\addon_data\script.extendedinfo\images
+[2026-12-05 06:50:07] Deleting Folder: C:\Users\user\AppData\Roaming\Kodi\userdata\Thumbnails\
+[2026-12-05 06:50:09] plugin://plugin.program.al8inamatrix/: [ mode: maint ] [ name: clean ] 
+[2026-12-05 06:50:16] plugin://plugin.program.al8inamatrix/: [ mode: forceclose ] 
+[2026-12-05 06:50:17] Force Closing Kodi: Platform[windows]

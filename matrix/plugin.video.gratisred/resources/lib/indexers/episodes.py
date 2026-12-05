@@ -1561,6 +1561,8 @@ class episodes:
                             hit = simkl_mod.anthology_episode(tmdb, int(i['snum']) + 1, 1)
                     if hit and self._append_anthology_progress(i, tmdb, imdb, tvdb, hit):
                         return
+                    if simkl_mod.is_anthology(tmdb):
+                        return
                 _episode = str(int(i['enum']) + 1)
                 _season = str(int(i['snum']) + 1)
                 url = self.tmdb_episode_link % (tmdb, i['snum'], _episode)
@@ -1690,6 +1692,8 @@ class episodes:
                     from resources.lib.modules import simkl as simkl_mod
                     hit = simkl_mod.anthology_episode(tmdb, i.get('season'), i.get('episode'))
                     if hit and self._append_anthology_playback(i, tmdb, imdb, tvdb, hit):
+                        return
+                    if simkl_mod.is_anthology(tmdb):
                         return
                 url = self.tmdb_episode_link % (tmdb, i['season'], i['episode'])
                 item = client.scrapePage(url, timeout='30').json()

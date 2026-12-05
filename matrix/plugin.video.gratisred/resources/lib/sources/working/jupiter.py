@@ -13,6 +13,7 @@ class source:
         self.results = []
         self.domains = ['vidrack.created.app']
         self.base_link = 'https://vidrack.created.app'
+        self.probe_link = API + '?id=550&type=movie'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Accept': 'application/json',

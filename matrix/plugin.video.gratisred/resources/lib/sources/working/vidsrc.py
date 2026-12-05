@@ -26,6 +26,7 @@ class source:
         self.results = []
         self.domains = list(HOSTS) + ['cloudnestra.com']
         self.base_link = 'https://%s' % vidsrc_chain.HOSTS[0]
+        self.probe_link = ['https://%s/embed/movie/550' % host for host in vidsrc_chain.HOSTS]
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': self.base_link + '/',

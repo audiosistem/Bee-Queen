@@ -2717,9 +2717,26 @@ def _regular_season_numbers(tmdb):
     return nums
 
 
+def _show_mark_season_numbers(tmdb):
+    if is_anthology(tmdb):
+        nums, seen = [], set()
+        for item in anthology_episodes(tmdb) or []:
+            try:
+                n = int(item.get('season'))
+            except Exception:
+                continue
+            if n > 0 and n not in seen:
+                seen.add(n)
+                nums.append(n)
+        if nums:
+            return nums
+        return []
+    return _regular_season_numbers(tmdb)
+
+
 def markTVShowAsWatched(imdb, tmdb=None):
     """Whole-show history. Simkl can move Completed without episode timestamps; Refresh Simkl Cache then drops ticks.
-    If added.episodes is 0, POST each regular TMDb season number (same as Red Light 2.3.7)."""
+    If added.episodes is 0, POST seasons from Simkl's anthology map or the regular TMDb show."""
     ids = _list_ids(tmdb=tmdb, imdb=imdb)
     if not ids:
         return False
@@ -2730,7 +2747,7 @@ def markTVShowAsWatched(imdb, tmdb=None):
     if _history_added_episodes(result) > 0:
         return True
     if _history_counts_ok(result):
-        nums = _regular_season_numbers(tmdb)
+        nums = _show_mark_season_numbers(tmdb)
         if nums:
             log_utils.log('Simkl history mark_as_watched show added.episodes=0 tmdb=%s, expanding seasons' % tmdb, 1)
             result = call_simkl_rewatch(_simkl_rewatch_path('/sync/history'), data={'shows': [{'ids': ids, 'seasons': [{'number': n} for n in nums]}]})
@@ -3123,16 +3140,35 @@ def _anthology_unaired(premiered):
     return ''
 
 
-def _anthology_show_art_live(tmdb_id, original):
+def _anthology_logo_url(images):
+    """First TMDb logo as a PNG. An SVG path is requested as PNG so the skin can draw it."""
+    try:
+        path = ((images or {}).get('logos') or [])[0].get('file_path') or ''
+    except Exception:
+        return ''
+    if not path:
+        return ''
+    if not path.endswith('png'):
+        dot = path.rfind('.')
+        if dot > 0:
+            path = path[:dot] + '.png'
+    return 'https://image.tmdb.org/t/p/original' + path
+
+
+def _anthology_show_art_live(tmdb_id, original, generation='info'):
     from resources.lib.modules import tmdb_utils
     url = '%stv/%s?api_key=%s&language=en-US&append_to_response=images&include_image_language=en,null' % (
         tmdb_utils.API_URL, int(tmdb_id), tmdb_utils._tmdb_api_key())
     data = requests.get(url, timeout=20).json() or {}
     poster, backdrop = data.get('poster_path') or '', data.get('backdrop_path') or ''
-    logo = tmdb_utils.artwork_from_images((data.get('images') or {}), True)[2]
-    if not logo or logo == '0':
-        logo = ''
-    if not poster and not backdrop and not logo:
+    logo = _anthology_logo_url(data.get('images'))
+    overview = (data.get('overview') or '').strip()
+    genres = [item.get('name') for item in (data.get('genres') or []) if isinstance(item, dict) and item.get('name')]
+    studio = [item.get('name') for item in (data.get('networks') or []) if isinstance(item, dict) and item.get('name')]
+    status = (data.get('status') or '').strip()
+    premiered = (data.get('first_air_date') or '')[:10]
+    year = premiered[:4] if len(premiered) >= 4 and premiered[:4].isdigit() else ''
+    if not poster and not backdrop and not logo and not overview:
         return None
     if original == 'true':
         poster_url = (tmdb_utils.image_link + poster) if poster else ''
@@ -3140,7 +3176,10 @@ def _anthology_show_art_live(tmdb_id, original):
     else:
         poster_url = (tmdb_utils.image_link % ('500', poster)) if poster else ''
         fanart_url = (tmdb_utils.image_link % ('1280', backdrop)) if backdrop else ''
-    return {'poster': poster_url, 'fanart': fanart_url, 'clearlogo': logo}
+    return {
+        'poster': poster_url, 'fanart': fanart_url, 'clearlogo': logo,
+        'plot': overview, 'genre': genres, 'studio': studio, 'status': status, 'year': year,
+    }
 
 
 def _anthology_series_live(simkl_id, generation='ids'):
@@ -3270,7 +3309,7 @@ def anthology_show_art(parent, season):
     if not show_id:
         return {}
     original = 'true' if control.setting('original.artwork') == 'true' else 'false'
-    art = cache.get(_anthology_show_art_live, 168, show_id, original) or {}
+    art = cache.get(_anthology_show_art_live, 168, show_id, original, 'info') or {}
     return art if isinstance(art, dict) else {}
 
 
@@ -3300,10 +3339,12 @@ def anthology_seasons(tmdb, tvshowtitle, year, imdb, meta, include_specials=True
         season_art = anthology_show_art(tmdb, number)
         poster = season_art.get('poster') or art['poster']
         fanart = season_art.get('fanart') or art['fanart']
+        plot = season_art.get('plot') or '0'
         rows.append({
-            'season': str(number), 'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered,
-            'status': '0', 'studio': [], 'genre': [], 'duration': str(runtime or 0), 'mpaa': '0',
-            'castwiththumb': [], 'plot': '0', 'imdb': imdb or '0', 'tmdb': str(tmdb), 'tvdb': '0',
+            'season': str(number), 'tvshowtitle': tvshowtitle, 'year': season_art.get('year') or year, 'premiered': premiered,
+            'status': season_art.get('status') or '0', 'studio': season_art.get('studio') or [],
+            'genre': season_art.get('genre') or [], 'duration': str(runtime or 0), 'mpaa': '0',
+            'castwiththumb': [], 'plot': plot, 'imdb': imdb or '0', 'tmdb': str(tmdb), 'tvdb': '0',
             'poster': poster, 'fanart': fanart, 'banner': fanart or art['banner'],
             'clearlogo': season_art.get('clearlogo') or art['clearlogo'], 'clearart': art['clearart'],
             'landscape': fanart or art['landscape'],

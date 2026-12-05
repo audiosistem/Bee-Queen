@@ -1,4 +1,22 @@
 
+[B]- 2.1.9 (2026-12-04)[/B] Cloudflare / Python 3.15:
+ * [B]Sources[/B]: a Cloudflare link whose signature has already run out is left off the list. A link still inside its lifetime stays. Plavio extract links stay, because those are signed when playback opens them.
+ * [B]Python 3.15[/B]: playback finds sources. Python 3.15 dropped the old way providers were loaded. Python 3.8 through 3.14 load the same providers as before.
+
+[B]- 2.1.8 (2026-12-01)[/B] Simkl:
+ * [B]Simkl[/B]: marking a whole series watched, when Simkl records the show as completed without episode times, marks each season Simkl stores. A show TMDb splits was only getting the seasons of the first show, so a refresh dropped the later seasons. If that season list cannot be read, those seasons are left unmarked.
+ * [B]Simkl[/B]: Continue Watching and In Progress leave the row out when that episode is not on the season list. The row was opening an episode from the first TMDb show.
+
+[B]- 2.1.7 (2026-11-30)[/B] Scrapers / Tester:
+ * [B]Vidnest[/B]: the scrape was still calling new.vidnest.fun, which Cloudflare reports as unreachable, so it held the scrape and returned nothing. The player now uses promox.vidnest.fun. The homepage test stayed green because vidnest.fun itself is up. The servers are asked together, so a slow one no longer holds the rest of the scrape. Hexa uses the current quality file when there is no playlist. Alfa's relative streams are prefixed the way the player does.
+ * [B]RiveStream[/B]: Pulse, Citadel, Mirage, Apogee, and Vanguard. Abyss is left out.
+ * [B]PlavioHD / CNCVerse[/B]: direct files from both catalogues, in one scraper.
+ * [B]Anymovies[/B]: search.php now answers 410 Gone. The movie page is opened from the current /movie/ paths, which still list the host links.
+ * [B]Scraper tester[/B]: probes the address each scraper requests. A homepage that is up no longer hides a dead API. A Cloudflare challenge is shown in yellow.
+
+[B]- 2.1.6 (2026-11-26)[/B] Simkl:
+ * [B]Simkl[/B]: a season opened from a Simkl list shows that season's synopsis, genre, studio, and status. The clear logo is a PNG, so the skin can draw it when the first logo file is not.
+
 [B]- 2.1.5 (2026-11-25)[/B] Simkl / Ratings:
  * [B]Simkl[/B]: with Simkl as the watched service, a show TMDb splits and Simkl keeps as one series opens from a Simkl list with every season Simkl stores. Each season uses the poster, fanart, and clear logo of the TMDb show Simkl treats as that season. The show itself uses the name and poster Simkl stores for the whole series. The show row uses the clear logo, background, and landscape of the season you are up to. Nothing watched keeps the first season's logo, background, and landscape. Continue Watching and In Progress use those seasons, that series name, and the poster, fanart, and clear logo of the season you are up to. Marking one season watched leaves the later seasons in Continue Watching. The show counts as watched only when every season Simkl stores is watched. A later season is searched under the TMDb show Simkl treats as that season. When TMDb leaves the IMDB id blank, that id is filled from the series record so the ratings bar still resolves. The TMDb id is stored on the row as well. A watch or a resume on them is saved on that one series. Trakt, MDBList, WeTrakr, and a normal TMDb open stay as the single TMDb show.
  * [B]Simkl[/B]: adding a TMDb title that Simkl stores as part of another show adds that show to Plan to Watch, Watching, On Hold, Completed, or Dropped. Those lists hold the whole show. If it is already there, the add succeeds. Removing one of those titles takes that show off the list.

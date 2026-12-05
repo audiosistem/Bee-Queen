@@ -22,6 +22,7 @@ class source:
         self.results = []
         self.domains = ['ww1.goojara.to', 'goojara.to']
         self.base_link = 'https://ww1.goojara.to'
+        self.probe_link = self.base_link + '/xmre.php'
         self.notes = 'Movies. File-host links. A backup for the same hosts Levidia lists.'
         self.headers = {
             'User-Agent': client.UserAgent,

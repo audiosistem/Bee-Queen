@@ -175,7 +175,7 @@ def make_direct_item(hostDict, link, host=None, info=None, referer=None, prep=Fa
     try:
         if prep:
             link = prepare_link(link)
-        if not link:
+        if not link or source_utils.presigned_expired(link):
             return item
         host = link if host == None else host
         passed_info = info
@@ -204,7 +204,7 @@ def make_item(hostDict, link, host=None, info=None, prep=False, quality=None):
     try:
         if prep:
             link = prepare_link(link)
-        if not link:
+        if not link or source_utils.presigned_expired(link):
             return item
         host = link if host == None else host
         passed_info = info

@@ -14,6 +14,7 @@ class source:
         self.results = []
         self.domains = ['movieseq.com', 'nextgencloudfabric.com']
         self.base_link = 'https://movieseq.com'
+        self.probe_link = self.base_link + '/embed/movie/550'
         self.notes = 'TMDb embed. The player page is passed to ResolveURL when the host is known.'
         self.headers = {
             'User-Agent': client.UserAgent,

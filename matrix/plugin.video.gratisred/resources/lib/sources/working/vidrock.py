@@ -16,6 +16,7 @@ class source:
         self.results = []
         self.domains = ['vidrock.net']
         self.base_link = 'https://vidrock.net'
+        self.probe_link = self.base_link + '/api/movie/550'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': 'https://vidrock.net/',

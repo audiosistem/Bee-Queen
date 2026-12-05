@@ -21,6 +21,7 @@ class source:
         self.results = []
         self.domains = ['dulo.vg']
         self.base_link = BASE
+        self.probe_link = BASE + '/watch/movie/550'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': BASE + '/',

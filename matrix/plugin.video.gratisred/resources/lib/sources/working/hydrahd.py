@@ -22,6 +22,7 @@ class source:
         self.results = []
         self.domains = ['hydrahd.gd', 'hydrahd.ws', 'hydrahd.info', 'hydrahd.io', 'hydrahd.cc']
         self.base_link = 'https://hydrahd.gd'
+        self.probe_link = self.base_link + '/ajax/mov_0.php?i=tt0137523&t=550'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Referer': self.base_link + '/',
