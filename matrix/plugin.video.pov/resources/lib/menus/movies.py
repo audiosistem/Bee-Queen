@@ -20,7 +20,6 @@ nextpage_str, jumpto_str = ls(32799), ls(32800)
 class Movies:
 	def __init__(self, params):
 		self.params = params
-		self.id_type = self.params.get('id_type', 'tmdb_id')
 		self.list = self.params.get('list', [])
 		self.action = self.params.get('action')
 		self.exit_list_params = self.params.get('exit_list_params')
@@ -40,9 +39,9 @@ class Movies:
 		if not self.exit_list_params: self.exit_list_params = get_infolabel('Container.FolderPath')
 		self.art_provider = (*settings.get_art_provider(), poster_empty, fanart_empty)
 
-	def build_movie_content(self, position, tag):
+	def build_movie_content(self, position, media_obj):
 		try:
-			meta = movie_meta(self.id_type, tag, self.meta_user_info, self.current_date)
+			meta = movie_meta(media_obj, self.meta_user_info, self.current_date)
 			meta_get = meta.get
 			if not meta or meta_get('blank_entry', False): return
 			playcount, overlay = get_watched_status_movie(self.watched_info, string(meta['tmdb_id']))
@@ -66,9 +65,6 @@ class Movies:
 			options_params = build_url({
 				'mode': 'options_menu_choice', 'mediatype': 'movie',
 				'tmdb_id': tmdb_id, 'is_widget': self.is_widget
-			})
-			recommended_params = build_url({
-				'mode': 'build_movie_list', 'action': 'tmdb_movies_recommendations', 'tmdb_id': tmdb_id
 			})
 			trakt_manager_params = build_url({
 				'mode': 'trakt_manager_choice', 'mediatype': 'movie',
@@ -99,17 +95,16 @@ class Movies:
 			cm_append((self.cm_sort['favorites'], favmanager_str, run_plugin % fav_manager_params))
 			if progress != '0' or resumetime != '0': cm_append((
 				self.cm_sort['mark'], clearprog_str, run_plugin % build_url({
-					'mode': 'watched_unwatched_erase_bookmark', 'mediatype': 'movie',
-					'tmdb_id': tmdb_id, 'refresh': 'true'
+					'mode': 'erase_bookmark', 'mediatype': 'movie', 'refresh': 'true', 'tmdb_id': tmdb_id
 			})))
 			if playcount: cm_append((
 				self.cm_sort['mark'], unwatched_str % self.watched_title, run_plugin % build_url({
-					'mode': 'mark_as_watched_unwatched_movie', 'action': 'mark_as_unwatched',
+					'mode': 'mark_movie', 'action': 'mark_as_unwatched',
 					'tmdb_id': tmdb_id, 'title': title, 'year': year
 			})))
 			else: cm_append((
 				self.cm_sort['mark'], watched_str % self.watched_title, run_plugin % build_url({
-					'mode': 'mark_as_watched_unwatched_movie', 'action': 'mark_as_watched',
+					'mode': 'mark_movie', 'action': 'mark_as_watched',
 					'tmdb_id': tmdb_id, 'title': title, 'year': year
 			})))
 			cm_append((self.cm_sort['exit'], exit_str, container_refresh % self.exit_list_params))
@@ -158,7 +153,7 @@ class Menu(Movies):
 	tmdb_main = ('tmdb_movies_trending', 'tmdb_movies_popular', 'tmdb_movies_latest_releases', 'tmdb_movies_premieres', 'tmdb_movies_upcoming', 'tmdb_movies_blockbusters', 'tmdb_oscar_winners', 'tmdb_moviesanime_popular', 'tmdb_moviesanime_latest_releases')
 	trakt_main = ('trakt_movies_trending', 'trakt_movies_trending_recent', 'trakt_movies_most_watched', 'trakt_moviesanime_trending', 'trakt_moviesanime_most_watched')
 	tmdb_personal = ('tmdb_watchlist', 'tmdb_favorites', 'tmdb_recommendations')
-	trakt_personal = ('trakt_collection', 'trakt_watchlist', 'trakt_favorites', 'trakt_collection_lists', 'trakt_watchlist_lists')
+	trakt_personal = ('trakt_collection', 'trakt_watchlist', 'trakt_favorites', 'trakt_collection_lists', 'trakt_watchlist_lists', 'trakt_recommendations')
 	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist', 'mdblist_streaming', 'mdblist_trending')
 	similar = ('tmdb_movies_similar', 'tmdb_movies_recommendations')
 
@@ -187,7 +182,7 @@ class Menu(Movies):
 		return self.items
 
 	def run(self):
-		__handle__ = int(kodi_utils.argv1())
+		handle = int(kodi_utils.argv1())
 		try:
 			params_get = self.params.get
 			worker, view_type, content_type = self.build_movies_results, 'view.movies', 'movies'
@@ -200,40 +195,40 @@ class Menu(Movies):
 			except: pass
 			if self.action in Menu.tmdb_main:
 				data = function(page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				total_pages = data['total_pages']
 				if total_pages > page_no: self.new_page = {'new_page': string(data['page'] + 1)}
 			elif self.action in Menu.trakt_main:
-				self.id_type = 'trakt_dict'
 				data, total_pages = function(page_no)
-				self.list = [i['movie']['ids'] for i in data]
+				self.list = data
 				if total_pages > page_no: self.new_page = {'new_page': string(page_no + 1)}
 			elif self.action in Menu.tmdb_personal:
 				data, total_pages = function('movie', page_no)
-				self.list = [i['id'] for i in data]
+				self.list = data
 				if total_pages > page_no: self.new_page = {'new_page': string(page_no + 1)}
 			elif self.action in Menu.trakt_personal:
-				self.id_type = 'trakt_dict'
 				data, total_pages = function('movies', page_no)
-				self.list = [i['media_ids'] for i in data]
+				if self.action == 'trakt_recommendations':
+					self.list = [{'movie': i} for i in data]
+				else: self.list = data
 				if total_pages > 2: self.total_pages = total_pages
 				if isinstance(page_no, int) and total_pages > page_no:
 					self.new_page = {'new_page': string(page_no + 1)}
 			elif self.action in Menu.mdblist_personal:
 				data, total_pages = function('movies', page_no)
-				self.list = [i['id'] for i in data]
+				self.list = data
 				if total_pages > 2: self.total_pages = total_pages
 				if total_pages > page_no: self.new_page = {'new_page': string(page_no + 1)}
 			elif self.action in Menu.personal_dict:
 				watched_info = self.bookmarks if self.action == 'in_progress_movies' else self.watched_info
 				data, total_pages = function(watched_info, 'movie', page_no)
-				self.list = [i['media_id'] for i in data]
+				self.list = data
 				if total_pages > 2: self.total_pages = total_pages
 				if total_pages > page_no: self.new_page = {'new_page': string(page_no + 1)}
 			elif self.action in Menu.similar:
 				tmdb_id = params_get('tmdb_id')
 				data = function(tmdb_id, page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				if data['page'] < data['total_pages']:
 					self.new_page = {'new_page': string(data['page'] + 1), 'tmdb_id': tmdb_id}
 			elif self.action in Menu.tmdb_special_key_dict:
@@ -241,7 +236,7 @@ class Menu(Movies):
 				function_var = params_get(key)
 				if not function_var: return
 				data = function(function_var, page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				if data['page'] < data['total_pages']:
 					self.new_page = {'new_page': string(data['page'] + 1), key: function_var}
 			elif self.action in ('tmdb_media_discover', 'tmdb_movies_discover'):
@@ -249,20 +244,20 @@ class Menu(Movies):
 				name, query = params_get('name'), params_get('query')
 				if page_no == 1: set_history('movie', name, query)
 				data = function(query, page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				if data['page'] < data['total_pages']:
 					self.new_page = {'query': query, 'name': name, 'new_page': string(data['page'] + 1)}
 			elif self.action in ('tmdb_movies_genres', 'tmdb_moviesanime_genres'):
 				genre_id = params_get('genre_id')
 				if not genre_id: return
 				data = function(genre_id, page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				if data['page'] < data['total_pages']:
 					self.new_page = {'new_page': string(data['page'] + 1), 'genre_id': genre_id}
 			elif self.action == 'tmdb_movies_search':
 				query = params_get('query')
 				data = function(query, page_no)
-				self.list = [i['id'] for i in data['results']]
+				self.list = data['results']
 				total_pages = data['total_pages']
 				if total_pages > page_no: self.new_page = {'new_page': string(page_no + 1), 'query': query}
 			elif self.action == 'tmdb_movies_search_collections':
@@ -275,26 +270,22 @@ class Menu(Movies):
 			elif self.action == 'tmdb_movies_collection':
 				data = function(params_get('collection_id'))['parts']
 				data.sort(key=lambda k: k['release_date'] or '2050')
-				self.list = [i['id'] for i in data]
-			elif self.action == 'trakt_recommendations':
-				self.id_type = 'trakt_dict'
-				data = function('movies')
-				self.list = [i['ids'] for i in data]
+				self.list = data
 			if self.total_pages and not self.is_widget and settings.nav_jump_use_alphabet():
 				url_params = {
 					'mode': 'build_navigate_to_page', 'current_page': page_no, 'total_pages': self.total_pages,
 					'query': params_get('search_name', ''), 'actor_id': params_get('actor_id', ''),
 					'transfer_mode': mode, 'transfer_action': self.action, 'mediatype': 'Movies'
 				}
-				kodi_utils.add_dir(__handle__, url_params, jumpto_str, item_jump, isFolder=False)
-			kodi_utils.add_items(__handle__, worker())
+				kodi_utils.add_dir(handle, url_params, jumpto_str, item_jump, isFolder=False)
+			kodi_utils.add_items(handle, worker())
 			if self.new_page:
 				self.new_page.update({'mode': mode, 'action': self.action, 'exit_list_params': self.exit_list_params, 'name': category})
-				kodi_utils.add_dir(__handle__, self.new_page, nextpage_str, item_next)
+				kodi_utils.add_dir(handle, self.new_page, nextpage_str, item_next)
 		except: pass
-		kodi_utils.set_category(__handle__, category)
-		kodi_utils.set_sort_method(__handle__, content_type)
-		kodi_utils.set_content(__handle__, content_type)
-		kodi_utils.end_directory(__handle__, False if self.is_widget else None)
+		kodi_utils.set_category(handle, category)
+		kodi_utils.set_sort_method(handle, content_type)
+		kodi_utils.set_content(handle, content_type)
+		kodi_utils.end_directory(handle, False if self.is_widget else None)
 		kodi_utils.set_view_mode(view_type, content_type, self.is_widget)
 

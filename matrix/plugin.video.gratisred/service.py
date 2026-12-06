@@ -115,6 +115,19 @@ try:
 except Exception:
     log_utils.log('Force 2.1.7 providers failed.', 1)
 
+# New providers in 2.1.10. Set once so an update turns them on. A later
+# untick is left alone.
+_NEW_PROVIDERS_2110 = (
+    'cineruv',
+)
+try:
+    if control.setting('providers.forced.2110') != 'true':
+        for _name in _NEW_PROVIDERS_2110:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.2110', 'true')
+except Exception:
+    log_utils.log('Force 2.1.10 providers failed.', 1)
+
 # New providers in 2.1.2. Set once so an update turns them on. A later
 # untick is left alone.
 _NEW_PROVIDERS_213 = (

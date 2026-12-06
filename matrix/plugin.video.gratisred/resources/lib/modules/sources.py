@@ -74,6 +74,10 @@ def _id_text(value):
     return text
 
 
+# Not a title. A film can be named Cancel.
+_PREPARE_CANCEL = object()
+
+
 def _same_series(ids, imdb, tmdb):
     found_imdb = _id_text((ids or {}).get('imdb'))
     found_tmdb = _id_text((ids or {}).get('tmdb'))
@@ -941,7 +945,12 @@ class sources:
             update = abs(t2 - t1) > 60
             if update == False:
                 sources = _without_expired(eval(six.ensure_str(match[4])))
-                return self.sources.extend(sources)
+                # Flix-Streams episode links stay out, including a list saved
+                # before that catalogue was limited to movies. A list that was
+                # only those links is scraped again.
+                kept = [i for i in sources if i.get('source') != 'Flix-Streams']
+                if kept or not sources:
+                    return self.sources.extend(kept)
         except:
             pass
         try:
@@ -1133,6 +1142,50 @@ class sources:
         return self.sources
 
 
+    def _cancel_prepare(self, progressDialog):
+        self._scrape_cancelled = True
+        try:
+            progressDialog.close()
+        except Exception:
+            pass
+        control.idle()
+        return []
+
+
+    def _playback_trakt(self, progressDialog, call):
+        # The lookup runs beside the dialog. Cancel is read here, because
+        # requests cannot be interrupted and the scraper loop has not started.
+        try:
+            if progressDialog.iscanceled():
+                return _PREPARE_CANCEL
+        except Exception:
+            pass
+        holder = {}
+
+        def run():
+            try:
+                holder['value'] = call()
+            except Exception:
+                holder['value'] = None
+
+        worker = workers.Thread(run)
+        try:
+            worker.daemon = True
+        except Exception:
+            worker.setDaemon(True)
+        worker.start()
+        while worker.is_alive():
+            try:
+                if progressDialog.iscanceled():
+                    return _PREPARE_CANCEL
+            except Exception:
+                pass
+            if control.monitor.abortRequested():
+                return _PREPARE_CANCEL
+            control.sleep(200)
+        return holder.get('value')
+
+
     def getSources(self, title, year, imdb, tmdb, tvdb, season, episode, tvshowtitle, premiered, quality='720p', timeout=30):
         self._scrape_cancelled = False
         background = control.setting('progress.dialog') != '0'
@@ -1149,10 +1202,14 @@ class sources:
         self._filter_year = None
         if content == 'movie':
             sourceDict = [(i[0], i[1], getattr(i[1], 'movie', None)) for i in sourceDict]
-            genres = trakt.getGenre('movie', 'imdb', imdb)
+            genres = self._playback_trakt(progressDialog, lambda: trakt.getGenre('movie', 'imdb', imdb, playback=True))
         else:
             sourceDict = [(i[0], i[1], getattr(i[1], 'tvshow', None)) for i in sourceDict]
-            genres = trakt.getGenre('show', 'tmdb', tmdb)
+            genres = self._playback_trakt(progressDialog, lambda: trakt.getGenre('show', 'tmdb', tmdb, playback=True))
+        if genres is _PREPARE_CANCEL:
+            return self._cancel_prepare(progressDialog)
+        if not isinstance(genres, list):
+            genres = []
         sourceDict = [(i[0], i[1], i[2]) for i in sourceDict if not hasattr(i[1], 'genre_filter') or not i[1].genre_filter or any(x in i[1].genre_filter for x in genres)]
         sourceDict = [(i[0], i[1]) for i in sourceDict if not i[2] == None]
         try:
@@ -1166,8 +1223,16 @@ class sources:
             title, imdb, year = cleantitle.scene_title(title, imdb, year)
             self._filter_tvshowtitle = title
             self._filter_year = year
-            localtitle = self.getLocalTitle(title, imdb, content)
-            aliases = self.getAliasTitles(imdb, localtitle, content)
+            localtitle = self._playback_trakt(progressDialog, lambda: self.getLocalTitle(title, imdb, content))
+            if localtitle is _PREPARE_CANCEL:
+                return self._cancel_prepare(progressDialog)
+            if not localtitle:
+                localtitle = title
+            aliases = self._playback_trakt(progressDialog, lambda: self.getAliasTitles(imdb, localtitle, content))
+            if aliases is _PREPARE_CANCEL:
+                return self._cancel_prepare(progressDialog)
+            if not isinstance(aliases, list):
+                aliases = []
             if not any(i.get('title', '').lower() == title.lower() for i in aliases):
                 aliases.append({'country': 'us', 'title': title})
             if not any(i.get('title', '').lower() == localtitle.lower() for i in aliases):
@@ -1178,7 +1243,9 @@ class sources:
                 threads.append(workers.Thread(self.getMovieSource, title, localtitle, aliases, year, imdb, tmdb, i[0], i[1]))
         else:
             tvshowtitle, imdb, year, season, episode = cleantitle.scene_tvtitle(tvshowtitle, imdb, year, season, episode)
-            filing = cache.get(broadcast_filing, 24, tvshowtitle, imdb, tmdb, tvdb, year, season, episode, premiered)
+            filing = self._playback_trakt(progressDialog, lambda: cache.get(broadcast_filing, 24, tvshowtitle, imdb, tmdb, tvdb, year, season, episode, premiered))
+            if filing is _PREPARE_CANCEL:
+                return self._cancel_prepare(progressDialog)
             if filing and filing.get('hit'):
                 imdb = filing.get('imdb') or imdb
                 tmdb = filing.get('tmdb') or tmdb
@@ -1190,7 +1257,9 @@ class sources:
             try:
                 from resources.lib.modules import simkl as simkl_mod
                 if simkl_mod.getIndicatorsProvider() == 'simkl':
-                    alt = simkl_mod.anthology_search_title(tmdb, season)
+                    alt = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_search_title(tmdb, season))
+                    if alt is _PREPARE_CANCEL:
+                        return self._cancel_prepare(progressDialog)
                     if alt:
                         tvshowtitle = alt
             except Exception:
@@ -1199,8 +1268,16 @@ class sources:
             self._filter_season = season
             self._filter_episode = episode
             self._filter_year = year
-            localtvshowtitle = self.getLocalTitle(tvshowtitle, imdb, content)
-            aliases = self.getAliasTitles(imdb, localtvshowtitle, content)
+            localtvshowtitle = self._playback_trakt(progressDialog, lambda: self.getLocalTitle(tvshowtitle, imdb, content))
+            if localtvshowtitle is _PREPARE_CANCEL:
+                return self._cancel_prepare(progressDialog)
+            if not localtvshowtitle:
+                localtvshowtitle = tvshowtitle
+            aliases = self._playback_trakt(progressDialog, lambda: self.getAliasTitles(imdb, localtvshowtitle, content))
+            if aliases is _PREPARE_CANCEL:
+                return self._cancel_prepare(progressDialog)
+            if not isinstance(aliases, list):
+                aliases = []
             if not any(i.get('title', '').lower() == tvshowtitle.lower() for i in aliases):
                 aliases.append({'country': 'us', 'title': tvshowtitle})
             if not any(i.get('title', '').lower() == localtvshowtitle.lower() for i in aliases):
@@ -1721,13 +1798,13 @@ class sources:
 
 
     def getLocalTitle(self, title, imdb, content):
-        t = trakt.getMovieTranslation(imdb, 'en') if content == 'movie' else trakt.getTVShowTranslation(imdb, 'en')
+        t = trakt.getMovieTranslation(imdb, 'en', playback=True) if content == 'movie' else trakt.getTVShowTranslation(imdb, 'en', playback=True)
         return t or title
 
 
     def getAliasTitles(self, imdb, localtitle, content):
         try:
-            t = trakt.getMovieAliases(imdb) if content == 'movie' else trakt.getTVShowAliases(imdb)
+            t = trakt.getMovieAliases(imdb, playback=True) if content == 'movie' else trakt.getTVShowAliases(imdb, playback=True)
             if not t: # Ghetto fix for when the results are none so the scrape process can still be ran.
                 t = []
             #t = [i for i in t if i.get('country', '').lower() in ['en', '', 'us'] and i.get('title', '').lower() != localtitle.lower()]

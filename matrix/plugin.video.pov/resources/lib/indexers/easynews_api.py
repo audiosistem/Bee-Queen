@@ -63,9 +63,9 @@ class EasyNewsAPI:
 		except: pass
 		return account_info, usage_info
 
-	def unrestrict_link(self, url_dl):
+	def unrestrict_link(self, url):
 		auth = self.resolve_basic_auth()
-		with session.request('get', url_dl, auth=auth, stream=True, timeout=self.timeout*3) as response:
+		with session.request('get', url, auth=auth, stream=True, timeout=self.timeout*3) as response:
 			if not response.ok: return kodi_utils.logger('unrestrict_link error', f"{__name__}, {response.reason}\n{response.url}")
 			chunk = next(response.iter_content(chunk_size=1048576), b'')
 		if len(chunk): return response.url
@@ -94,10 +94,10 @@ class EasyNewsAPI:
 				post_hash, size, post_title, ext = [item[i] for i in ('0', '4', '10', '11')]
 				language = item['alangs'] if 'alangs' in item and item['alangs'] else ''
 				thumbnail = 'https://th.easynews.com/thumbnails-%s/pr-%s.jpg' % (post_hash[0:3], post_hash[:-4])
-				url_dl = down_url + quote('/%s/%s/%s%s/%s%s' % (dl_farm, dl_port, post_hash, ext, post_title, ext))
+				url = down_url + quote('/%s/%s/%s%s/%s%s' % (dl_farm, dl_port, post_hash, ext, post_title, ext))
 				sources_append({
-					'version': 'version2', 'full_item': item, 'thumbnail': thumbnail, 'url_dl': url_dl,
-					'name': post_title, 'size': size, 'rawSize': item['rawSize'], 'language': language
+					'version': 'version2', 'full_item': item, 'thumbnail': thumbnail, 'language': language,
+					'url': url, 'name': post_title, 'size': size, 'rawSize': item['rawSize']
 				})
 			except: pass
 		return sources

@@ -31,27 +31,16 @@ def debrid_enabled():
 def debrid_type_enabled(debrid_type, enabled_debrids):
 	return [i[0] for i in debrid_list if i[0] in enabled_debrids and get_setting('%s.%s.enabled' % (i[1], debrid_type)) == 'true']
 
-def play_from_cloud(params):
-	source = Source.fromcloud(params)
-	url = source.resolve_internal_sources(source.direct_debrid_link)
+def media_play(params):
+	url = Source(params).resolve_internal_sources()
 	return kodi_utils.execute_builtin('PlayMedia(%s)' % url)
 
 class Source:
-	@classmethod
-	def fromcloud(cls, params):
-		self = cls(params)
-		ddl = params.get('direct_debrid_link', True)
-		if ddl in ('false', False): self.direct_debrid_link = False
-		else: self.direct_debrid_link = True if ddl == 'true' else ddl
-		self.url_dl = params['id'] if self.direct_debrid_link else ''
-		return self
-
 	def dumps(self, depth=1, width=172):
 		from pprint import pformat
 		return pformat(vars(self), depth=depth, width=width)
 
 	def __init__(self, source_dict, meta=None):
-		self.direct_debrid_link = False
 		self.scrape_provider, self.url = '', ''
 		for k, v in source_dict.items(): setattr(self, k, v)
 		self.meta = meta or {}
@@ -66,7 +55,7 @@ class Source:
 				else: title, season, episode = metadata.get_title(self.meta), None, None
 				return self.resolve_external_sources(title, season, episode)
 			if self.scrape_provider in default_internal_scrapers:
-				return self.resolve_internal_sources(self.direct_debrid_link)
+				return self.resolve_internal_sources()
 			return self.url
 		except: pass
 
@@ -108,24 +97,24 @@ class Source:
 	def _delete(self, api, torrent_id):
 		Thread(target=api.delete_torrent, args=(torrent_id,)).start()
 
-	def resolve_internal_sources(self, direct_debrid_link=False):
+	def resolve_internal_sources(self, **kwargs):
 		try:
-			if self.scrape_provider == 'tb_cloud':
-				url = torbox_api.TorBoxAPI().unrestrict_link(self.id)
+			if self.scrape_provider == 'aiostreams':
+				from debrids.aiostreams import Debrid
+				url = Debrid().unrestrict_link(self.url)
+			elif self.scrape_provider == 'tb_cloud':
+				url = torbox_api.TorBoxAPI().unrestrict_link(self.url)
 			elif self.scrape_provider == 'rd_cloud':
-				if direct_debrid_link: url = self.url_dl
-				else: url = realdebrid_api.RealDebridAPI().unrestrict_link(self.id)
+				if hasattr(self, 'url_dl'): url = self.url_dl
+				else: url = realdebrid_api.RealDebridAPI().unrestrict_link(self.url)
 			elif self.scrape_provider == 'ad_cloud':
-				if direct_debrid_link: url = self.url_dl
-				else: url = alldebrid_api.AllDebridAPI().unrestrict_link(self.id)
+				if hasattr(self, 'url_dl'): url = self.url_dl
+				else: url = alldebrid_api.AllDebridAPI().unrestrict_link(self.url)
 			elif self.scrape_provider == 'easynews':
 				from indexers.easynews_api import EasyNewsAPI
-				url = EasyNewsAPI().unrestrict_link(self.url_dl)
-				if not direct_debrid_link: url += '|seekable=0'
-			elif self.scrape_provider == 'aiostreams':
-				from debrids.aiostreams import Debrid
-				url = Debrid().unrestrict_link(self.url_dl)
-			else: url = self.url_dl
+				url = EasyNewsAPI().unrestrict_link(self.url)
+				if not kwargs.get('seekable'): url += '|seekable=0'
+			else: url = getattr(self, 'url_dl', None) or self.url
 			return url
 		except Exception as e:
 			kodi_utils.logger('resolve_internal_sources exception', f"{e}\n{self.dumps()}")
@@ -147,8 +136,8 @@ class Source:
 		kwargs = {'items': json.dumps(pack_choices), 'heading': self.name, 'highlight': highlight}
 		chosen_result = select_dialog(pack_choices, **kwargs)
 		if chosen_result is None: return 'cancel'
-		url_dl = chosen_result['link']
-		return api.unrestrict_link(url_dl)
+		link = chosen_result['link']
+		return api.unrestrict_link(link)
 
 	def manual_add_magnet_to_cloud(self):
 		if not confirm_dialog(text=ls(32687) % self.debrid.upper()): return
@@ -175,11 +164,11 @@ class Source:
 
 	def aio_add_to_cloud(self):
 		if not confirm_dialog(text=ls(32687) % self.debrid.upper()): return
-		if not getattr(self, 'url_dl', False): return kodi_utils.notify_error()
+		if not hasattr(self, 'url'): return kodi_utils.notify_error()
 		show_busy_dialog()
 		from debrids.aiostreams import Debrid
 		api = Debrid()
-		result = api.create_transfer(self.url_dl)
+		result = api.create_transfer(self.url)
 		hide_busy_dialog()
 		if result: kodi_utils.notify_success()
 		else: kodi_utils.notify_failed()

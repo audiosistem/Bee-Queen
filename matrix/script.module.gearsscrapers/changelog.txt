@@ -1,3 +1,21 @@
+[COLOR cyan]v1.7.1[/COLOR]
+
+AIOSTREAMS – MAJOR SCRAPER UPDATE
+
+AIOStreams has received a significant performance and coverage upgrade.
+
+What’s New:
+• Expanded Results: Significantly increased results through additional integrations with Meteor, MediaFusion, Zilean and Bitmagnet.
+• Anime Support: Added SeaDex and nekoBT searches for improved anime coverage.
+• Mirror Cleanup: Removed dead and non-responsive mirrors.
+• Smarter Mirror Prioritisation: The mirror that successfully responded last is now prioritised on the next search.
+• Faster Searches: Reduced timeout settings for quicker scraper responses and less waiting.
+
+Overall: More sources, better results, smarter mirror selection and faster searches for an improved scraping experience.
+
+[COLOR cyan]v1.6.9[/COLOR]
+- New sources: HazMat Cloud (our catalogue, found by IMDb id) and Cache Money (cache-money.org). Both on by default in Recommended Providers.
+
 [COLORcyan] VERSION 1.6.8[/COLOR]
 
 

@@ -10,9 +10,6 @@
 			</animation>
 		</control>
 		<control type="group">
-			<animation type="WindowOpen" reversible="false">
-				<effect type="zoom" start="50" end="100" time="200" center="auto" tween="quadratic" easing="out" />
-			</animation>
 			<centerleft>50%</centerleft>
 			<centertop>50%</centertop>
 			<width>1152</width>
@@ -38,8 +35,8 @@
 			</control>
 			<control type="group">
 				<control type="image">
-					<top>115</top>
 					<centerleft>50%</centerleft>
+					<top>115</top>
 					<width max="480">auto</width>
 					<height>285</height>
 					<align>top</align>
@@ -48,8 +45,8 @@
 					<texture>$INFO[Window.Property(tikiskins.results.info.fanart)]</texture>
 				</control>
 				<control type="image">
-					<top>340</top>
 					<left>535</left>
+					<top>340</top>
 					<width max="480">auto</width>
 					<height>50</height>
 					<align>top</align>
@@ -58,8 +55,8 @@
 					<texture colordiffuse="$INFO[Window.Property(tikiskins.results.info.highlight)]">$INFO[Window.Property(tikiskins.results.info.quality_icon)]</texture>
 				</control>
 				<control type="group">
-					<top>420</top>
 					<left>30</left>
+					<top>420</top>
 					<control type="label">
 						<width max="1092">auto</width>
 						<height>20</height>
@@ -80,7 +77,6 @@
 						<label>[UPPERCASE][COLOR $INFO[Window.Property(tikiskins.results.info.highlight)]][B]Hoster: [/B][/COLOR]$INFO[Window.Property(tikiskins.results.info.source_type)][/UPPERCASE]</label>
 					</control>
 					<control type="label">
-						<top>0</top>
 						<width max="1092">auto</width>
 						<height>20</height>
 						<font>font20</font>
@@ -141,6 +137,9 @@
 					</control>
 				</control>
 			</control>
+			<animation type="WindowOpen" reversible="false">
+				<effect type="zoom" start="50" end="100" time="200" center="auto" tween="quadratic" easing="out" />
+			</animation>
 		</control>
 	</controls>
 </window>

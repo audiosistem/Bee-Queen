@@ -59,7 +59,7 @@ class AllDebridAPI:
 		return files
 
 	def __init__(self):
-		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or 10)
+		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or timeout)
 		self.token = kodi_utils.get_setting('ad.token')
 
 	def api(self, method, path, **kwargs):
@@ -67,7 +67,7 @@ class AllDebridAPI:
 		try: response = session.request(method, base_url + path, **kwargs, headers=headers, timeout=self.timeout)
 		except session.CUSTOM_ERRORS: return kodi_utils.notification('timeout: %s' % __name__)
 		if not response.ok: kodi_utils.logger('', f"{__name__}, {response.reason}\n{response.url}")
-		if bool(response.content) and 'json' in response.headers.get('Content-Type', ''):
+		if 'json' in response.headers.get('Content-Type', '') and bool(response.content):
 			return self._parse(response)
 		return response.text
 
@@ -81,12 +81,11 @@ class AllDebridAPI:
 
 	def days_remaining(self):
 		from datetime import datetime, timezone
-		try:
-			account_info = self.account_info()['user']
-			expires = datetime.fromtimestamp(account_info['premiumUntil'], tz=timezone.utc)
-			days = (expires - datetime.now(timezone.utc)).days
-		except: days = None
-		return days
+		account_info = self.account_info()['user']
+		if not account_info or not account_info.get('premiumUntil'): return
+		now = datetime.now().astimezone()
+		expires = datetime.fromtimestamp(account_info['premiumUntil'], tz=now.tzinfo)
+		return (expires.date() - now.date()).days
 
 	def account_info(self):
 		path = '/v4/user'

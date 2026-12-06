@@ -31,16 +31,16 @@ class BaseSeason:
 		self.poster_main, self.poster_backup, self.fanart_main, self.fanart_backup = get_art_provider()
 
 	def run(self):
-		__handle__, is_widget = int(kodi_utils.argv1()), kodi_utils.external_browse()
 		mode = self.params.get('mode', 'build_season_list')
 		if 'episode' in mode: content_type, view_type = 'episodes', 'view.episodes'
 		else: content_type, view_type = 'seasons', 'view.seasons'
-		kodi_utils.add_items(__handle__, self.build_season_list(self.params))
-		kodi_utils.set_category(__handle__, self.params.get('show_title'))
-		kodi_utils.set_sort_method(__handle__, content_type)
-		kodi_utils.set_content(__handle__, content_type)
-		kodi_utils.end_directory(__handle__, False if is_widget else None)
-		kodi_utils.set_view_mode(view_type, content_type, is_widget)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, self.build_season_list(self.params))
+		kodi_utils.set_category(handle, self.params.get('show_title'))
+		kodi_utils.set_sort_method(handle, content_type)
+		kodi_utils.set_content(handle, content_type)
+		kodi_utils.end_directory(handle, False if self.is_widget else None)
+		kodi_utils.set_view_mode(view_type, content_type, self.is_widget)
 
 	def build_season_list(self, params):
 		return self.items
@@ -98,12 +98,12 @@ class Seasons(BaseSeason):
 				cm_append((options_str, run_plugin % options_params))
 				cm_append((extras_str, run_plugin % extras_params))
 				if not playcount: cm_append((watched_str % self.watched_title, run_plugin % build_url({
-					'mode': 'mark_as_watched_unwatched_season', 'action': 'mark_as_watched', 'year': show.year,
-					'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season_number, 'title': show.title
+					'mode': 'mark_season', 'action': 'mark_as_watched', 'year': show.year, 'title': show.title,
+					'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season_number
 				})))
 				if watched: cm_append((unwatched_str % self.watched_title, run_plugin % build_url({
-					'mode': 'mark_as_watched_unwatched_season', 'action': 'mark_as_unwatched', 'year': show.year,
-					'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season_number, 'title': show.title
+					'mode': 'mark_season', 'action': 'mark_as_unwatched', 'year': show.year, 'title': show.title,
+					'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season_number
 				})))
 				props = {
 					'pov_sort_order': string(params.get('sort', '')), 'totalepisodes': string(episode_count),
@@ -184,16 +184,16 @@ class Episodes(BaseSeason):
 				clearprog_params, unwatched_params, watched_params = '', '', ''
 				if not unaired:
 					if progress != '0' or resumetime != '0': cm_append((clearprog_str, run_plugin % build_url({
-						'mode': 'watched_unwatched_erase_bookmark', 'mediatype': 'episode',
-						'tmdb_id': show.tmdb_id, 'season': season, 'episode': episode, 'refresh': 'true'
+						'mode': 'erase_bookmark', 'mediatype': 'episode', 'refresh': 'true',
+						'tmdb_id': show.tmdb_id, 'season': season, 'episode': episode
 					})))
 					if playcount: cm_append((unwatched_str % self.watched_title, run_plugin % build_url({
-						'mode': 'mark_as_watched_unwatched_episode', 'action': 'mark_as_unwatched', 'year': show.year,
-						'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season, 'episode': episode, 'title': show.title
+						'mode': 'mark_episode', 'action': 'mark_as_unwatched', 'year': show.year, 'title': show.title,
+						'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season, 'episode': episode
 					})))
 					else: cm_append((watched_str % self.watched_title, run_plugin % build_url({
-						'mode': 'mark_as_watched_unwatched_episode', 'action': 'mark_as_watched', 'year': show.year,
-						'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season, 'episode': episode, 'title': show.title
+						'mode': 'mark_episode', 'action': 'mark_as_watched', 'year': show.year, 'title': show.title,
+						'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season, 'episode': episode
 					})))
 				props = {'episode_type': item_get('episode_type'), 'watchedprogress': progress}
 				listitem = kodi_utils.make_listitem()
@@ -227,7 +227,7 @@ class MetaParser:
 	__slots__ = (*direct, 'meta', 'cast', 'season_data', 'poster', 'fanart', 'clearlogo', 'banner', 'clearart', 'landscape')
 
 	def __init__(self, tmdb_id, meta_user_info, current_date, poster_main, poster_backup, fanart_main, fanart_backup):
-		self.meta = tvshow_meta('tmdb_id', tmdb_id, meta_user_info, current_date) or {}
+		self.meta = tvshow_meta({'id': tmdb_id}, meta_user_info, current_date) or {}
 		for i in self.direct: setattr(self, i, self.meta.get(i))
 		self.cast = self.meta.get('cast') or []
 		self.season_data = self.meta.get('season_data') or []

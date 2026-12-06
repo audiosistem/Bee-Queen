@@ -1,9 +1,8 @@
-import sys
 from indexers.tmdb_api import tmdb_gender_dict, tmdb_image_base, tmdb_people_info
 from modules import kodi_utils, settings
 # from modules.kodi_utils import logger
 
-KODI_VERSION = kodi_utils.get_kodi_version()
+KODI_VERSION, argv1 = kodi_utils.get_kodi_version(), kodi_utils.argv1
 ls, build_url, make_listitem = kodi_utils.local_string, kodi_utils.build_url, kodi_utils.make_listitem
 fanart_empty = kodi_utils.get_addoninfo('fanart')
 poster_empty = kodi_utils.media_path('people.png')
@@ -41,12 +40,12 @@ def person_search(query):
 				listitem.setInfo('video', {'plot': plot}) if KODI_VERSION < 20 else listitem.getVideoInfoTag().setPlot(plot)
 				yield (url_params, listitem, False)
 			except: pass
-	__handle__ = int(sys.argv[1])
 	image_resolution = settings.get_resolution()
 	try: actors = tmdb_people_info(query)
 	except: actors = []
-	kodi_utils.add_items(__handle__, list(_builder()))
-	kodi_utils.set_category(__handle__, query)
-	kodi_utils.set_content(__handle__, 'artists')
-	kodi_utils.end_directory(__handle__)
+	handle = int(argv1())
+	kodi_utils.add_items(handle, list(_builder()))
+	kodi_utils.set_category(handle, query)
+	kodi_utils.set_content(handle, 'artists')
+	kodi_utils.end_directory(handle)
 

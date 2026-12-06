@@ -224,7 +224,7 @@ def options_menu(params, meta=None):
 	season, episode = params.get('season'), params.get('episode')
 	if not meta:
 		func = metadata.movie_meta if content == 'movie' else metadata.tvshow_meta
-		meta = func('tmdb_id', params['tmdb_id'], settings.metadata_user_info(), get_datetime())
+		meta = func({'id': params['tmdb_id']}, settings.metadata_user_info(), get_datetime())
 	scraper_options_str, open_str, settings_str = '%s %s' % (ls(32842), ls(32841)), ls(32641), ls(32247)
 	browse_str = ls(32652).replace('[B]', '').replace('[/B]', '')
 	poster, title = meta.get('poster', ''), meta.get('title', '')

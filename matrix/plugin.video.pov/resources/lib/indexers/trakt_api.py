@@ -107,26 +107,27 @@ def trakt_calendar_days(recently_aired, current_date):
 
 def trakt_ratings_info(mediatype, imdb_id):
 	def _process(dummy):
-		result = call_trakt(url, params={'extended': 'all'}, with_auth=False)
-		data = []
+		ratings_data = call_trakt(url, params={'extended': 'all'}, with_auth=False)
+		if not ratings_data: return []
+		results = []
 		for key, val, label, decimals in (
-			('imdb', 'rating', 'imdb', None),
-			('metascore', 'rating', 'metascore', None),
-			('rotten_tomatoes', 'rating', 'rotten_tomatoes', None),
+			('imdb',            'rating',      'imdb',                 None),
+			('metascore',       'rating',      'metascore',            None),
+			('rotten_tomatoes', 'rating',      'rotten_tomatoes',      None),
 			('rotten_tomatoes', 'user_rating', 'rotten_tomatoes_user', None),
-			('letterboxd', 'rating', 'letterboxd', None),
-			('trakt', 'rating', 'trakt', 2),
-			('tmdb', 'rating', 'tmdb', 2)
+			('letterboxd',      'rating',      'letterboxd',           None),
+			('trakt',           'rating',      'trakt',                   2),
+			('tmdb',            'rating',      'tmdb',                    2)
 		):
 			try:
-				entry = result.get(key)
+				entry = ratings_data.get(key)
 				rating = entry.get(val)
 				if rating is None: continue
 				if decimals is not None: value = str(round(rating, decimals))
 				else: value = str(rating)
-				data.append({'source': label, 'value': value})
+				results.append({'source': label, 'value': value})
 			except: pass
-		return data
+		return results
 	mediatype = 'movies' if mediatype in ('movie', 'movies') else 'shows'
 	string = 'trakt_ratings_%s_%s' % (mediatype, imdb_id)
 	url = '/%s/%s/ratings' % (mediatype, imdb_id)
@@ -203,24 +204,22 @@ def trakt_search_lists(search_title, page):
 	params = {'limit': 100, 'page': page, 'query': search_title}
 	return call_trakt('/search/list', params=params, with_auth=False, pagination=True)
 
-def trakt_recommendations(mediatype):
+def trakt_recommendations(mediatype, page):
 	params = {'limit': 100, 'ignore_collected': 'true', 'ignore_watchlisted': 'true'}
 	string = 'trakt_recommendations_%s' % mediatype
 	url = {'path': '/recommendations/%s' % mediatype, 'params': params}
-	return trakt_cache.cache_trakt_object(call_trakt, string, url)
+	return trakt_cache.cache_trakt_object(call_trakt, string, url), 1
 
 def trakt_droplist(mediatype, page_no):
 	def _process(dummy):
 		hidden_data = _get_trakt_paginated_list(url)
 		if not hidden_data: return []
 		results = []
-		for item in hidden_data:
-			show_ids = item['show']['ids']
+		for i in hidden_data:
+			show_ids = i['show']['ids']
 			tmdb_id = show_ids.get('tmdb')
-			if tmdb_id: results.append({
-				'title': item['show']['title'],
-				'media_ids': {'tmdb': tmdb_id}
-			})
+			if not tmdb_id: continue
+			results.append({'title': i['show']['title'], 'show': {'ids': show_ids}})
 		return results
 	string = 'trakt_hidden_items_dropped'
 	url = {'path': '/users/hidden/dropped', 'params': {'type': 'show'}}
@@ -230,20 +229,24 @@ def trakt_droplist(mediatype, page_no):
 	return original_list, 1
 
 def trakt_calendar_data(url, exclude_anime=False):
-	result = []
+	calendar_data = call_trakt(url)
+	if not calendar_data: return []
 	seen = set()
-	for i in call_trakt(url) or []:
+	results = []
+	for i in calendar_data:
 		try:
 			if i['episode']['season'] <= 0: continue
 			if exclude_anime and 'anime' in i['show']['genres']: continue
-			season, episode = i['episode']['season'], i['episode']['number']
-			sort_title = '%s s%02d e%02d' % (i['show']['title'], season, episode)
-			if sort_title not in seen and not seen.add(sort_title): result.append({
-				'first_aired': i['first_aired'], 'season': season, 'episode': episode,
-				'sort_title': sort_title, 'media_ids': i['show']['ids']
+			sort_title = '%s s%02d e%02d' % (i['show']['title'], i['episode']['season'], i['episode']['number'])
+			if sort_title not in seen and not seen.add(sort_title): results.append({
+				'first_aired': i['first_aired'],
+				'season': i['episode']['season'],
+				'episode': i['episode']['number'],
+				'sort_title': sort_title,
+				'show': {'ids': i['show']['ids']}
 			})
 		except: pass
-	return result
+	return results
 
 def trakt_get_my_calendar(recently_aired, current_date):
 	start, finish = trakt_calendar_days(recently_aired, current_date)
@@ -310,13 +313,18 @@ def trakt_watchlist(mediatype, page_no):
 
 def trakt_fetch_collection_watchlist(list_type, mediatype):
 	def _process(dummy):
-		return [
-			{'collected_at': i.get(collected_at),
-			 'premiered': i[key].get(premiered) or '',
-			 'title': i[key]['title'],
-			 'media_ids': i[key]['ids']}
-			for i in _get_trakt_paginated_list(url)
-		]
+		list_data = _get_trakt_paginated_list(url)
+		if not list_data: return []
+		results = []
+		for i in list_data:
+			try: results.append({
+				'collected_at': i.get(collected_at),
+				'premiered': i[key].get(premiered) or '',
+				'title': i[key]['title'],
+				key: {'ids': i[key]['ids']}
+			})
+			except: pass
+		return results
 	if mediatype in ('movie', 'movies'):
 		key, string_insert, path_insert = ('movie', 'movie', 'movies')
 	else: key, string_insert, path_insert = ('show', 'tvshow', 'shows')
@@ -459,7 +467,7 @@ def hide_unhide_trakt_items(action, mediatype, media_id, list_type):
 
 def trakt_get_hidden_items(list_type):
 	results = trakt_droplist('shows', 'all')
-	return [i['media_ids']['tmdb'] for i in results]
+	return [i['show']['ids']['tmdb'] for i in results]
 
 def get_trakt_movie_id(item, movie_external_id):
 	if item.get('tmdb'): return item['tmdb']

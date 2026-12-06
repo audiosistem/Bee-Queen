@@ -6,6 +6,8 @@
 </category>
 
 <category label="Recommended Providers">
+	<setting id="provider.hazmatcloud" type="bool" label="HazMat Cloud" default="true" />
+	<setting id="provider.cachemoney" type="bool" label="Cache Money" default="true" />
 	<setting id="provider.comet" type="bool" label="Comet" default="true" />
 	 <setting id="provider.torz" type="bool" label="Torz" default="true" />
 	 <setting id="provider.torrentio" type="bool" label="Torrentio" default="true" />

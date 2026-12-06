@@ -13,7 +13,7 @@ class TorBoxAPI:
 	defaults_to_cloud = True
 
 	def __init__(self):
-		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or 10)
+		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or timeout)
 		self.token = kodi_utils.get_setting('tb.token')
 
 	def api(self, method, path, **kwargs):
@@ -21,7 +21,7 @@ class TorBoxAPI:
 		try: response = session.request(method, base_url + path, **kwargs, headers=headers, timeout=self.timeout)
 		except session.CUSTOM_ERRORS: return kodi_utils.notification('timeout: %s' % __name__)
 		if not response.ok: kodi_utils.logger('', f"{__name__}, {response.reason}\n{response.url}")
-		if bool(response.content) and 'json' in response.headers.get('Content-Type', ''):
+		if 'json' in response.headers.get('Content-Type', '') and bool(response.content):
 			return self._parse(response)
 		return response.text
 
@@ -35,13 +35,13 @@ class TorBoxAPI:
 		return {'Authorization': 'Bearer %s' % self.token}
 
 	def days_remaining(self):
-		from datetime import datetime, timezone
-		try:
-			account_info = self.account_info()
-			expires = datetime.fromisoformat(account_info['premium_expires_at'].replace('Z', '+00:00'))
-			days = (expires - datetime.now(timezone.utc)).days
-		except: days = None
-		return days
+		from datetime import datetime
+		account_info = self.account_info()
+		if not account_info or not account_info.get('premium_expires_at'): return
+		now = datetime.now().astimezone()
+		expires = datetime.fromisoformat(account_info['premium_expires_at'].replace('Z', '+00:00'))
+		expires = expires.astimezone(now.tzinfo)
+		return (expires.date() - now.date()).days
 
 	def account_info(self):
 		path = '/v1/api/user/me'
@@ -103,14 +103,14 @@ class TorBoxAPI:
 
 	def add_magnet(self, magnet):
 		path = '/v1/api/torrents/createtorrent'
-		data = {'magnet': magnet, 'seed': 3, 'allow_zip': 'false'}
-		return self.api('post', path, data=data)
+		data = {'magnet': (None, magnet)}
+		return self.api('post', path, files=data)
 
 	def add_nzb(self, nzb, name=''):
 		path = '/v1/api/usenet/createusenetdownload'
-		data = {'link': nzb}
-		if name: data['name'] = name
-		return self.api('post', path, data=data)
+		data = {'link': (None, nzb)}
+		if name: data['name'] = (None, name)
+		return self.api('post', path, files=data)
 
 	def parse_magnet_pack(self, magnet_url, info_hash):
 		from modules.source_utils import supported_video_extensions

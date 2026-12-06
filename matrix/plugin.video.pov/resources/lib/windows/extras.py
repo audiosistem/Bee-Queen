@@ -35,7 +35,7 @@ parentsguide_dict = {
 
 def extras_menu(params):
 	function = metadata.movie_meta if params['mediatype'] == 'movie' else metadata.tvshow_meta
-	meta = function('tmdb_id', params['tmdb_id'], settings.metadata_user_info(), get_datetime())
+	meta = function({'id': params['tmdb_id']}, settings.metadata_user_info(), get_datetime())
 	kwargs = {'meta': meta, 'is_widget': params.get('is_widget', 'false'), 'is_home': params.get('is_home', 'false')}
 	open_window(('windows.extras', 'Extras'), 'extras.xml', **kwargs)
 
@@ -148,7 +148,7 @@ class Extras(BaseDialog):
 				self.open_window(('windows.videoplayer', 'VideoPlayer'), 'videoplayer.xml', meta=self.meta, video=chosen)
 			elif self.control_id in tmdb_list_ids:
 				function = metadata.movie_meta if self.is_movie else metadata.tvshow_meta
-				meta = function('tmdb_id', chosen_var, settings.metadata_user_info(), get_datetime())
+				meta = function({'id': chosen_var}, settings.metadata_user_info(), get_datetime())
 				if not meta: return
 				kwargs = {'meta': meta, 'is_widget': self.is_widget, 'is_home': self.is_home}
 				return self.open_window(('windows.extras', 'Extras'), 'extras.xml', **kwargs)
@@ -156,7 +156,7 @@ class Extras(BaseDialog):
 				if self.control_id == parentsguide_id:
 					listings = json.loads(chosen_var)
 					if not listings: return
-					chosen_var = '\n\n'.join(['%02d. %s' % (count, i) for count, i in enumerate(listings, 1)])
+					chosen_var = '\n\n'.join('%02d. %s' % (count, i) for count, i in enumerate(listings, 1))
 				self.open_window(('windows.extras', 'TextviewerMedia'), 'textviewer_media.xml', text=chosen_var, poster=self.poster)
 			elif self.control_id in art_ids:
 				slideshow_params = {'mode': 'slideshow_image', 'all_images': chosen_var, 'current_index': self.get_position(self.control_id)}
@@ -230,7 +230,7 @@ class Extras(BaseDialog):
 			if self.is_movie: function = tmdb_api.tmdb_movies_genres
 			else: function = tmdb_api.tmdb_tv_genres
 			genre_dict = dialogs.genres_choice(self.mediatype, self.genre, '', return_genres=True)
-			genre_list = ','.join([i['value'][0] for i in genre_dict])
+			genre_list = ','.join(i['value'][0] for i in genre_dict)
 			data = self.remove_current_tmdb_mediaitem(function(genre_list, 1)['results'])
 			self.make_tmdb_listitems(genres_id, data, 'more_from_genres')
 		except: pass
@@ -446,7 +446,7 @@ class Extras(BaseDialog):
 
 	def get_next_episode(self):
 		ep_list = ws.get_next_episodes(self.watched_indicators)
-		try: info = [i for i in ep_list if i['media_ids']['tmdb'] == str(self.tmdb_id)][0]
+		try: info = [i for i in ep_list if i['id'] == str(self.tmdb_id)][0]
 		except: return ''
 		current_season = info['season']
 		current_episode = info['episode']

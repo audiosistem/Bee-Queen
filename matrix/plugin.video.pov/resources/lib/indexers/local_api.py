@@ -28,7 +28,7 @@ def local_favorites(watched_info, mediatype, page_no):
 	path = 'SELECT tmdb_id, title FROM favorites WHERE db_type = ?'
 	data = call_local(path, (mediatype,))
 	if page_no == 'all': return data
-	data = [{'media_id': str(i['tmdb_id']), 'title': i['title']} for i in data]
+	data = [{'id': str(i['tmdb_id']), 'title': i['title']} for i in data]
 	original_list = sort_for_article(data, 'title', ignore_articles())
 	return original_list, 1
 
@@ -36,7 +36,7 @@ def local_droplist(watched_info, mediatype, page_no):
 	path = 'SELECT tmdb_id, title FROM dropped WHERE db_type = ?'
 	data = call_local(path, (mediatype,))
 	if page_no == 'all': return data
-	data = [{'media_id': str(i['tmdb_id']), 'title': i['title']} for i in data]
+	data = [{'id': str(i['tmdb_id']), 'title': i['title']} for i in data]
 	original_list = sort_for_article(data, 'title', ignore_articles())
 	return original_list, 1
 

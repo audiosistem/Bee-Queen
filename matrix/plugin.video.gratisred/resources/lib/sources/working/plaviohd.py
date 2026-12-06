@@ -8,19 +8,30 @@ from resources.lib.modules import scrape_sources
 from resources.lib.modules import source_utils
 
 
-# Same Stremio stream request. Both answered with direct files, not torrents.
+# Public Stremio stream add-ons. Direct files, not torrents.
 _CATALOGUES = (
     ('PlavioHD', 'https://hd.plavio.site'),
     ('CNCVerse', 'https://cncverse.dpdns.org'),
+    ('Flix-Streams', 'https://free.flixnest.app'),
 )
 _TIMEOUT = '12'
 _BUDGET = 14
 _PER_CATALOGUE = 8
+_SUBTITLE = re.compile(r'\b(subs?|subtitles?|subbed)\b', re.I)
 _FOREIGN = re.compile(
     r'(?<!\w)(hindi|tamil|telugu|malayalam|kannada|bengali|french|german|spanish|'
-    r'italian|russian|portuguese|japanese|korean|vostfr|truefrench)(?!\w)',
+    r'italian|russian|portuguese|japanese|korean|vostfr|truefrench)(?!\w)|🇮🇳|🇫🇷|🇩🇪|🇪🇸|🇷🇺',
     re.I)
-_ENGLISH = re.compile(r'(?<!\w)(english|eng|multi|dual)(?!\w)', re.I)
+_ENGLISH = re.compile(r'(?<!\w)(english|eng|en|multi|dual)(?!\w)|🇬🇧|🇺🇸', re.I)
+_LANG_ENGLISH = {'en', 'eng', 'english', 'en-us', 'en-gb'}
+_LANG_FOREIGN = {
+    'hi', 'hin', 'hindi', 'ta', 'tam', 'tamil', 'te', 'tel', 'telugu',
+    'ml', 'mal', 'malayalam', 'kn', 'kan', 'kannada', 'bn', 'ben', 'bengali',
+    'fr', 'fra', 'fre', 'french', 'de', 'deu', 'ger', 'german',
+    'es', 'spa', 'spanish', 'it', 'ita', 'italian', 'ru', 'rus', 'russian',
+    'pt', 'por', 'portuguese', 'ja', 'jpn', 'japanese', 'ko', 'kor', 'korean',
+    'vostfr', 'truefrench',
+}
 
 
 def _http(url):
@@ -58,10 +69,41 @@ def _label(row):
     return ' '.join(str(part) for part in parts if part)
 
 
-def _foreign_only(text):
-    if _ENGLISH.search(text or ''):
+def _codes(row):
+    declared = row.get('languages') if isinstance(row, dict) else None
+    if declared is None and isinstance(row, dict):
+        declared = row.get('language')
+    if isinstance(declared, str):
+        declared = re.split(r'[,/;+|\s]+', declared)
+    if not isinstance(declared, list):
+        return set()
+    return set(value.lower() for value in declared if isinstance(value, str) and value.strip())
+
+
+def _audio_text(row):
+    hints = row.get('behaviorHints') if isinstance(row.get('behaviorHints'), dict) else {}
+    filename = hints.get('filename') if isinstance(hints.get('filename'), str) else ''
+    description = row.get('description') or row.get('title') or ''
+    lines = description.splitlines() if isinstance(description, str) else []
+    kept = [line for line in lines if not _SUBTITLE.search(line)]
+    return ' '.join([str(row.get('name') or ''), filename] + kept)
+
+
+def _foreign_only(row):
+    # The name and filename decide first. A subtitle line does not. A language
+    # tag is only used when those lines never say which language it is.
+    # English, dual, and multi stay.
+    text = _audio_text(row)
+    if _ENGLISH.search(text):
         return False
-    return bool(_FOREIGN.search(text or ''))
+    if _FOREIGN.search(text):
+        return True
+    codes = _codes(row)
+    if codes & _LANG_ENGLISH:
+        return False
+    if codes and codes <= _LANG_FOREIGN:
+        return True
+    return False
 
 
 class source:
@@ -69,12 +111,13 @@ class source:
         self.results = []
         self._lock = threading.Lock()
         self._accepting = False
-        self.domains = ['hd.plavio.site', 'cncverse.dpdns.org']
+        self.domains = ['hd.plavio.site', 'cncverse.dpdns.org', 'free.flixnest.app']
         self.base_link = 'https://hd.plavio.site'
         self.probe_require_all = True
         self.probe_link = [
             'https://hd.plavio.site/stream/movie/tmdb:550.json',
             'https://cncverse.dpdns.org/stream/movie/tmdb:550.json',
+            'https://free.flixnest.app/stream/movie/tmdb:550.json',
         ]
         self.headers = {
             'User-Agent': client.UserAgent,
@@ -130,6 +173,11 @@ class source:
             try:
                 threads = []
                 for name, base in _CATALOGUES:
+                    # Episode rows from Flix-Streams are HubDrive files named
+                    # video.mkv. They sort first on the advertised 4K and the
+                    # body is a refusal, a stub, or another show. Movies stay.
+                    if kind == 'series' and name == 'Flix-Streams':
+                        continue
                     link = '%s/stream/%s/%s.json' % (base, kind, quote(media_id, safe=':'))
                     thread = threading.Thread(target=self._catalogue, args=(hostDict, name, link))
                     thread.daemon = True
@@ -167,13 +215,13 @@ class source:
                 return
             chosen = []
             for row in rows:
-                if not isinstance(row, dict) or row.get('infoHash') or row.get('externalUrl'):
+                if not isinstance(row, dict) or row.get('infoHash') or row.get('externalUrl') or row.get('drm'):
                     continue
                 link = row.get('url')
                 if not _http(link):
                     continue
                 text = _label(row)
-                if _foreign_only(text):
+                if _foreign_only(row):
                     continue
                 quality = source_utils.advertised_quality(text)
                 chosen.append((0 if quality else 1, quality or '', row, link, text))

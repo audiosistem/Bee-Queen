@@ -8,7 +8,7 @@ get_setting, set_setting, make_settings_dict = kodi_utils.get_setting, kodi_util
 POV_ROUTES = {
 	'smart_play_media': lambda p: _import('modules.episode_tools', 'SmartPlay')(p),
 	'play_media': lambda p: _import('modules.sources', 'Sources').factory(p),
-	'media_play': lambda p: _import('modules.debrid', 'play_from_cloud')(p),
+	'media_play': lambda p: _import('modules.debrid', 'media_play')(p),
 	'downloader': lambda p: _import('modules.downloader', 'factory')(p),
 
 	'scraper_color_choice': lambda p: _import('modules.dialogs', 'scraper_color_choice')(p['setting']),
@@ -28,6 +28,7 @@ POV_ROUTES = {
 	'mdbl_manager_choice': lambda p: _import('menus.mdblist', 'MdbListManager')(p).manage(),
 	'tmdb_manager_choice': lambda p: _import('menus.tmdb', 'TmdbManager')(p).manage(),
 
+	'build_multi_search': lambda p: _import('menus.history', 'build_multi_search')(p),
 	'build_movie_list': lambda p: _import('menus.movies', 'Menu')(p).run(),
 	'build_tvshow_list': lambda p: _import('menus.tvshows', 'Menu')(p).run(),
 	'build_season_list': lambda p: _import('menus.seasons', 'Seasons')(p).run(),
@@ -60,11 +61,11 @@ POV_ROUTES = {
 	'person_search': lambda p: _import('menus.people', 'person_search')(p['query']),
 	'person_data_dialog': lambda p: _import('menus.people', 'person_data_dialog')(p),
 
-	'mark_as_watched_unwatched_episode': lambda p: _import('caches.watched_cache', 'mark_as_watched_unwatched_episode')(p),
-	'mark_as_watched_unwatched_season': lambda p: _import('caches.watched_cache', 'mark_as_watched_unwatched_season')(p),
-	'mark_as_watched_unwatched_tvshow': lambda p: _import('caches.watched_cache', 'mark_as_watched_unwatched_tvshow')(p),
-	'mark_as_watched_unwatched_movie': lambda p: _import('caches.watched_cache', 'mark_as_watched_unwatched_movie')(p),
-	'watched_unwatched_erase_bookmark': lambda p: _import('caches.watched_cache', 'erase_bookmark')(
+	'mark_episode': lambda p: _import('caches.watched_cache', 'mark_episode')(p),
+	'mark_season': lambda p: _import('caches.watched_cache', 'mark_season')(p),
+	'mark_tvshow': lambda p: _import('caches.watched_cache', 'mark_tvshow')(p),
+	'mark_movie': lambda p: _import('caches.watched_cache', 'mark_movie')(p),
+	'erase_bookmark': lambda p: _import('caches.watched_cache', 'erase_bookmark')(
 		p.get('mediatype'), p.get('tmdb_id'), p.get('season', ''), p.get('episode', ''), p.get('refresh', 'false')
 	),
 
@@ -281,6 +282,10 @@ class SyncMonitorService:
 			else: self.wait_if_busy()
 			value, interval = settings.trakt_sync_interval()
 			next_update_str = self.update_string % value
+			if get_setting('trakt_shape_reset') != 'true': # temporary 6.12.04
+				try: self.trakt_sync_activities(force_update=True, init_callback=True)
+				except Exception: pass
+				else: set_setting('trakt_shape_reset', 'true')
 			if not self.monitor.abortRequested(): self.sync_trakt(next_update_str)
 			if not self.monitor.abortRequested(): self.sync_mdblist(next_update_str)
 			if not self.monitor.abortRequested(): self.sync_tmdb()

@@ -26,10 +26,10 @@ class Menu(Debrid):
 		elif '_downloads' in params['mode']:
 			items = self.browse_downloads()
 		else: return getattr(self, params['mode'].split('.')[-1])()
-		__handle__ = int(kodi_utils.argv1())
-		kodi_utils.add_items(__handle__, items)
-		kodi_utils.set_content(__handle__, 'files')
-		kodi_utils.end_directory(__handle__)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, items)
+		kodi_utils.set_content(handle, 'files')
+		kodi_utils.end_directory(handle)
 		kodi_utils.set_view_mode('view.premium')
 
 	def show_account_info(self):
@@ -40,8 +40,9 @@ class Menu(Debrid):
 			username = account_info['customer_id']
 			status = 'Premium' if account_info['premium_until'] else 'Expired'
 			if account_info['premium_until']:
-				expires = datetime.fromtimestamp(account_info['premium_until'], tz=timezone.utc)
-				days_remaining = (expires - datetime.now(timezone.utc)).days
+				now = datetime.now().astimezone()
+				expires = datetime.fromtimestamp(account_info['premium_until'], tz=now.tzinfo)
+				days_remaining = (expires.date() - now.date()).days
 			else: expires, days_remaining = 'Expired', '0'
 			percentage_used = str(round(float(account_info['limit_used']) * 100.0, 1))
 			body = []
@@ -104,13 +105,10 @@ class Menu(Debrid):
 					download_string = down_str
 					delete_params['file_type'] = 'item'
 					string = file_str
-					url_link = item['link']
-					if url_link.startswith('/'): url_link = 'https:/' + url_link
 					size = item['size']
 					display_size = float(int(size))/1073741824
 					display = '%02d | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, file_str, display_size, name)
-					params = {'id': url_link, 'url': url_link, 'image': default_icon}
-					params.update({'name': item['name'], 'scrape_provider': 'pm_cloud'})
+					params = {'scrape_provider': 'pm_cloud', 'url_dl': item['link'], 'name': item['name'], 'image': default_icon}
 					url_params = {**params, 'mode': 'media_play'}
 					down_file_params = {**params, 'mode': 'downloader', 'action': 'pm_cloud'}
 				cm_append(('[B]%s %s[/B]' % (delete_str, string.capitalize()), 'RunPlugin(%s)' % build_url(delete_params)))
@@ -153,13 +151,10 @@ class Menu(Debrid):
 					is_folder = False
 					string = file_str
 					details = self.get_item_details(item['file_id'])
-					url_link = details['link']
-					if url_link.startswith('/'): url_link = 'https:/' + url_link
 					size = details['size']
 					display_size = float(int(size))/1073741824
 					display = '%02d | %.2f%% | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, progress, file_str, display_size, name)
-					params = {'id': url_link, 'url': url_link, 'image': default_icon}
-					params.update({'name': item['name'], 'scrape_provider': 'pm_cloud'})
+					params = {'scrape_provider': 'pm_cloud', 'url_dl': details['link'], 'name': item['name'], 'image': default_icon}
 					url_params = {**params, 'mode': 'media_play'}
 					down_file_params = {**params, 'mode': 'downloader', 'action': 'pm_cloud'}
 				cm_append(('[B]%s %s[/B]' % (delete_str, string.capitalize()), 'RunPlugin(%s)' % build_url(delete_params)))
@@ -206,8 +201,7 @@ class source(Debrid):
 					sources_append({
 						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						'url_dl': file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

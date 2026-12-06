@@ -67,6 +67,11 @@ def tmdb_media_discover(query, page_no):
 	url = '/3/%s' % (query % page_no)
 	return cache_object(get_tmdb, string, url)
 
+def tmdb_multi_search(query, page_no):
+	string = 'tmdb_multi_search_%s_%s' % (query, page_no)
+	url = '/3/search/multi?query=%s&page=%s' % (query, page_no)
+	return cache_object(get_tmdb, string, url)
+
 def tmdb_movies_collection(collection_id):
 	string = 'tmdb_movies_collection_%s' % collection_id
 	url = '/3/collection/%s?language=en-US' % collection_id

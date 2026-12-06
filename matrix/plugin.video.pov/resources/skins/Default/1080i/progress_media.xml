@@ -3,7 +3,6 @@
 	<controls>
 		<!-- Background -->
 		<control type="group">
-			<animation effect="zoom" start="0" end="100" time="200" center="auto" tween="quadratic" easing="out">WindowOpen</animation>
 			<control type="image">
 				<width>1920</width>
 				<height>1080</height>
@@ -15,10 +14,10 @@
 				<texture>$INFO[Window.Property(tikiskins.source_progress.fanart)]</texture>
 				<animation effect="fade" start="0" end="25" time="0" tween="sine">WindowOpen</animation>
 			</control>
+			<animation effect="zoom" start="0" end="100" time="200" center="auto" tween="quadratic" easing="out">WindowOpen</animation>
 		</control>
 		<!-- POV Logo and Total Results -->
 		<control type="group">
-			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 			<control type="image">
 				<left>35</left>
 				<top>20</top>
@@ -38,34 +37,31 @@
 				<aligny>center</aligny>
 				<label>[UPPERCASE]Press BACK to Exit[/UPPERCASE]</label>
 			</control>
+			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 		</control>
 		<control type="group">
-			<animation type="WindowOpen" reversible="false">
-				<effect type="fade" start="0" end="100" time="150" tween="sine" easing="in" />
-				<effect type="slide" start="0,1860" end="0" time="350" center="auto" tween="quadratic" easing="out" />
-			</animation>
+			<centerleft>50%</centerleft>
 			<top>630</top>
 			<width>776</width>
-			<centerleft>50%</centerleft>
 			<control type="image">
+				<centerleft>50%</centerleft>
 				<top>5</top>
-				<height max="160">auto</height>
 				<width max="480">auto</width>
+				<height max="160">auto</height>
 				<aspectratio>keep</aspectratio>
 				<texture>$INFO[Window.Property(tikiskins.source_progress.clearlogo)]</texture>
 				<visible>!String.IsEmpty(Window.Property(tikiskins.source_progress.clearlogo))</visible>
-				<centerleft>50%</centerleft>
 			</control>
 			<control type="image">
+				<centerleft>50%</centerleft>
 				<top>-110</top>
-				<height>256</height>
 				<width max="480">auto</width>
+				<height>256</height>
 				<aspectratio>keep</aspectratio>
 				<texture>$INFO[Window.Property(tikiskins.source_progress.poster)]</texture>
 				<visible>String.IsEmpty(Window.Property(tikiskins.source_progress.clearlogo))</visible>
-				<centerleft>50%</centerleft>
 			</control>
-			<control type="textbox" id="2000">
+			<control id="2000" type="textbox">
 				<top>235</top>
 				<height>180</height>
 				<font>font12</font>
@@ -73,9 +69,8 @@
 				<textcolor>FFB7B4BB</textcolor>
 			</control>
 			<control type="group">
-				<visible>String.IsEqual(Window.Property(tikiskins.source_progress.buttons),true)</visible>
 				<top>335</top>
-				<control type="button" id="10">
+				<control id="10" type="button">
 					<description>True Button</description>
 					<left>35</left>
 					<width>340</width>
@@ -90,7 +85,7 @@
 					<texturenofocus colordiffuse="FF302F2F">white.png</texturenofocus>
 					<align>center</align>
 				</control>
-				<control type="button" id="11">
+				<control id="11" type="button">
 					<description>False Button</description>
 					<left>400</left>
 					<width>340</width>
@@ -105,16 +100,21 @@
 					<texturenofocus colordiffuse="FF302F2F">white.png</texturenofocus>
 					<align>center</align>
 				</control>
+				<visible>String.IsEqual(Window.Property(tikiskins.source_progress.buttons),true)</visible>
 			</control>
-			<control type="progress" id="5000">
+			<control id="5000" type="progress">
 				<description>Progressbar</description>
-				<top>190</top>
 				<centerleft>50%</centerleft>
+				<top>190</top>
 				<width>480</width>
 				<height>25</height>
 				<reveal>true</reveal>
 				<visible>!String.IsEqual(Window.Property(tikiskins.source_progress.buttons),true)</visible>
 			</control>
+			<animation type="WindowOpen" reversible="false">
+				<effect type="fade" start="0" end="100" time="150" tween="sine" easing="in" />
+				<effect type="slide" start="0,1860" end="0" time="350" center="auto" tween="quadratic" easing="out" />
+			</animation>
 		</control>
 	</controls>
 </window>

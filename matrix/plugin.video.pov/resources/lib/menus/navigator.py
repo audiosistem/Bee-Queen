@@ -1,4 +1,3 @@
-import sys
 from caches.navigator_cache import navigator_cache as nc
 from modules import kodi_utils as ku, settings as ks
 # logger = ku.logger
@@ -10,7 +9,7 @@ browse_str, add_menu_str, s_folder_str = ls(32706), ls(32730), ls(32731)
 
 class Navigator:
 	def __init__(self, params):
-		params['handle'] = int(sys.argv[1])
+		params['handle'] = int(ku.argv1())
 		params['fanart'] = ks.addon_fanart()
 		self.params = params
 		self.params_get = self.params.get
@@ -187,12 +186,13 @@ class Navigator:
 		self._end_directory()
 
 	def search(self):
-		search_str, people_str = ls(32450), ls(32507)
+		search_str, people_str, multi_str = ls(32450), ls(32507), 'Combined Movies/TV Shows (TMDb)'
 		coll_str, s_n_ins = '%s %s (TMDb)' % (mov_str, ls(32499)), _in_str % (search_str.upper(), '')
 		self._add_item({'mode': 'search_history', 'action': 'movie',               'name': mov_str         }, 'search_movie.png' , s_n_ins)
 		self._add_item({'mode': 'search_history', 'action': 'tvshow',              'name': tv_str          }, 'search_tv.png'    , s_n_ins)
 		self._add_item({'mode': 'search_history', 'action': 'people',              'name': people_str      }, 'search_people.png', s_n_ins)
 		self._add_item({'mode': 'search_history', 'action': 'tmdb_collections',    'name': coll_str        }, 'search_tmdb.png'  , s_n_ins)
+		self._add_item({'mode': 'search_history', 'action': 'multi',               'name': multi_str       }, 'search_tmdb.png'  , s_n_ins)
 		self._end_directory()
 
 	def settings(self):

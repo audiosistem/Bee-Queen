@@ -11,36 +11,6 @@ down_str = ls(32747)
 fanart = kodi_utils.get_addoninfo('fanart')
 default_icon = kodi_utils.media_path('easynews.png')
 
-def search_easynews(params):
-	def _builder():
-		for count, item in enumerate(files, 1):
-			try:
-				cm = []
-				item_get = item.get
-				url_dl = item_get('url_dl')
-				thumbnail = item_get('thumbnail', default_icon)
-				name = clean_file_name(item_get('name')).upper()
-				size = str(round(float(int(item_get('rawSize')))/1073741824, 1))
-				display = '%02d | [B]%s GB[/B] | [I]%s [/I]' % (count, size, name)
-				params = {'id': url_dl, 'url': url_dl, 'image': default_icon}
-				params.update({'name': item_get('name'), 'scrape_provider': 'easynews'})
-				url = build_url({**params, 'mode': 'media_play'})
-				down_file_params = {**params, 'mode': 'downloader', 'action': 'easynews_cloud'}
-				cm.append((down_str,'RunPlugin(%s)' % build_url(down_file_params)))
-				listitem = make_listitem()
-				listitem.setLabel(display)
-				listitem.addContextMenuItems(cm)
-				listitem.setArt({'icon': thumbnail, 'poster': thumbnail, 'thumb': thumbnail, 'fanart': fanart, 'banner': default_icon})
-				yield (url, listitem, False)
-			except: pass
-	search_name = clean_file_name(params.get('query'))
-	files = Debrid().search(search_name)
-	__handle__ = int(kodi_utils.argv1())
-	kodi_utils.add_items(__handle__, list(_builder()))
-	kodi_utils.set_content(__handle__, 'files')
-	kodi_utils.end_directory(__handle__)
-	kodi_utils.set_view_mode('view.premium')
-
 def account_info(params):
 	from datetime import datetime
 	from modules.utils import jsondate_to_datetime
@@ -63,6 +33,35 @@ def account_info(params):
 		kodi_utils.hide_busy_dialog()
 		return kodi_utils.show_text('Easynews'.upper(), '[CR]'.join(body), font_size='large')
 	except: kodi_utils.hide_busy_dialog()
+
+def search_easynews(params):
+	def _builder():
+		for count, item in enumerate(files, 1):
+			try:
+				cm = []
+				item_get = item.get
+				url = item_get('url')
+				thumbnail = item_get('thumbnail', default_icon)
+				name = clean_file_name(item_get('name')).upper()
+				size = str(round(float(int(item_get('rawSize')))/1073741824, 1))
+				display = '%02d | [B]%s GB[/B] | [I]%s [/I]' % (count, size, name)
+				params = {'scrape_provider': 'easynews', 'url': url, 'name': item_get('name'), 'image': default_icon}
+				url = build_url({**params, 'mode': 'media_play'})
+				down_file_params = {**params, 'mode': 'downloader', 'action': 'easynews_cloud'}
+				cm.append((down_str,'RunPlugin(%s)' % build_url(down_file_params)))
+				listitem = make_listitem()
+				listitem.setLabel(display)
+				listitem.addContextMenuItems(cm)
+				listitem.setArt({'icon': thumbnail, 'poster': thumbnail, 'thumb': thumbnail, 'fanart': fanart, 'banner': default_icon})
+				yield (url, listitem, False)
+			except: pass
+	search_name = clean_file_name(params.get('query'))
+	files = Debrid().search(search_name)
+	handle = int(kodi_utils.argv1())
+	kodi_utils.add_items(handle, list(_builder()))
+	kodi_utils.set_content(handle, 'files')
+	kodi_utils.end_directory(handle)
+	kodi_utils.set_view_mode('view.premium')
 
 class source(Debrid):
 	scrape_provider = 'easynews'
@@ -88,13 +87,12 @@ class source(Debrid):
 					normalized = clean_title(item['name'])
 
 					display_name = clean_file_name(item['name']).replace('html', ' ')
-					file_dl, size = item['url_dl'], round(float(int(item['rawSize']))/1073741824, 2)
+					file_dl, size = item['url'], round(float(int(item['rawSize']))/1073741824, 2)
 					video_quality, details = get_file_info(name_info=normalized)
 					sources_append({
 						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						'url': file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

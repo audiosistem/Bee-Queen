@@ -95,6 +95,63 @@ def _set_trakt_expires(expires_in):
         pass
 
 
+# Trakt and Cloudflare both answer 429. Sleeping for Retry-After on the
+# plugin thread is the busy dialog that ignores Back, and the second request
+# is what kept the ban going. The wait is remembered instead.
+PLAYBACK_TRAKT_TIMEOUT = 5
+TRAKT_RETRY_PROPERTY = 'gratisred.trakt_retry_until'
+
+
+def _cloudflare_block(headers, body):
+    try:
+        server = str(headers.get('Server') or headers.get('server') or '')
+        mitigated = str(headers.get('cf-mitigated') or '')
+    except Exception:
+        server = ''
+        mitigated = ''
+    try:
+        text = (body or '')[:800].lower()
+    except Exception:
+        text = ''
+    if mitigated:
+        return True
+    if 'just a moment' in text or 'attention required' in text or 'cf-browser-verification' in text:
+        return True
+    if 'cloudflare' in server.lower() and '<html' in text:
+        return True
+    return False
+
+
+def _trakt_retry_until():
+    try:
+        return float(control.window.getProperty(TRAKT_RETRY_PROPERTY) or '0')
+    except Exception:
+        return 0.0
+
+
+def _trakt_refused():
+    return time.time() < _trakt_retry_until()
+
+
+def _mark_trakt_refused(headers):
+    wait = 60
+    try:
+        wait = int(float((headers or {}).get('Retry-After') or 60))
+    except Exception:
+        wait = 60
+    if wait < 1:
+        wait = 1
+    if wait > 600:
+        wait = 600
+    until = time.time() + wait
+    if until > _trakt_retry_until():
+        try:
+            control.window.setProperty(TRAKT_RETRY_PROPERTY, str(until))
+        except Exception:
+            pass
+    log_utils.log('Trakt refused, skipping calls for %ss' % wait)
+
+
 def _trakt_user_agent():
     # Cloudflare in front of api.trakt.tv blocks the default python-requests agent.
     try:
@@ -261,7 +318,7 @@ def __getTraktALT(url, post=None):
         pass
 
 
-def __getTrakt(url, post=None, timeout=30):
+def __getTrakt(url, post=None, timeout=30, playback=False):
     # ---------------------------------------------------------------------
     # FIX (Trakt lists missing): the original implementation returned a bare
     # ``None`` on any server / rate-limit / transport error.  Every caller in
@@ -275,14 +332,22 @@ def __getTrakt(url, post=None, timeout=30):
     # We now ALWAYS return a 2-tuple ``(body_or_None, headers_dict)`` so
     # tuple-unpacking never blows up.  Transient 5xx / 429 are logged only
     # (no more spammy "Trakt Error 502" pop-up that previously discouraged
-    # the caller from retrying).  A single short retry with the server's
-    # ``Retry-After`` value is waited out on 429 before giving up.
+    # the caller from retrying).  A 429 is remembered and later calls are
+    # skipped. Nothing sleeps on Retry-After. That sleep held lists and
+    # Preparing Sources, and Back could not interrupt it.
     # ---------------------------------------------------------------------
     try:
         url = urljoin(BASE_URL, url) if not url.startswith(BASE_URL) else url
         post = json.dumps(post) if post else None
         client_id, _client_secret = _trakt_app_keys()
-        if getTraktCredentialsInfo():
+        if _trakt_refused():
+            log_utils.log('Trakt still refused, skipping %s' % url)
+            return None, {}
+        if playback:
+            timeout = PLAYBACK_TRAKT_TIMEOUT
+        elif getTraktCredentialsInfo():
+            # A refresh already in progress, or a dead token, must not hold
+            # Preparing Sources. Playback sends the token it already has.
             _ensureTraktTokenFresh()
         headers = _trakt_headers(client_id, control.setting('trakt.token') if getTraktCredentialsInfo() else None)
         if not post:
@@ -293,32 +358,22 @@ def __getTrakt(url, post=None, timeout=30):
         resp_code = str(r.status_code)
         resp_header = r.headers
         result = r.text
+        if resp_code == '429' or _cloudflare_block(resp_header, result):
+            _mark_trakt_refused(resp_header)
+            log_utils.log('Trakt refused %s on %s' % (resp_code, url))
+            return None, resp_header
+        if playback:
+            # One try. A second request or a token refresh holds Preparing Sources.
+            if resp_code in ['423', '401', '403', '405', '404', '500', '502', '503', '504', '520', '521', '522', '524']:
+                log_utils.log('Trakt playback left %s on %s' % (resp_code, url))
+                return None, resp_header
+            return result, resp_header
         if resp_code in ['423', '500', '502', '503', '504', '520', '521', '522', '524']:
             # Log only - popping a modal for every transient gateway error
             # was both noisy and, combined with the old ``return`` below,
             # caused list views to appear empty.
             log_utils.log('Trakt Error: %s on %s' % (str(resp_code), url))
             return None, resp_header
-        elif resp_code in ['429']:
-            # Rate-limited. Wait the full Retry-After (seconds). A 10s cap
-            # used to retry while Cloudflare was still refusing the call.
-            wait = 2
-            try:
-                wait = int(resp_header.get('Retry-After', '2'))
-                if wait < 1:
-                    wait = 1
-            except Exception:
-                wait = 2
-            log_utils.log('Trakt Rate Limit %s - sleeping %ss then retrying %s' % (resp_code, wait, url))
-            time.sleep(wait)
-            if not post:
-                r = requests.get(url, headers=headers, timeout=timeout)
-            else:
-                r = requests.post(url, data=post, headers=headers, timeout=timeout)
-            r.encoding = 'utf-8'
-            if str(r.status_code) == '200':
-                return r.text, r.headers
-            return None, r.headers
         elif resp_code in ['404']:
             log_utils.log('Trakt Object Not Found : %s' % str(resp_code))
             return None, resp_header
@@ -587,9 +642,9 @@ def _trakt_id_from_sync(kind, content, ids):
     return None
 
 
-def getTraktAsJson(url, post=None):
+def getTraktAsJson(url, post=None, playback=False):
     try:
-        r, res_headers = __getTrakt(url, post)
+        r, res_headers = __getTrakt(url, post, playback=playback)
         # ``__getTrakt`` may now legitimately return ``(None, headers)`` on
         # 404/5xx; guard the JSON decode so callers get ``None`` rather than
         # a silently-swallowed exception (which previously looked to users
@@ -1917,37 +1972,37 @@ def markEpisodeAsNotWatched(imdb, season, episode, tmdb=None, tvdb=None):
     return _history_mark('/sync/history/remove', 'shows', imdb=imdb, tmdb=tmdb, tvdb=tvdb, season=season, episode=episode)
 
 
-def getMovieTranslation(id, lang, full=False):
+def getMovieTranslation(id, lang, full=False, playback=False):
     url = '/movies/%s/translations/%s' % (id, lang)
     try:
-        item = getTraktAsJson(url)[0]
+        item = getTraktAsJson(url, playback=playback)[0]
         return item if full else item.get('title')
     except:
         pass
 
 
-def getTVShowTranslation(id, lang, season='', episode='', full=False):
+def getTVShowTranslation(id, lang, season='', episode='', full=False, playback=False):
     if season and episode:
         url = '/shows/%s/seasons/%s/episodes/%s/translations/%s' % (id, season, episode, lang)
     else:
         url = '/shows/%s/translations/%s' % (id, lang)
     try:
-        item = getTraktAsJson(url)[0]
+        item = getTraktAsJson(url, playback=playback)[0]
         return item if full else item.get('title')
     except:
         pass
 
 
-def getMovieAliases(id):
+def getMovieAliases(id, playback=False):
     try:
-        return getTraktAsJson('/movies/%s/aliases' % id)
+        return getTraktAsJson('/movies/%s/aliases' % id, playback=playback)
     except:
         return []
 
 
-def getTVShowAliases(id):
+def getTVShowAliases(id, playback=False):
     try:
-        return getTraktAsJson('/shows/%s/aliases' % id)
+        return getTraktAsJson('/shows/%s/aliases' % id, playback=playback)
     except:
         return []
 
@@ -2023,9 +2078,9 @@ def getStudio(id, content_type): #Uses imdb_id
         return
 
 
-def getGenre(content, type, type_id):
+def getGenre(content, type, type_id, playback=False):
     try:
-        r = getTraktAsJson('/search/%s/%s?type=%s&extended=full' % (type, type_id, content))
+        r = getTraktAsJson('/search/%s/%s?type=%s&extended=full' % (type, type_id, content), playback=playback)
         return r[0].get(content, {}).get('genres', [])
     except:
         return []

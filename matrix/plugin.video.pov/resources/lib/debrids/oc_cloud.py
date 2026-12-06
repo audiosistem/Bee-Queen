@@ -24,10 +24,10 @@ class Menu(Debrid):
 		elif '_browse_cloud' in params['mode']:
 			items = self.parse_user_cloud()
 		else: return getattr(self, params['mode'].split('.')[-1])()
-		__handle__ = int(kodi_utils.argv1())
-		kodi_utils.add_items(__handle__, items)
-		kodi_utils.set_content(__handle__, 'files')
-		kodi_utils.end_directory(__handle__)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, items)
+		kodi_utils.set_content(handle, 'files')
+		kodi_utils.end_directory(handle)
 		kodi_utils.set_view_mode('view.premium')
 
 	def show_account_info(self):
@@ -36,14 +36,16 @@ class Menu(Debrid):
 			kodi_utils.show_busy_dialog()
 			account_info = self.account_info()
 			username = account_info['user_id']
-			status = 'Premium' if account_info['is_premium'] else 'Expired'
-			expires = date.fromisoformat(account_info['expiration_date'])
-			days_remaining = (expires - date.today()).days
+			status = 'Premium' if account_info['expiration_date'] else 'Expired'
+			if account_info['expiration_date']:
+				expires = date.fromisoformat(account_info['expiration_date'])
+				days_remaining = (expires - date.today()).days
+			else: expires, days_remaining = 'Expired', '0'
 			body = []
 			append = body.append
 #			append(ls(32758) % username)
 			append(ls(32757) % status)
-			append(ls(32750) % expires)
+			append(ls(32750) % (expires.date() if hasattr(expires, 'date') else expires))
 			append(ls(32751) % days_remaining)
 			kodi_utils.hide_busy_dialog()
 			return kodi_utils.ok_dialog('Offcloud'.upper(), '[CR]'.join(body), top_space=False)
@@ -95,8 +97,7 @@ class Menu(Debrid):
 				name = clean_file_name(item['path']).upper()
 				size = float(int(item['size']))/1073741824
 				display = '%02d | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, file_str, size, name)
-				params = {'id': item['url'], 'url': item['url'], 'image': default_icon}
-				params.update({'name': item['path'], 'scrape_provider': 'oc_cloud'})
+				params = {'scrape_provider': 'oc_cloud', 'url_dl': item['url'], 'name': item['path'], 'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'oc_cloud'}
 				cm_append((down_str, 'RunPlugin(%s)' % build_url(down_file_params)))
@@ -141,8 +142,7 @@ class source(Debrid):
 					sources_append({
 						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						'url_dl': file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

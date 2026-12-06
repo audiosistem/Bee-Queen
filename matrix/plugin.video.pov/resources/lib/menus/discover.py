@@ -1,4 +1,3 @@
-import sys
 import json
 from datetime import timedelta
 from types import MappingProxyType
@@ -33,9 +32,9 @@ class Discover:
 		if 'mediatype' not in self.discover_params: self._set_default_params(self.mediatype)
 		self._make_directory(self.discover_params['search_name'], self.mediatype)
 		self._add_defaults()
-		__handle__ = int(sys.argv[1])
-		kodi_utils.set_content(__handle__, '')
-		kodi_utils.end_directory(__handle__, cacheToDisc=False)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.set_content(handle, '')
+		kodi_utils.end_directory(handle, cacheToDisc=False)
 		kodi_utils.set_view_mode(self.view, '')
 
 	def similar_recommended(self):
@@ -89,8 +88,8 @@ class Discover:
 		genre_list = [(k, v[0]) for k, v in sorted(genres.items())]
 		genres_choice = self._multiselect_dialog(heading_base % (heading % ls(32470)), [i[0] for i in genre_list], genre_list)
 		if not genres_choice: return
-		genre_ids = ','.join([i[1] for i in genres_choice])
-		genre_names = ', '.join([i[0] for i in genres_choice])
+		genre_ids = ','.join(i[1] for i in genres_choice)
+		genre_names = ', '.join(i[0] for i in genres_choice)
 		values = (value + genre_ids, genre_names)
 		self._process(key, values)
 
@@ -120,7 +119,7 @@ class Discover:
 				key_ids_append(str(i['id']))
 				key_words_append(i['name'].upper())
 		except: pass
-		values = (value + ','.join([i for i in current_key_ids]), ', '.join([i for i in current_keywords]))
+		values = (value + ','.join(i for i in current_key_ids), ', '.join(i for i in current_keywords))
 		self._process(key, values)
 
 	def include_keywords(self):
@@ -198,7 +197,7 @@ class Discover:
 		for i in company_choice:
 			company_ids_append(str(i['id']))
 			company_append(i['name'].upper())
-		values = ('&with_companies=%s' % '|'.join([i for i in current_company_ids]), ', '.join([i for i in current_companies]))
+		values = ('&with_companies=%s' % '|'.join(i for i in current_company_ids), ', '.join(i for i in current_companies))
 		self._process(key, values)
 
 	def certification(self):
@@ -344,14 +343,14 @@ class Discover:
 		return kodi_utils.set_property(self.window_id, json.dumps(self.discover_params))
 
 	def _add_dir(self, params, isFolder=False, icon=None):
-		__handle__ = int(sys.argv[1])
 		icon = icon or default_icon
 		list_name = params.get('list_name', '')
 		url = build_url(params)
 		listitem = make_listitem()
 		listitem.setLabel(list_name)
 		listitem.setArt({'icon': icon, 'poster': icon, 'thumb': icon, 'fanart': fanart, 'banner': icon})
-		kodi_utils.add_item(__handle__, url, listitem, isFolder)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_item(handle, url, listitem, isFolder)
 
 	def _make_directory(self, func, mediatype):
 		self._add_dir({'mode': 'discover._clear_property', 'mediatype': mediatype, 'list_name': '[B]%s[/B]' % ls(32656).upper()})
@@ -513,10 +512,10 @@ def history(mediatype, view_mode):
 			listitem.setArt({'icon': default_icon, 'poster': default_icon, 'thumb': default_icon, 'fanart': fanart, 'banner': default_icon})
 			item_list.append((url, listitem, True))
 		except: pass
-	__handle__ = int(sys.argv[1])
-	kodi_utils.add_items(__handle__, item_list)
-	kodi_utils.set_content(__handle__, '')
-	kodi_utils.end_directory(__handle__, cacheToDisc=False)
+	handle = int(kodi_utils.argv1())
+	kodi_utils.add_items(handle, item_list)
+	kodi_utils.set_content(handle, '')
+	kodi_utils.end_directory(handle, cacheToDisc=False)
 	kodi_utils.set_view_mode(view_mode, '')
 
 def get_history(mediatype):

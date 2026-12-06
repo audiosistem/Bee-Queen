@@ -1,6 +1,5 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from queue import Empty, SimpleQueue
 from modules import kodi_utils
 from modules.settings import nav_jump_use_alphabet, page_limit, paginate
 from modules.utils import paginate_list
@@ -70,16 +69,11 @@ class BaseMediaListBuilder:
 
 	def build(self):
 		self.handle = int(kodi_utils.argv1())
-		queue = SimpleQueue()
 		results = self.fetch_results()
 		if paginate() and results: process_list, total_pages = paginate_list(results, self.page, page_limit())
 		else: process_list, total_pages = results, 1
-		media_groups = self.process_media_types(queue, process_list)
 		with ThreadPoolExecutor(self.max_threads) as tpe:
-			while True:
-				try: target, *args = queue.get_nowait()
-				except Empty: break
-				tpe.submit(target, *args)
+			media_groups = self.process_media_types(process_list, tpe)
 		items = [x for i in media_groups.values() for x in i.items]
 		items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
 		content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if media_groups else 'files'

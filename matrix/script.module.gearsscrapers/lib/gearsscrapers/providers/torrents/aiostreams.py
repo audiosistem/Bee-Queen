@@ -10,22 +10,20 @@ from gearsscrapers.modules import source_utils
 
 
 class source:
-	timeout = 30
+	timeout = 15
 	priority = 3
 	pack_capable = True
 	hasMovies = True
 	hasEpisodes = True
 	_queue = queue.SimpleQueue()
+	_good = [None]  # the mirror that last gave results: asked first next time
 	def __init__(self):
 		self.language = ['en']
-		# Community-hosted instances of the same open-source project -- any
-		# one can go dark or get rate-limited at any time (confirmed live:
-		# aiostreamsfortheweak.cloud was already unreachable when checked),
-		# so sources()/sources_packs() try each in turn instead of hardcoding
-		# a single host.
+		# Community-hosted instances of the same open-source project: the one that last gave results is asked first, the rest are the
+		# fallback. 2026-12-04: both midnightignite.me instances refuse every search (403) and are gone; 12312023.xyz answers with no
+		# results, so it is last.
 		self.base_links = [
-			"https://aiostreamsfortheweebs.midnightignite.me",
-			"https://aiostreamsfortheweebsstable.midnightignite.me",
+			"https://aiostreams.fortheweak.cloud",
 			"https://aiostreams.stremio.ru",
 			"https://aiostreams.viren070.me",
 			"https://aiostreams.12312023.xyz",
@@ -55,19 +53,20 @@ class source:
 				hdlr = year
 				link_tmpl = self.movieSearch_link % imdb
 			try:
-				files = []
-				for base in self.base_links:
+				files, empties = [], 0
+				good = source._good[0]
+				for base in ([good] if good else []) + [b for b in self.base_links if b != good]:
 					try:
 						results = client.request(base + link_tmpl, headers=self._headers(), timeout=self.timeout)
-						candidate = jsloads(results)['data']['results']
-						if candidate:
-							files = candidate
-							self.base_link = base
-							break
-						if not files:
-							files = candidate  # keep first reachable-but-empty response as fallback
+						files = jsloads(results)['data']['results'] or []
 					except:
+						if base == good: source._good[0] = None
 						continue
+					if files:
+						source._good[0] = self.base_link = base
+						break
+					empties += 1  # a title can really have none: two empty answers settle it
+					if empties >= 2: break
 			except:
 				files = []
 				raise
@@ -188,16 +187,11 @@ class source:
 		return sources
 
 	def _headers(self):
-		# Config adds seadex + neko-bt presets (2026-08-11) on top of the
-		# existing bitmagnet-only demo config -- both are anime-focused
-		# sources with no direct gearsscrapers equivalent (unlike
-		# comet/zilean/mediafusion/meteor/torrentsdb/knaben, which duplicate
-		# scrapers already run directly elsewhere in this project, so weren't
-		# added here). AIOStreams itself decides server-side whether a
-		# searched title is anime and only queries these two when it is --
-		# fires transparently through the existing sources()/sources_packs()
-		# calls above, no new media-type path needed. Kept identical to the
-		# same change made in plugin.video.starfleet's torrent_sources.py.
+		# What AIOStreams searches (its "presets"), chosen by measurement on 2026-12-04: Meteor, MediaFusion, Zilean and Bitmagnet (their
+		# own direct answers were empty that day; Meteor alone added 93 new releases for Inception), plus SeaDex and nekoBT for anime
+		# only. Comet, Torz, Torrentio, TorrentsDB and Peerflix are left out: through AIOStreams they only repeat the direct scrapers.
+		# Inception went from 100 results to 1268, The Bear S02E01 from 0 to 201. The AllDebrid "staticDemoApikeyPrem" entry is
+		# AIOStreams' own public demo key, needed for its debrid-type results. Kept identical to the Starfleet scrapers module.
 		return {'x-aiostreams-user-data': (
-			'eyJzZXJ2aWNlcyI6IFt7ImlkIjogImFsbGRlYnJpZCIsICJlbmFibGVkIjogdHJ1ZSwgImNyZWRlbnRpYWxzIjogeyJhcGlLZXkiOiAic3RhdGljRGVtb0FwaWtleVByZW0ifX1dLCAicHJlc2V0cyI6IFt7InR5cGUiOiAiYml0bWFnbmV0IiwgImluc3RhbmNlSWQiOiAiM2IzIiwgImVuYWJsZWQiOiB0cnVlLCAib3B0aW9ucyI6IHsibmFtZSI6ICJCaXRtYWduZXQiLCAidGltZW91dCI6IDEwMDAwLCAibWVkaWFUeXBlcyI6IFtdfX0sIHsidHlwZSI6ICJzZWFkZXgiLCAiaW5zdGFuY2VJZCI6ICI0N2IiLCAiZW5hYmxlZCI6IHRydWUsICJvcHRpb25zIjogeyJuYW1lIjogIlNlYURleCIsICJ0aW1lb3V0IjogNzAwMCwgIm1lZGlhVHlwZXMiOiBbImFuaW1lIl19fSwgeyJ0eXBlIjogIm5la28tYnQiLCAiaW5zdGFuY2VJZCI6ICI1NmUiLCAiZW5hYmxlZCI6IHRydWUsICJvcHRpb25zIjogeyJuYW1lIjogIm5la29CVCIsICJ0aW1lb3V0IjogNzAwMCwgIm1lZGlhVHlwZXMiOiBbXSwgInNlYXJjaE1vZGUiOiAiYm90aCIsICJ1c2VNdWx0aXBsZUluc3RhbmNlcyI6IGZhbHNlLCAibGVhdmVBdXRvVGl0bGVUYWdzSW5GaWxlbmFtZSI6IGZhbHNlfX1dLCAiZm9ybWF0dGVyIjogeyJpZCI6ICJ0b3JyZW50aW8iLCAiZGVmaW5pdGlvbiI6IHsibmFtZSI6ICIiLCAiZGVzY3JpcHRpb24iOiAiIn19LCAic29ydENyaXRlcmlhIjogeyJnbG9iYWwiOiBbXX19'
+			'eyJzZXJ2aWNlcyI6W3siaWQiOiJhbGxkZWJyaWQiLCJlbmFibGVkIjp0cnVlLCJjcmVkZW50aWFscyI6eyJhcGlLZXkiOiJzdGF0aWNEZW1vQXBpa2V5UHJlbSJ9fV0sInByZXNldHMiOlt7InR5cGUiOiJtZXRlb3IiLCJpbnN0YW5jZUlkIjoibTAxIiwiZW5hYmxlZCI6dHJ1ZSwib3B0aW9ucyI6eyJuYW1lIjoiTWV0ZW9yIiwidGltZW91dCI6ODAwMCwibWVkaWFUeXBlcyI6W119fSx7InR5cGUiOiJtZWRpYWZ1c2lvbiIsImluc3RhbmNlSWQiOiJmMDEiLCJlbmFibGVkIjp0cnVlLCJvcHRpb25zIjp7Im5hbWUiOiJNZWRpYUZ1c2lvbiIsInRpbWVvdXQiOjgwMDAsIm1lZGlhVHlwZXMiOltdfX0seyJ0eXBlIjoiemlsZWFuIiwiaW5zdGFuY2VJZCI6InowMSIsImVuYWJsZWQiOnRydWUsIm9wdGlvbnMiOnsibmFtZSI6IlppbGVhbiIsInRpbWVvdXQiOjgwMDAsIm1lZGlhVHlwZXMiOltdfX0seyJ0eXBlIjoiYml0bWFnbmV0IiwiaW5zdGFuY2VJZCI6ImIwMSIsImVuYWJsZWQiOnRydWUsIm9wdGlvbnMiOnsibmFtZSI6IkJpdG1hZ25ldCIsInRpbWVvdXQiOjgwMDAsIm1lZGlhVHlwZXMiOltdfX0seyJ0eXBlIjoic2VhZGV4IiwiaW5zdGFuY2VJZCI6InMwMSIsImVuYWJsZWQiOnRydWUsIm9wdGlvbnMiOnsibmFtZSI6IlNlYURleCIsInRpbWVvdXQiOjcwMDAsIm1lZGlhVHlwZXMiOlsiYW5pbWUiXX19LHsidHlwZSI6Im5la28tYnQiLCJpbnN0YW5jZUlkIjoibjAxIiwiZW5hYmxlZCI6dHJ1ZSwib3B0aW9ucyI6eyJuYW1lIjoibmVrb0JUIiwidGltZW91dCI6NzAwMCwibWVkaWFUeXBlcyI6WyJhbmltZSJdLCJzZWFyY2hNb2RlIjoiYm90aCIsInVzZU11bHRpcGxlSW5zdGFuY2VzIjpmYWxzZSwibGVhdmVBdXRvVGl0bGVUYWdzSW5GaWxlbmFtZSI6ZmFsc2V9fV0sImZvcm1hdHRlciI6eyJpZCI6InRvcnJlbnRpbyIsImRlZmluaXRpb24iOnsibmFtZSI6IiIsImRlc2NyaXB0aW9uIjoiIn19LCJzb3J0Q3JpdGVyaWEiOnsiZ2xvYmFsIjpbXX19'
 		)}

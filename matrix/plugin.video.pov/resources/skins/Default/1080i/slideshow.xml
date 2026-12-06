@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <window>
-	<animation type="WindowOpen" reversible="false">
-		<effect type="fade" start="0" end="100" time="400" tween="sine" easing="in" />
-		<effect type="zoom" start="0" end="100" time="400" center="auto" tween="quadratic" easing="out" />
-	</animation>
 	<controls>
 		<control type="image">
 			<width>1920</width>
@@ -27,20 +23,17 @@
 			<animation effect="rotate" end="360" center="auto" time="1200" loop="true" reversible="false" condition="true">Conditional</animation>
 			<animation effect="fade" start="70" time="1200" condition="true" pulse="true">Conditional</animation>
 		</control>
-		<control type="list" id="5000">
+		<control id="5000" type="list">
 			<left>-90</left>
-			<top>0</top>
 			<width>2100</width>
 			<height>1080</height>
 			<onleft>5000</onleft>
 			<onright>5000</onright>
-			<animation effect="fade" start="0" end="100" time="300" tween="sine">WindowOpen</animation>
 			<scrolltime tween="sine">400</scrolltime>
 			<orientation>horizontal</orientation>
 			<itemlayout height="1080" width="1920">
 				<control type="image">
 					<left>90</left>
-					<top>0</top>
 					<width>1920</width>
 					<height>1080</height>
 					<aspectratio>keep</aspectratio>
@@ -51,7 +44,6 @@
 			<focusedlayout height="1080" width="1920">
 				<control type="image">
 					<left>90</left>
-					<top>0</top>
 					<width>1920</width>
 					<height>1080</height>
 					<aspectratio>keep</aspectratio>
@@ -59,9 +51,9 @@
 					<texture>$INFO[ListItem.Property(tikiskins.slideshow.image)]</texture>
 				</control>
 			</focusedlayout>
+			<animation effect="fade" start="0" end="100" time="300" tween="sine">WindowOpen</animation>
 		</control>
 		<control type="group">
-			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 			<control type="image">
 				<left>5</left>
 				<top>5</top>
@@ -81,7 +73,12 @@
 				<aligny>center</aligny>
 				<label>[UPPERCASE][B]$INFO[Container(5000).ListItem.Property(tikiskins.slideshow.title)][/B][/UPPERCASE]</label>
 			</control>
+			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 		</control>
 	</controls>
+	<animation type="WindowOpen" reversible="false">
+		<effect type="fade" start="0" end="100" time="400" tween="sine" easing="in" />
+		<effect type="zoom" start="0" end="100" time="400" center="auto" tween="quadratic" easing="out" />
+	</animation>
 </window>
 

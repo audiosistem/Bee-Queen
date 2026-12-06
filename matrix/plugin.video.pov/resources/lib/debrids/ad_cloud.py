@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from threading import Thread
 from caches.main_cache import cache_object
 from indexers.alldebrid_api import AllDebridAPI as Debrid
@@ -27,10 +27,10 @@ class Menu(Debrid):
 		elif '_downloads' in params['mode']:
 			items = self.browse_downloads()
 		else: return getattr(self, params['mode'].split('.')[-1])()
-		__handle__ = int(kodi_utils.argv1())
-		kodi_utils.add_items(__handle__, items)
-		kodi_utils.set_content(__handle__, 'files')
-		kodi_utils.end_directory(__handle__)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, items)
+		kodi_utils.set_content(handle, 'files')
+		kodi_utils.end_directory(handle)
 		kodi_utils.set_view_mode('view.premium')
 
 	def show_account_info(self):
@@ -40,8 +40,9 @@ class Menu(Debrid):
 			username = account_info['username']
 			status = 'Premium' if account_info['isPremium'] else 'Expired'
 			if account_info['premiumUntil']:
-				expires = datetime.fromtimestamp(account_info['premiumUntil'], tz=timezone.utc)
-				days_remaining = (expires - datetime.now(timezone.utc)).days
+				now = datetime.now().astimezone()
+				expires = datetime.fromtimestamp(account_info['premiumUntil'], tz=now.tzinfo)
+				days_remaining = (expires.date() - now.date()).days
 			else: expires, days_remaining = 'Expired', '0'
 			body = []
 			append = body.append
@@ -101,8 +102,7 @@ class Menu(Debrid):
 				name = clean_file_name(item['n']).upper()
 				size = float(int(item['s']))/1073741824
 				display = '%02d | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, file_str, size, name)
-				params = {'id': item['l'], 'url': item['l'], 'image': default_icon}
-				params.update({'name': item['n'], 'scrape_provider': 'ad_cloud', 'direct_debrid_link': 'false'})
+				params = {'scrape_provider': 'ad_cloud', 'url': item['l'], 'name': item['n'], 'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'ad_cloud'}
 				cm_append((down_str, 'RunPlugin(%s)' % build_url(down_file_params)))
@@ -132,8 +132,7 @@ class Menu(Debrid):
 				size = float(int(item['size']))/1073741824
 				datetime_object = datetime.fromtimestamp(item['date']).date()
 				display = '%02d | %.2f GB | %s | [I]%s [/I]' % (count, size, datetime_object, name)
-				params = {'id': item['link_dl'], 'url': item['link_dl'], 'image': default_icon}
-				params.update({'name': item['filename'], 'scrape_provider': 'ad_cloud'})
+				params = {'scrape_provider': 'ad_cloud', 'url_dl': item['link_dl'], 'name': item['filename'], 'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'ad_cloud'}
 				cm_append((down_str, 'RunPlugin(%s)' % build_url(down_file_params)))
@@ -172,15 +171,14 @@ class source(Debrid):
 					elif any(x in normalized for x in extras_filtering_list): continue
 
 					display_name = clean_file_name(item['filename']).replace('html', ' ')
-					direct_debrid_link = item.get('downloads', False)
-					file_dl = item['link_dl'] if direct_debrid_link else item['link']
+					if item.get('downloads'): key, file_dl = 'url_dl', item['link_dl']
+					else: key, file_dl = 'url', item['link']
 					size = round(float(int(item['size']))/1073741824, 2)
 					video_quality, details = get_file_info(name_info=normalized)
 					sources_append({
-						'direct': True, 'direct_debrid_link': direct_debrid_link,
+						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						key: file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

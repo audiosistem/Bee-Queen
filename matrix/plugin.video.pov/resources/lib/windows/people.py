@@ -61,7 +61,7 @@ class People(BaseDialog):
 		if self.control_id in (2050, 2051, 2053, 2054):
 			mediatype = 'movie' if self.control_id in (2050, 2053) else 'tvshow'
 			function = metadata.movie_meta if mediatype == 'movie' else metadata.tvshow_meta
-			meta = function('tmdb_id', chosen_var, metadata_user_info(), get_datetime())
+			meta = function({'id': chosen_var}, metadata_user_info(), get_datetime())
 			if not meta: return
 			kwargs = {'meta': meta, 'is_widget': 'false', 'is_home': 'false'}
 			return self.open_window(('windows.extras', 'Extras'), 'extras.xml', **kwargs)

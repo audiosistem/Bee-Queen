@@ -117,18 +117,15 @@ def mdbl_search_lists(search_title):
 	return call_mdblist('/lists/search', params=params)['items']
 
 def mdblist_droplist(mediatype, page_no):
-	def _process(url):
-		response = _get_mdbl_paginated_list(url)
-		hidden_data = response.get('shows', []) if response else []
-		if not hidden_data: return []
+	def _process(dummy):
+		hidden_data = _get_mdbl_paginated_list(url)
+		if not hidden_data or not hidden_data.get('shows'): return []
 		results = []
-		for item in hidden_data:
-			show_ids = item['show']['ids']
+		for i in hidden_data['shows']:
+			show_ids = i['show']['ids']
 			tmdb_id = show_ids.get('tmdb')
-			if tmdb_id: results.append({
-				'title': item['show']['title'],
-				'id': tmdb_id
-			})
+			if not tmdb_id: continue
+			results.append({'title': i['show']['title'], 'id': tmdb_id})
 		return results
 	string = 'mdbl_hidden_items_dropped'
 	url = '/sync/dropped'
@@ -138,20 +135,24 @@ def mdblist_droplist(mediatype, page_no):
 	return original_list, 1
 
 def mdbl_calendar_data(url):
-	result = []
+	calendar_data = call_mdblist(url)
+	if not calendar_data or not calendar_data.get('events'): return []
 	seen = set()
-	for i in call_mdblist(url)['events'] or []:
+	results = []
+	for i in calendar_data['events']:
 		try:
 			if i['type'] != 'episode' or i['season_number'] <= 0: continue
 			tmdb_id = i.get('show_tmdb') or i.get('show_id') or ''
-			season, episode = i['season_number'], i['episode_number']
-			sort_title = '%s s%02d e%02d' % (i['title'], season, episode)
-			if sort_title not in seen and not seen.add(sort_title): result.append({
-				'first_aired': i['start'], 'season': season, 'episode': episode,
-				'sort_title': sort_title, 'media_ids': {'tmdb': tmdb_id}
+			sort_title = '%s s%02d e%02d' % (i['title'], i['season_number'], i['episode_number'])
+			if sort_title not in seen and not seen.add(sort_title): results.append({
+				'first_aired': i['start'],
+				'season': i['season_number'],
+				'episode': i['episode_number'],
+				'sort_title': sort_title,
+				'id': tmdb_id
 			})
 		except: pass
-	return result
+	return results
 
 def mdbl_get_my_calendar(recently_aired, current_date):
 	start, finish = mdbl_calendar_days(recently_aired, current_date)

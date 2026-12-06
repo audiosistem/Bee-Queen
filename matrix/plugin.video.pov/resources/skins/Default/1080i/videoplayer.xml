@@ -12,7 +12,6 @@
 		</control>
 		<!-- POV Logo -->
 		<control type="group">
-			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 			<control type="image">
 				<left>35</left>
 				<top>20</top>
@@ -32,11 +31,12 @@
 				<aligny>center</aligny>
 				<label>[UPPERCASE]Press BACK to Exit[/UPPERCASE]</label>
 			</control>
+			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 		</control>
 		<control type="progress" id="5000">
 			<description>Progressbar</description>
-			<top>1040</top>
 			<left>50</left>
+			<top>1040</top>
 			<width>1820</width>
 			<height>20</height>
 			<info>Player.Progress</info>

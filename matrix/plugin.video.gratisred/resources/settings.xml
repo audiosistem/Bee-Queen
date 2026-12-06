@@ -203,6 +203,7 @@
         <setting id="provider.bnwmovies_com" type="bool" label="provider.bnwmovies_com" default="true" />
         <setting id="provider.bstsrs_one" type="bool" label="provider.bstsrs_one (FlareSolverr)" default="true" />
         <setting id="provider.cinejoy" type="bool" label="provider.cinejoy" default="true" />
+        <setting id="provider.cineruv" type="bool" label="provider.cineruv" default="true" />
         <setting id="provider.cinetaro" type="bool" label="provider.cinetaro" default="true" />
         <setting id="provider.dulo" type="bool" label="provider.dulo" default="true" />
         <setting id="provider.fmovie_core_sites" type="bool" label="provider.fmovie_core_sites (MoviesFree / Ghostplayer)" default="true" />
@@ -217,7 +218,7 @@
         <setting id="provider.movieuniverse" type="bool" label="provider.movieuniverse" default="true" />
         <setting id="provider.myvideolinks_net" type="bool" label="provider.myvideolinks_net" default="true" />
         <setting id="provider.naijavault_com" type="bool" label="provider.naijavault_com" default="true" />
-        <setting id="provider.plaviohd" type="bool" label="provider.plaviohd (PlavioHD / CNCVerse)" default="true" />
+        <setting id="provider.plaviohd" type="bool" label="provider.plaviohd (PlavioHD / CNCVerse / Flix-Streams)" default="true" />
         <setting id="provider.projectfreetv_cyou" type="bool" label="provider.projectfreetv_cyou (FlareSolverr)" default="true" />
         <setting id="provider.rivestream" type="bool" label="provider.rivestream" default="true" />
         <setting id="provider.seriesloaded_ng" type="bool" label="provider.seriesloaded_ng" default="true" />

@@ -28,7 +28,7 @@ class RealDebridAPI:
 	defaults_to_cloud = True
 
 	def __init__(self):
-		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or 10)
+		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or timeout)
 		self.token = kodi_utils.get_setting('rd.token')
 
 	def api(self, method, path, **kwargs):
@@ -39,7 +39,7 @@ class RealDebridAPI:
 			response.request.headers['Authorization'] = 'Bearer %s' % self.token
 			response = session.send(response.request, timeout=self.timeout)
 		if not response.ok: kodi_utils.logger('', f"{__name__}, {response.reason}\n{response.url}")
-		if bool(response.content) and 'json' in response.headers.get('Content-Type', ''):
+		if 'json' in response.headers.get('Content-Type', '') and bool(response.content):
 			return response.json()
 		return response
 
@@ -64,12 +64,12 @@ class RealDebridAPI:
 
 	def days_remaining(self):
 		from datetime import datetime
-		try:
-			account_info = self.account_info()
-			expires = datetime.fromisoformat(account_info['expiration'].replace('Z', '+00:00'))
-			days = (expires.astimezone().date() - datetime.today().date()).days
-		except: days = None
-		return days
+		account_info = self.account_info()
+		if not account_info or not account_info.get('expiration'): return
+		now = datetime.now().astimezone()
+		expires = datetime.fromisoformat(account_info['expiration'].replace('Z', '+00:00'))
+		expires = expires.astimezone(now.tzinfo)
+		return (expires.date() - now.date()).days
 
 	def account_info(self):
 		path = '/rest/1.0/user'

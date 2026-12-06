@@ -100,23 +100,24 @@ def info_tagger(listitem, meta=None):
 		except: pass
 	return infotag
 
-def movie_meta(id_type, media_id, user_info, current_date):
-	if id_type == 'trakt_dict':
-		if media_id.get('tmdb'): id_type, media_id = 'tmdb_id', media_id['tmdb']
-		elif media_id.get('imdb'): id_type, media_id = 'imdb_id', media_id['imdb']
+def movie_meta(media_obj, user_info, current_date):
+	if 'movie' in media_obj:
+		if media_obj['movie']['ids'].get('tmdb'):
+			id_type, media_id = 'tmdb_id', media_obj['movie']['ids']['tmdb']
+		elif media_obj['movie']['ids'].get('imdb'):
+			id_type, media_id = 'imdb_id', media_obj['movie']['ids']['imdb']
 		else: id_type, media_id = None, None
+	else: id_type, media_id = 'tmdb_id', media_obj['id']
 	if media_id is None: return {}
 	metacache = MetaCache()
 	metacache_get, metacache_set = metacache.get, metacache.set
 	meta = metacache_get('movie', id_type, media_id)
 	if meta: return meta
 	try:
-		if id_type == 'tmdb_id' or id_type == 'imdb_id':
-			data = tmdb_api.movie_details(media_id, user_info['language'])
-		else:
+		if id_type not in ('tmdb_id', 'imdb_id'):
 			external_result = tmdb_api.movie_external_id(id_type, media_id)
-			if not external_result: data = None
-			else: data = tmdb_api.movie_details(external_result['id'], user_info['language'])
+			media_id = external_result['id'] if external_result else None
+		data = tmdb_api.movie_details(media_id, user_info['language']) if media_id else None
 		if not data or data.get('success', True) is False:
 			if id_type == 'tmdb_id': meta = {'blank_entry': True, 'tmdb_id': media_id, 'imdb_id': 'tt0000000', 'tvdb_id': '0000000'}
 			else: meta = {'blank_entry': True, 'tmdb_id': '0000000', 'imdb_id': media_id, 'tvdb_id': '0000000'}
@@ -125,84 +126,99 @@ def movie_meta(id_type, media_id, user_info, current_date):
 		if user_info['language'] != 'en' and data['overview'] in empty_value_check:
 			eng_all_trailers = english_trailers(tmdb_api.movie_details, data)
 			if eng_all_trailers: data['videos']['results'] = eng_all_trailers
-#		meta = build_movie_meta(data, user_info)
-		parser = TmdbParser(data, user_info)
-		writer, director = parser.get_crew()
-		country, country_codes = parser.get_country_codes()
-		title = parser.get_text(('title', 'original_title'))
-		premiered = parser.get_text('release_date')
-		year = next(iter(premiered.split('-')), '')
-		logos = data.get('images', {}).get('logos', [])
-		logo_path = next((i['file_path'] for i in logos if i.get('file_path', '').endswith('png')), None)
-		videos = data.get('videos', {}).get('results', [])
-		belongs_to_collection = data.get('belongs_to_collection')
-		if belongs_to_collection:
-			ei_collection_name, ei_collection_id = belongs_to_collection['name'], belongs_to_collection['id']
-		else: ei_collection_name, ei_collection_id = None, None
-		extra_info = {
-			'status': data.get('status', 'N/A'),
-			'budget': '${:,}'.format(data.get('budget', 0)),
-			'revenue': '${:,}'.format(data.get('revenue', 0)),
-			'homepage': data.get('homepage', 'N/A'),
-			'collection_name': ei_collection_name,
-			'collection_id': ei_collection_id
-		}
-		meta = {
-			'tmdb_id': data.get('id') or '',
-			'tvdb_id': '',
-			'imdb_id': data.get('imdb_id') or '',
-			'imdbnumber': data.get('imdb_id') or '',
-			'mediatype': parser.mediatype,
-			'meta_language': parser.lang,
-			'rootname': f"{title} ({year})",
-			'title': title,
-			'original_title': parser.get_text('original_title'),
-			'english_title': parser.get_english_title('title'),
-			'alternative_titles': parser.get_alternative_titles('titles'),
-			'premiered': premiered,
-			'year': year,
-			'tagline': parser.get_text('tagline'),
-			'plot': parser.get_text('overview'),
-			'mpaa': parser.get_mpaa('release_dates', user_info['mpaa_region']),
-			'studio': parser.get_studio(),
-			'director': director,
-			'writer': writer,
-			'genre': ', '.join([i['name'] for i in data.get('genres', [])]),
-			'duration': data.get('runtime', 0) * 60,
-			'rating': data.get('vote_average', 0.0),
-			'votes': data.get('vote_count', 0),
-			'clearlogo': parser.get_image('logo', logo_path),
-			'poster': parser.get_image('poster', data.get('poster_path')),
-			'fanart': parser.get_image('fanart', data.get('backdrop_path')),
-			'trailer': parser.get_trailer(videos),
-			'country': country,
-			'country_codes': country_codes,
-			'extra_info': extra_info,
-			'all_trailers': videos,
-			'cast': parser.get_cast()
-		}
+		meta = build_movie_meta(data, user_info)
 		metacache_set('movie', id_type, meta, movie_expiry(current_date, meta))
 	except: pass
 	return meta
 
-def tvshow_meta(id_type, media_id, user_info, current_date):
-	if id_type == 'trakt_dict':
-		if media_id.get('tmdb'): id_type, media_id = 'tmdb_id', media_id['tmdb']
-		elif media_id.get('imdb'): id_type, media_id = 'imdb_id', media_id['imdb']
-		elif media_id.get('tvdb'): id_type, media_id = 'tvdb_id', media_id['tvdb']
+def build_movie_meta(data, user_info):
+	parser = TmdbParser(data, user_info)
+	writer, director = parser.get_crew()
+	country, country_codes = parser.get_country_codes()
+	title = parser.get_text(('title', 'original_title'))
+	premiered = parser.get_text('release_date')
+	year = next(iter(premiered.split('-')), '')
+	logos = data.get('images', {}).get('logos', [])
+	logo_path = next((i['file_path'] for i in logos if i.get('file_path', '').endswith('png')), None)
+	videos = data.get('videos', {}).get('results', [])
+	belongs_to_collection = data.get('belongs_to_collection')
+	if belongs_to_collection:
+		ei_collection_name, ei_collection_id = belongs_to_collection['name'], belongs_to_collection['id']
+	else: ei_collection_name, ei_collection_id = None, None
+	extra_info = {
+		'status': data.get('status', 'N/A'),
+		'budget': '${:,}'.format(data.get('budget', 0)),
+		'revenue': '${:,}'.format(data.get('revenue', 0)),
+		'homepage': data.get('homepage', 'N/A'),
+		'collection_name': ei_collection_name,
+		'collection_id': ei_collection_id
+	}
+	return {
+		'tmdb_id': data.get('id') or '',
+		'tvdb_id': '',
+		'imdb_id': data.get('imdb_id') or '',
+		'imdbnumber': data.get('imdb_id') or '',
+		'mediatype': parser.mediatype,
+		'meta_language': parser.lang,
+		'rootname': f"{title} ({year})",
+		'title': title,
+		'original_title': parser.get_text('original_title'),
+		'english_title': parser.get_english_title('title'),
+		'alternative_titles': parser.get_alternative_titles('titles'),
+		'premiered': premiered,
+		'year': year,
+		'tagline': parser.get_text('tagline'),
+		'plot': parser.get_text('overview'),
+		'mpaa': parser.get_mpaa('release_dates', user_info['mpaa_region']),
+		'studio': parser.get_studio(),
+		'director': director,
+		'writer': writer,
+		'genre': ', '.join(i['name'] for i in data.get('genres', [])),
+		'duration': data.get('runtime', 0) * 60,
+		'rating': data.get('vote_average', 0.0),
+		'votes': data.get('vote_count', 0),
+		'clearlogo': parser.get_image('logo', logo_path),
+		'poster': parser.get_image('poster', data.get('poster_path')),
+		'fanart': parser.get_image('fanart', data.get('backdrop_path')),
+		'trailer': parser.get_trailer(videos),
+		'country': country,
+		'country_codes': country_codes,
+		'extra_info': extra_info,
+		'all_trailers': videos,
+		'cast': parser.get_cast()
+	}
+
+def movie_expiry(current_date, meta):
+	try:
+		premiered = jsondate_to_datetime(meta['premiered']).date()
+		difference = subtract_dates(current_date, premiered)
+		if difference < 0: expiration = abs(difference) + 1
+		elif difference <= 14: expiration = EXPIRES_7_DAYS
+		elif difference <= 30: expiration = EXPIRES_14_DAYS
+		else: expiration = EXPIRES_182_DAYS
+	except: return EXPIRES_7_DAYS
+	return max(expiration, EXPIRES_7_DAYS)
+
+def tvshow_meta(media_obj, user_info, current_date):
+	if 'show' in media_obj:
+		if media_obj['show']['ids'].get('tmdb'):
+			id_type, media_id = 'tmdb_id', media_obj['show']['ids']['tmdb']
+		elif media_obj['show']['ids'].get('imdb'):
+			id_type, media_id = 'imdb_id', media_obj['show']['ids']['imdb']
+		elif media_obj['show']['ids'].get('tvdb'):
+			id_type, media_id = 'tvdb_id', media_obj['show']['ids']['tvdb']
 		else: id_type, media_id = None, None
+	else: id_type, media_id = 'tmdb_id', media_obj['id']
 	if media_id is None: return {}
 	metacache = MetaCache()
 	metacache_get, metacache_set = metacache.get, metacache.set
 	meta = metacache_get('tvshow', id_type, media_id)
 	if meta: return _adjust_total_aired_eps(meta, current_date)
 	try:
-		if id_type == 'tmdb_id':
-			data = tmdb_api.tvshow_details(media_id, user_info['language'])
-		else:
+		if id_type != 'tmdb_id':
 			external_result = tmdb_api.tvshow_external_id(id_type, media_id)
-			if not external_result: data = None
-			else: data = tmdb_api.tvshow_details(external_result['id'], user_info['language'])
+			media_id = external_result['id'] if external_result else None
+		data = tmdb_api.tvshow_details(media_id, user_info['language'])
 		if not data or data.get('success', True) is False:
 			if id_type == 'tmdb_id': meta = {'blank_entry': True, 'tmdb_id': media_id, 'imdb_id': 'tt0000000', 'tvdb_id': '0000000'}
 			elif id_type == 'imdb_id': meta = {'blank_entry': True, 'tmdb_id': '0000000', 'imdb_id': media_id, 'tvdb_id': '0000000'}
@@ -212,79 +228,91 @@ def tvshow_meta(id_type, media_id, user_info, current_date):
 		if user_info['language'] != 'en' and data['overview'] in empty_value_check:
 			eng_all_trailers = english_trailers(tmdb_api.tvshow_details, data)
 			if eng_all_trailers: data['videos']['results'] = eng_all_trailers
-#		meta = build_tvshow_meta(data, user_info)
-		parser = TmdbParser(data, user_info)
-		writer, director = parser.get_crew()
-		country, country_codes = parser.get_country_codes()
-		title = parser.get_text(('name', 'original_name'))
-		premiered = parser.get_text('first_air_date')
-		year = next(iter(premiered.split('-')), '')
-		logos = data.get('images', {}).get('logos', [])
-		logo_path = next((i['file_path'] for i in logos if i.get('file_path', '').endswith('png')), None)
-		videos = data.get('videos', {}).get('results', [])
-		season_data = data.get('seasons')
-		total_aired_eps = data.get('number_of_episodes')
-		status = data.get('status', 'N/A')
-		try:
-			created_by = data.get('created_by', [])
-			ei_created_by = ', '.join([i['name'] for i in created_by])
-		except: ei_created_by = 'N/A'
-		try:
-			ei_last_ep = data.get('last_episode_to_air')
-			if ei_last_ep and status not in finished_show_check:
-				aired_eps = [i['episode_count'] for i in season_data if 0 < i['season_number'] < ei_last_ep['season_number']]
-				total_aired_eps = ei_last_ep['episode_number'] + sum(aired_eps)
-		except: ei_last_ep = {}
-		extra_info = {
-			'status': status,
-			'type': data.get('status', 'N/A'),
-			'homepage': data.get('homepage', 'N/A'),
-			'created_by': ei_created_by,
-			'next_episode_to_air': data.get('next_episode_to_air'),
-			'last_episode_to_air': ei_last_ep
-		}
-		meta = {
-			'tmdb_id': data.get('id') or '',
-			'tvdb_id': data.get('external_ids', {}).get('tvdb_id') or '',
-			'imdb_id': data.get('external_ids', {}).get('imdb_id') or '',
-			'imdbnumber': data.get('external_ids', {}).get('imdb_id') or '',
-			'mediatype': parser.mediatype,
-			'meta_language': parser.lang,
-			'rootname': f"{title} ({year})",
-			'title': title,
-			'tvshowtitle': title, # tvshow
-			'original_title': parser.get_text('original_name'),
-			'english_title': parser.get_english_title('name'),
-			'alternative_titles': parser.get_alternative_titles('results'),
-			'status': status, # tvshow
-			'total_aired_eps': total_aired_eps, # tvshow
-			'total_seasons': data.get('number_of_seasons'), # tvshow
-			'premiered': premiered,
-			'year': year,
-			'tagline': parser.get_text('tagline'),
-			'plot': parser.get_text('overview'),
-			'mpaa': parser.get_mpaa('content_ratings', user_info['mpaa_region']),
-			'studio': parser.get_studio(),
-			'director': director,
-			'writer': writer,
-			'genre': ', '.join([i['name'] for i in data.get('genres', [])]),
-			'duration': max(data.get('episode_run_time') or [0]) * 60,
-			'rating': data.get('vote_average', 0.0),
-			'votes': data.get('vote_count', 0),
-			'clearlogo': parser.get_image('logo', logo_path),
-			'poster': parser.get_image('poster', data.get('poster_path')),
-			'fanart': parser.get_image('fanart', data.get('backdrop_path')),
-			'trailer': parser.get_trailer(videos),
-			'country': country,
-			'country_codes': country_codes,
-			'extra_info': extra_info,
-			'all_trailers': videos,
-			'cast': parser.get_cast(),
-			'season_data': season_data # tvshow
-		}
+		meta = build_tvshow_meta(data, user_info)
 		metacache_set('tvshow', id_type, meta, tvshow_expiry(current_date, meta))
 	except: pass
 	return _adjust_total_aired_eps(meta, current_date)
+
+def build_tvshow_meta(data, user_info):
+	parser = TmdbParser(data, user_info)
+	writer, director = parser.get_crew()
+	country, country_codes = parser.get_country_codes()
+	title = parser.get_text(('name', 'original_name'))
+	premiered = parser.get_text('first_air_date')
+	year = next(iter(premiered.split('-')), '')
+	logos = data.get('images', {}).get('logos', [])
+	logo_path = next((i['file_path'] for i in logos if i.get('file_path', '').endswith('png')), None)
+	videos = data.get('videos', {}).get('results', [])
+	season_data = data.get('seasons')
+	total_aired_eps = data.get('number_of_episodes')
+	status = data.get('status', 'N/A')
+	try:
+		created_by = data.get('created_by', [])
+		ei_created_by = ', '.join(i['name'] for i in created_by)
+	except: ei_created_by = 'N/A'
+	try:
+		ei_last_ep = data.get('last_episode_to_air')
+		if ei_last_ep and status not in finished_show_check:
+			aired_eps = [i['episode_count'] for i in season_data if 0 < i['season_number'] < ei_last_ep['season_number']]
+			total_aired_eps = ei_last_ep['episode_number'] + sum(aired_eps)
+	except: ei_last_ep = {}
+	extra_info = {
+		'status': status,
+		'type': data.get('status', 'N/A'),
+		'homepage': data.get('homepage', 'N/A'),
+		'created_by': ei_created_by,
+		'next_episode_to_air': data.get('next_episode_to_air'),
+		'last_episode_to_air': ei_last_ep
+	}
+	return {
+		'tmdb_id': data.get('id') or '',
+		'tvdb_id': data.get('external_ids', {}).get('tvdb_id') or '',
+		'imdb_id': data.get('external_ids', {}).get('imdb_id') or '',
+		'imdbnumber': data.get('external_ids', {}).get('imdb_id') or '',
+		'mediatype': parser.mediatype,
+		'meta_language': parser.lang,
+		'rootname': f"{title} ({year})",
+		'title': title,
+		'tvshowtitle': title, # tvshow
+		'original_title': parser.get_text('original_name'),
+		'english_title': parser.get_english_title('name'),
+		'alternative_titles': parser.get_alternative_titles('results'),
+		'status': status, # tvshow
+		'total_aired_eps': total_aired_eps, # tvshow
+		'total_seasons': data.get('number_of_seasons'), # tvshow
+		'premiered': premiered,
+		'year': year,
+		'tagline': parser.get_text('tagline'),
+		'plot': parser.get_text('overview'),
+		'mpaa': parser.get_mpaa('content_ratings', user_info['mpaa_region']),
+		'studio': parser.get_studio(),
+		'director': director,
+		'writer': writer,
+		'genre': ', '.join(i['name'] for i in data.get('genres', [])),
+		'duration': max(data.get('episode_run_time') or [0]) * 60,
+		'rating': data.get('vote_average', 0.0),
+		'votes': data.get('vote_count', 0),
+		'clearlogo': parser.get_image('logo', logo_path),
+		'poster': parser.get_image('poster', data.get('poster_path')),
+		'fanart': parser.get_image('fanart', data.get('backdrop_path')),
+		'trailer': parser.get_trailer(videos),
+		'country': country,
+		'country_codes': country_codes,
+		'extra_info': extra_info,
+		'all_trailers': videos,
+		'cast': parser.get_cast(),
+		'season_data': season_data # tvshow
+	}
+
+def tvshow_expiry(current_date, meta):
+	try:
+		extra_info = meta['extra_info']
+		if extra_info['status'] in finished_show_check: return EXPIRES_182_DAYS
+		next_episode_to_air = jsondate_to_datetime(extra_info['next_episode_to_air']['air_date']).date()
+		expiration = subtract_dates(next_episode_to_air, current_date)
+		expiration = max(expiration, 0) + 1
+	except: return EXPIRES_4_DAYS
+	return expiration
 
 def _adjust_total_aired_eps(meta, current_date):
 	try: meta['total_aired_eps'] += meta['extra_info']['next_episode_to_air']['air_date'] == str(current_date)
@@ -336,7 +364,7 @@ def season_episodes_meta(season, meta, user_info):
 				except: pass
 			crew = ep_data_get('crew')
 			if crew:
-				try: writer = ', '.join([i['name'] for i in crew if i['job'] in writer_credits])
+				try: writer = ', '.join(i['name'] for i in crew if i['job'] in writer_credits)
 				except: pass
 				try: director = [i['name'] for i in crew if i['job'] == 'Director'][0]
 				except: pass
@@ -378,27 +406,6 @@ def english_trailers(function, data):
 			eng_all_trailers = eng_data['videos']['results']
 			if eng_all_trailers: return eng_all_trailers
 	return None
-
-def movie_expiry(current_date, meta):
-	try:
-		premiered = jsondate_to_datetime(meta['premiered']).date()
-		difference = subtract_dates(current_date, premiered)
-		if difference < 0: expiration = abs(difference) + 1
-		elif difference <= 14: expiration = EXPIRES_7_DAYS
-		elif difference <= 30: expiration = EXPIRES_14_DAYS
-		else: expiration = EXPIRES_182_DAYS
-	except: return EXPIRES_7_DAYS
-	return max(expiration, EXPIRES_7_DAYS)
-
-def tvshow_expiry(current_date, meta):
-	try:
-		extra_info = meta['extra_info']
-		if extra_info['status'] in finished_show_check: return EXPIRES_182_DAYS
-		next_episode_to_air = jsondate_to_datetime(extra_info['next_episode_to_air']['air_date']).date()
-		expiration = subtract_dates(next_episode_to_air, current_date)
-		expiration = max(expiration, 0) + 1
-	except: return EXPIRES_4_DAYS
-	return expiration
 
 def get_title(meta):
 	if 'custom_title' in meta: return meta['custom_title']
@@ -442,13 +449,13 @@ class TmdbParser:
 
 	def get_image(self, key_type, path):
 		if not path: return ''
-		return tmdb_api.tmdb_image_base % (self.res[key_type], path)
+		return tmdb_image_base % (self.res[key_type], path)
 
 	def get_crew(self):
 		writer, director = '', ''
 		crew = self.data.get('credits', {}).get('crew', [])
 		if crew:
-			writer = ', '.join([i['name'] for i in crew if i.get('job') in writer_credits])
+			writer = ', '.join(i['name'] for i in crew if i.get('job') in writer_credits)
 			directors = [i['name'] for i in crew if i.get('job') == 'Director']
 			director = directors[0] if directors else ''
 		return writer, director

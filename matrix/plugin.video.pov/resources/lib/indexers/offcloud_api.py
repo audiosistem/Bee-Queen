@@ -13,7 +13,7 @@ class OffcloudAPI:
 	defaults_to_cloud = False
 
 	def __init__(self):
-		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or 10)
+		self.timeout = int(kodi_utils.get_setting('scrapers_timeout') or timeout)
 		self.token = kodi_utils.get_setting('oc.token')
 
 	def api(self, method, path, **kwargs):
@@ -21,7 +21,7 @@ class OffcloudAPI:
 		try: response = session.request(method, base_url + path, **kwargs, headers=headers, timeout=self.timeout)
 		except session.CUSTOM_ERRORS: return kodi_utils.notification('timeout: %s' % __name__)
 		if not response.ok: kodi_utils.logger('', f"{__name__}, {response.reason}\n{response.url}")
-		if bool(response.content) and 'json' in response.headers.get('Content-Type', ''):
+		if 'json' in response.headers.get('Content-Type', '') and bool(response.content):
 			return response.json()
 		return response.text
 
@@ -30,12 +30,10 @@ class OffcloudAPI:
 
 	def days_remaining(self):
 		from datetime import date
-		try:
-			account_info = self.account_info()
-			expires = date.fromisoformat(account_info['expiration_date'])
-			days = (expires - date.today()).days
-		except: days = None
-		return days
+		account_info = self.account_info()
+		if not account_info or not account_info.get('expiration_date'): return
+		expires = date.fromisoformat(account_info['expiration_date'])
+		return (expires - date.today()).days
 
 	def account_info(self):
 		path = '/api/account/info'

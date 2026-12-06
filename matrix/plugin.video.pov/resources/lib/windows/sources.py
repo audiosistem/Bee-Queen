@@ -85,7 +85,7 @@ class SourceResults(BaseDialog):
 			elif 'results_info' in choice:
 				self.open_info_window(chosen_listitem)
 			elif 'seekable_easynews' in choice:
-				link = Source(source, self.meta).resolve_internal_sources(True)
+				link = Source(source, self.meta).resolve_internal_sources(seekable=True)
 				if link is None: return
 				self.selected = ('play', {**source, 'unrestricted_link': link})
 				return self.close()

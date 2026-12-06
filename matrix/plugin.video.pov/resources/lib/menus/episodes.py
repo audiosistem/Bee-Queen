@@ -47,7 +47,7 @@ class Episodes:
 	def build_episode_content(self, position, ep_data):
 		try:
 			ep_data_get = ep_data.get
-			meta = tvshow_meta('trakt_dict', ep_data_get('media_ids'), self.meta_user_info, self.current_date)
+			meta = tvshow_meta(ep_data, self.meta_user_info, self.current_date)
 			meta_get = meta.get
 			if not meta: return
 			if self.list_type.startswith('next_episode'):
@@ -120,18 +120,18 @@ class Episodes:
 			if not unaired:
 				if progress != '0' or resumetime != '0': cm_append((
 					self.cm_sort['mark'], clearprog_str, run_plugin % build_url({
-						'mode': 'watched_unwatched_erase_bookmark', 'mediatype': 'episode',
-						'tmdb_id': tmdb_id, 'season': season, 'episode': episode, 'refresh': 'true'
+						'mode': 'erase_bookmark', 'mediatype': 'episode', 'refresh': 'true',
+						'tmdb_id': tmdb_id, 'season': season, 'episode': episode
 				})))
 				if playcount: cm_append((
 					self.cm_sort['mark'], unwatched_str % self.watched_title, run_plugin % build_url({
-						'mode': 'mark_as_watched_unwatched_episode', 'action': 'mark_as_unwatched', 'year': year,
-						'tmdb_id': tmdb_id, 'tvdb_id': tvdb_id, 'season': season, 'episode': episode, 'title': title
+						'mode': 'mark_episode', 'action': 'mark_as_unwatched', 'year': year, 'title': title,
+						'tmdb_id': tmdb_id, 'tvdb_id': tvdb_id, 'season': season, 'episode': episode
 				})))
 				else: cm_append((
 					self.cm_sort['mark'], watched_str % self.watched_title, run_plugin % build_url({
-						'mode': 'mark_as_watched_unwatched_episode', 'action': 'mark_as_watched', 'year': year,
-						'tmdb_id': tmdb_id, 'tvdb_id': tvdb_id, 'season': season, 'episode': episode,  'title': title
+						'mode': 'mark_episode', 'action': 'mark_as_watched', 'year': year, 'title': title,
+						'tmdb_id': tmdb_id, 'tvdb_id': tvdb_id, 'season': season, 'episode': episode
 				})))
 			if self.watched_indicators == 1: cm_append((
 				self.cm_sort['trakt'], traktmanager_str, run_plugin % build_url({
@@ -201,7 +201,7 @@ class Menu(Episodes):
 		return self.items
 
 	def run(self):
-		__handle__ = int(kodi_utils.argv1())
+		handle = int(kodi_utils.argv1())
 		params_get = self.params.get
 		view_type, content_type = 'view.episodes_lists', 'episodes'
 		sort_type, category = 'unsorted', ls(params_get('name'))
@@ -215,11 +215,11 @@ class Menu(Episodes):
 			'anime_calendar': self._setup_anime_calendar
 		}.items() if key in mode), None)
 		if callable(func): func(params_get)
-		if self.list: kodi_utils.add_items(__handle__, self.worker())
-		kodi_utils.set_category(__handle__, category)
-		kodi_utils.set_sort_method(__handle__, sort_type)
-		kodi_utils.set_content(__handle__, content_type)
-		kodi_utils.end_directory(__handle__, False)
+		if self.list: kodi_utils.add_items(handle, self.worker())
+		kodi_utils.set_category(handle, category)
+		kodi_utils.set_sort_method(handle, sort_type)
+		kodi_utils.set_content(handle, content_type)
+		kodi_utils.end_directory(handle, False)
 		kodi_utils.set_view_mode(view_type, content_type, self.is_widget)
 		if not self.is_widget and self.list_type == 'trakt_calendar' and self.calendar_focus_today:
 			current_date = str(self.current_date)
@@ -247,13 +247,13 @@ class Menu(Episodes):
 		self.nextep_unaired_color = nextep_disp_settings['unaired_color']
 		if self.watched_indicators not in (1, 2) or not self.nextep_settings['include_unwatched']: return
 		def _process(item):
-			if not isinstance(item, dict): return {}
-			if 'media_ids' in item: return item['media_ids']
-			return {'tmdb': item.get('id'), 'imdb': item.get('imdb_id')}
+			if not isinstance(item, dict): return None
+			if 'show' in item: return item['show']['ids'].get('tmdb')
+			return item.get('id')
 		try:
 			if self.watched_indicators == 1: items = trakt_fetch_collection_watchlist('watchlist', 'tvshow')
 			if self.watched_indicators == 2: items = mdblist_watchlist('shows', 'all')
-			self.list.extend({'media_ids': _process(i), 'season': 1, 'episode': 0, 'unwatched': True} for i in items)
+			self.list.extend({'id': _process(i), 'season': 1, 'episode': 0, 'unwatched': True} for i in items)
 		except: pass
 
 	def _setup_calendar_display(self):

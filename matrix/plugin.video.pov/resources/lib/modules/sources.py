@@ -98,7 +98,7 @@ class Sources:
 		self.scraper_processor.activate_internal(False)
 		if self.providers:
 			threads = ((self.activate_providers, (i[0], i[1], False), i[2]) for i in self.providers)
-			self.threads.extend([Thread(target=i[0], args=i[1], name=i[2]) for i in threads])
+			self.threads.extend(Thread(target=i[0], args=i[1], name=i[2]) for i in threads)
 			for i in self.threads: i.start()
 		self.scraper_processor.activate_external()
 		if self.external_providers or self.background:
@@ -112,7 +112,7 @@ class Sources:
 		self.scraper_processor.activate_internal(True)
 		if not self.prescrape_scrapers: return []
 		threads = ((self.activate_providers, (i[0], i[1], True), i[2]) for i in self.prescrape_scrapers)
-		self.prescrape_threads.extend([Thread(target=i[0], args=i[1], name=i[2]) for i in threads])
+		self.prescrape_threads.extend(Thread(target=i[0], args=i[1], name=i[2]) for i in threads)
 		for i in self.prescrape_threads: i.start()
 		self.remove_scrapers.extend(i[2] for i in self.prescrape_scrapers)
 		if self.background: [i.join() for i in self.prescrape_threads]
@@ -363,7 +363,7 @@ class MetaBuilder:
 	def get_meta(self, source):
 		meta_user_info, current_date = settings.metadata_user_info(), get_datetime()
 		if source.mediatype == 'episode':
-			meta = tvshow_meta('tmdb_id', source.tmdb_id, meta_user_info, current_date)
+			meta = tvshow_meta({'id': source.tmdb_id}, meta_user_info, current_date)
 			try:
 				episodes_data = season_episodes_meta(source.season, meta, meta_user_info)
 				ep_data = next((i for i in episodes_data if i['episode'] == int(source.episode)))
@@ -372,7 +372,7 @@ class MetaBuilder:
 					'ep_name': ep_data['title'], 'premiered': ep_data['premiered'], 'plot': ep_data['plot']
 				})
 			except: pass
-		else: meta = movie_meta('tmdb_id', source.tmdb_id, meta_user_info, current_date)
+		else: meta = movie_meta({'id': source.tmdb_id}, meta_user_info, current_date)
 		return meta
 
 	def make_alias_dict(self, meta, title):
@@ -435,19 +435,19 @@ class ScraperProcessor:
 			return notification(32130) if ''.join(self.source.active_internal_scrapers) == 'external' else None
 #		if not self.source.debrid_torrent_enabled: self.source.exclude_list.extend(scraper_names('torrents'))
 		external_providers = pov_sources(ret_all=self.source.disabled_ignored)
-		self.source.external_providers.extend([
+		self.source.external_providers.extend(
 			i for i in external_providers if i[0] not in self.source.exclude_list
 			and (i[1].hasEpisodes if self.source.mediatype == 'episode' else i[1].hasMovies)
-		])
+		)
 		if self.source.mediatype != 'episode': return
 		self.source.external_providers = [(i[0], i[1], '') for i in self.source.external_providers]
 		season_packs, show_packs = pack_enable_check(self.source.meta, self.source.season, self.source.episode)
 		if not season_packs: return
 		pack_capable = [i for i in self.source.external_providers if i[1].pack_capable]
 		if pack_capable:
-			self.source.external_providers.extend([(i[0], i[1], season_display) for i in pack_capable])
+			self.source.external_providers.extend((i[0], i[1], season_display) for i in pack_capable)
 		if pack_capable and show_packs:
-			self.source.external_providers.extend([(i[0], i[1], show_display) for i in pack_capable])
+			self.source.external_providers.extend((i[0], i[1], show_display) for i in pack_capable)
 
 class ResultsProcessor:
 	def __init__(self, source_instance):
@@ -563,7 +563,7 @@ class ResultsProcessor:
 	def sort_first(self, results):
 		try:
 			sort_first_scrapers = []
-			sort_first_scrapers.extend([i for i in self.source.all_scrapers if i in cloud_scrapers and sort_to_top(i)])
+			sort_first_scrapers.extend(i for i in self.source.all_scrapers if i in cloud_scrapers and sort_to_top(i))
 			if not sort_first_scrapers: return results
 			sort_first = [i for i in results if i['scrape_provider'] in sort_first_scrapers]
 			sort_first.sort(key=lambda k: k['quality_rank'])

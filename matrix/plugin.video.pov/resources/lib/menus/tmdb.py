@@ -170,15 +170,16 @@ class TmdbListBuilder(list_helper.BaseMediaListBuilder):
 	def fetch_results(self):
 		return tmdb_api.list_details(self.list_id)
 
-	def process_media_types(self, queue, process_list):
-		movies, tvshows = Movies({'id_type': 'tmdb_id'}), TVShows({'id_type': 'tmdb_id'})
-		for idx, tag in enumerate(process_list, 1):
-			mtype = tag['media_type']
-			if   mtype == 'movie':
-				queue.put((movies.build_movie_content, idx, tag['id']))
-			elif mtype == 'tv':
-				queue.put((tvshows.build_tvshow_content, idx, tag['id']))
-		return {'movies': movies, 'tvshows': tvshows}
+	def process_media_types(self, process_list, tpe):
+		movies, tvshows = Movies({}), TVShows({})
+		results = {'movies': movies, 'tvshows': tvshows}
+		for idx, media_obj in enumerate(process_list, 1):
+			mediatype = media_obj['media_type']
+			if   mediatype == 'movie':
+				tpe.submit(movies.build_movie_content, idx, media_obj)
+			elif mediatype == 'tv':
+				tpe.submit(tvshows.build_tvshow_content, idx, media_obj)
+		return results
 
 class TmdbManager(list_helper.BaseListManager):
 	setting_key = 'tmdb.token'

@@ -952,7 +952,7 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.1.9" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.2.0" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <requires>
         <import addon="script.gratisred.artwork" version="1.0.7" />
         <import addon="script.module.kodi-six" />
@@ -969,7 +969,7 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
     <extension point="xbmc.python.pluginsource" library="main.py">
         <provides>video</provides>
     </extension>
-    <extension library="service.py" point="xbmc.service" start="startup" />
+    
     <extension point="xbmc.addon.metadata">
         <summary lang="en">Free and non-Debrid Movies, TV Shows and Anime</summary>
         <description lang="en">For more links, go to:[CR][CR]* Tools &gt; Settings &gt; Provider Settings &gt; Enable ALL Providers &gt; OK[CR][CR]* Tools &gt; Settings &gt; Playback Settings &gt; disable Remove Duplicate Sources &gt; OK</description>
@@ -980,10 +980,12 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-12-04
-[B]- Summary of v2.1.9 (see Tools &gt; Changelog for the detail):[/B]
- * Sources: a Cloudflare link with an expired signature is left off the list
- * Python 3.15: playback finds sources</news>
+        <news>2026-12-05
+[B]- Summary of v2.2.0 (see Tools &gt; Changelog for the detail):[/B]
+ * Playback: a Trakt or Cloudflare refusal no longer holds Preparing Sources or a Trakt list
+ * Playback: a link that opens with no picture tries the next source
+ * Sources: Cineruv movies and episodes, and a fresh link when playback opens
+ * Sources: Flix-Streams on movies. Episodes stay with PlavioHD and CNCVerse</news>
         <assets>
             <icon>resources/images/icon.png</icon>
             <fanart>resources/images/fanart.jpg</fanart>
@@ -1330,7 +1332,7 @@ In addition to what livestreams allowed you to do, you can now,
             <fanart>fanart.jpg</fanart>
         </assets>
   </extension>
-</addon><addon id="plugin.video.pov" version="6.12.03" name="POV" provider-name="kodifitzwell">
+</addon><addon id="plugin.video.pov" version="6.12.04" name="POV" provider-name="kodifitzwell">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0" />
 		<import addon="script.module.requests" />
@@ -1338,7 +1340,7 @@ In addition to what livestreams allowed you to do, you can now,
 	<extension point="xbmc.python.pluginsource" library="resources/lib/router.py">
 		<provides>video</provides>
 	</extension>
-	
+	<extension point="xbmc.service" library="resources/lib/service.py" />
 	<extension point="xbmc.python.module" library="lib/" />
 	<extension point="xbmc.addon.metadata">
 		<reuselanguageinvoker>true</reuselanguageinvoker>
@@ -4164,7 +4166,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.gearsscrapers" version="1.6.8" name="Gears Scrapers" provider-name="gearsscrapers">
+</addon><addon id="script.module.gearsscrapers" version="1.7.1" name="Gears Scrapers" provider-name="gearsscrapers">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0" />
 		<import addon="script.module.requests" />
@@ -4172,7 +4174,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 	<extension point="xbmc.python.pluginsource" library="lib/default.py">
 		<provides>executable</provides>
 	</extension>
-	
+	<extension point="xbmc.service" library="lib/service.py" />
 	<extension point="xbmc.python.module" library="lib" />
 	<extension point="xbmc.addon.metadata">
 		<license>GNU GENERAL PUBLIC LICENSE. Version 3, 29 June 2007</license>

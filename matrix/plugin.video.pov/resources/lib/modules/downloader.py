@@ -116,8 +116,7 @@ class Downloader:
 				source = json.loads(self.params_get('source'))
 				url = debrid.Source(source, self.meta).resolve_sources()
 		elif 'cloud' in self.action:
-			source = debrid.Source.fromcloud(self.params)
-			url = source.resolve_internal_sources(source.direct_debrid_link)
+			url = debrid.Source(self.params).resolve_internal_sources()
 		else: pass
 		url, *headers = url.rsplit('|', 1)
 		try: headers = dict(parse_qsl(*headers))

@@ -127,7 +127,7 @@ def batch_erase_bookmark(watched_indicators, insert_list, action):
 		list(make_thread_list(_process, process_list, Thread))
 	except: pass
 
-def mark_as_watched_unwatched_movie(params):
+def mark_movie(params):
 	mediatype, action = 'movie', params.get('action')
 	tmdb_id, title = params.get('tmdb_id'), params.get('title')
 	refresh = params.get('refresh', 'true') == 'true'
@@ -143,7 +143,7 @@ def mark_as_watched_unwatched_movie(params):
 		mdbl_watched_unwatched(action, 'movies', tmdb_id)
 		clear_mdbl_collection_watchlist_data('watchlist')
 
-def mark_as_watched_unwatched_episode(params):
+def mark_episode(params):
 	season, episode = int(params.get('season')), int(params.get('episode'))
 	if season == 0: return kodi_utils.notify_error()
 	mediatype, action = 'episode', params.get('action')
@@ -163,7 +163,7 @@ def mark_as_watched_unwatched_episode(params):
 		mdbl_watched_unwatched(action, mediatype, tmdb_id, tvdb_id, season, episode)
 		clear_mdbl_collection_watchlist_data('watchlist')
 
-def mark_as_watched_unwatched_tvshow(params):
+def mark_tvshow(params):
 	action = params.get('action')
 	try: tvdb_id = int(params.get('tvdb_id', '0'))
 	except: tvdb_id = 0
@@ -178,7 +178,7 @@ def mark_as_watched_unwatched_tvshow(params):
 	progressBG = kodi_utils.progressDialogBG()
 	progressBG.create(plswait_str, '')
 	try:
-		meta = metadata.tvshow_meta('tmdb_id', tmdb_id, meta_user_info, current_date)
+		meta = metadata.tvshow_meta({'id': tmdb_id}, meta_user_info, current_date)
 		season_data = meta['season_data']
 		season_data = [i for i in season_data if i['season_number'] > 0]
 		ep_data = []
@@ -204,7 +204,7 @@ def mark_as_watched_unwatched_tvshow(params):
 	finally: progressBG.close()
 	kodi_utils.widget_refresh() if kodi_utils.external_browse() else kodi_utils.container_refresh()
 
-def mark_as_watched_unwatched_season(params):
+def mark_season(params):
 	season, action = int(params.get('season')), params.get('action')
 	if season == 0: return kodi_utils.notify_error()
 	try: tvdb_id = int(params.get('tvdb_id', '0'))
@@ -220,7 +220,7 @@ def mark_as_watched_unwatched_season(params):
 	progressBG = kodi_utils.progressDialogBG()
 	progressBG.create(plswait_str, '')
 	try:
-		meta = metadata.tvshow_meta('tmdb_id', tmdb_id, meta_user_info, current_date)
+		meta = metadata.tvshow_meta({'id': tmdb_id}, meta_user_info, current_date)
 		ep_data = metadata.season_episodes_meta(season, meta, meta_user_info)
 		total = len(ep_data)
 		for count, item in enumerate(ep_data, 1):
@@ -290,7 +290,7 @@ def get_last_episodes(watched_indicators, days=7):
 	dbcon = _database_connect(watched_indicators)
 	dbcur = set_PRAGMAS(dbcon)
 	return [
-		{'media_ids': {'tmdb': i[0]}, 'last_played': i[2], 'season': i[3], 'episode': i[4]}
+		{'id': i[0], 'last_played': i[2], 'season': i[3], 'episode': i[4]}
 		for i in dbcur.execute(command, ('episode', cutoff)).fetchall() if int(i[0]) not in dropped_info
 	]
 
@@ -310,7 +310,7 @@ def get_next_episodes(watched_indicators):
 	dbcon = _database_connect(watched_indicators)
 	dbcur = set_PRAGMAS(dbcon)
 	return [
-		{'media_ids': {'tmdb': i[0]}, 'last_played': i[2], 'season': i[3], 'episode': i[4]}
+		{'id': i[0], 'last_played': i[2], 'season': i[3], 'episode': i[4]}
 		for i in dbcur.execute(command, ('episode',)).fetchall() if int(i[0]) not in dropped_info
 	]
 
@@ -347,7 +347,7 @@ def get_dropped_info_tv(watched_indicators):
 
 def get_in_progress_items(watched_info, mediatype, *args):
 	data = [
-		{'media_ids': {'tmdb': i[1]}, 'media_id': i[1], 'title':i[8], 'season': i[2], 'episode': i[3]}
+		{'id': i[1], 'title': i[8], 'season': i[2], 'episode': i[3]}
 		for i in watched_info.values() if i[0] == mediatype
 	]
 	if settings.lists_sort_order('progress') == 0:
@@ -368,13 +368,13 @@ def get_in_progress_tvshows(watched_info, mediatype, page_no):
 	with ThreadPoolExecutor(10) as tpe:
 		for k, v in watched_info.items():
 			if int(k) in dropped_info: continue
-			item = {'media_id': v[0][0], 'title': v[0][1], 'last_played': v[0][2]}
-			fut = tpe.submit(metadata.tvshow_meta, 'tmdb_id', item['media_id'], meta_user_info, current_date)
+			item = {'id': v[0][0], 'title': v[0][1], 'last_played': v[0][2]}
+			fut = tpe.submit(metadata.tvshow_meta, item, meta_user_info, current_date)
 			futures_append((fut, item))
 	for fut, item in futures:
 		try: total_aired_eps = fut.result().get('total_aired_eps')
 		except: total_aired_eps = 0
-		watched_status = get_watched_status_tvshow(watched_info, item['media_id'], total_aired_eps)
+		watched_status = get_watched_status_tvshow(watched_info, item['id'], total_aired_eps)
 		if watched_status[0] == 0: data_append(item)
 	if settings.lists_sort_order('progress') == 0:
 		original_list = sort_for_article(data, 'title', settings.ignore_articles())
@@ -395,17 +395,17 @@ def get_watched_movie_tvshow(watched_info, mediatype, page_no):
 		with ThreadPoolExecutor(10) as tpe:
 			for k, v in watched_info.items():
 				if int(k) in dropped_info: continue
-				item = {'media_id': v[0][0], 'title': v[0][1], 'last_played': v[0][2]}
-				fut = tpe.submit(metadata.tvshow_meta, 'tmdb_id', item['media_id'], meta_user_info, current_date)
+				item = {'id': v[0][0], 'title': v[0][1], 'last_played': v[0][2]}
+				fut = tpe.submit(metadata.tvshow_meta, item, meta_user_info, current_date)
 				futures_append((fut, item))
 		for fut, item in futures:
 			try: total_aired_eps = fut.result().get('total_aired_eps')
 			except: total_aired_eps = 0
-			watched_status = get_watched_status_tvshow(watched_info, item['media_id'], total_aired_eps)
+			watched_status = get_watched_status_tvshow(watched_info, item['id'], total_aired_eps)
 			if watched_status[0] == 1: data_append(item)
 		data.sort(key=itemgetter('last_played'), reverse=True)
 	else:
-		data = [{'media_id': i[0], 'title': i[1]} for i in watched_info.values()]
+		data = [{'id': i[0], 'title': i[1]} for i in watched_info.values()]
 	if settings.lists_sort_order('watched') == 0:
 		original_list = sort_for_article(data, 'title', settings.ignore_articles())
 	else: original_list = data

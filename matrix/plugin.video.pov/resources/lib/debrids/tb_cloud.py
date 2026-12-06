@@ -28,21 +28,23 @@ class Menu(Debrid):
 		elif '_browse_cloud' in params['mode']:
 			items = self.parse_user_cloud(params['mediatype'])
 		else: return getattr(self, params['mode'].split('.')[-1])()
-		__handle__ = int(kodi_utils.argv1())
-		kodi_utils.add_items(__handle__, items)
-		kodi_utils.set_content(__handle__, 'files')
-		kodi_utils.end_directory(__handle__)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, items)
+		kodi_utils.set_content(handle, 'files')
+		kodi_utils.end_directory(handle)
 		kodi_utils.set_view_mode('view.premium')
 
 	def show_account_info(self):
-		from datetime import datetime, timezone
+		from datetime import datetime
 		try:
 			kodi_utils.show_busy_dialog()
 			account_info = self.account_info()
 			username = account_info['customer']
 			status = ('Free', 'Essential', 'Pro', 'Standard')[account_info['plan']]
+			now = datetime.now().astimezone()
 			expires = datetime.fromisoformat(account_info['premium_expires_at'].replace('Z', '+00:00'))
-			days_remaining = (expires - datetime.now(timezone.utc)).days
+			expires = expires.astimezone(now.tzinfo)
+			days_remaining = (expires.date() - now.date()).days
 			body = []
 			append = body.append
 #			append(ls(32758) % username)
@@ -113,8 +115,7 @@ class Menu(Debrid):
 				name = clean_file_name(item['short_name']).upper()
 				size = float(int(item['size']))/1073741824
 				display = '%02d | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, file_str, size, name)
-				params = {'id': link, 'url': link, 'image': default_icon}
-				params.update({'name': item['short_name'], 'scrape_provider': 'tb_cloud', 'direct_debrid_link': 'false'})
+				params = {'scrape_provider': 'tb_cloud', 'url': link, 'name': item['short_name'], 'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'tb_cloud'}
 				cm_append((down_str, 'RunPlugin(%s)' % build_url(down_file_params)))
@@ -163,8 +164,7 @@ class source(Debrid):
 					sources_append({
 						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						'url': file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

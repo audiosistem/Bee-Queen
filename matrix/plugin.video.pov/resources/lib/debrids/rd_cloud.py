@@ -32,20 +32,23 @@ class Menu(Debrid):
 		elif '_downloads' in params['mode']:
 			items = self.browse_downloads()
 		else: return getattr(self, params['mode'].split('.')[-1])()
-		__handle__ = int(kodi_utils.argv1())
-		kodi_utils.add_items(__handle__, items)
-		kodi_utils.set_content(__handle__, 'files')
-		kodi_utils.end_directory(__handle__)
+		handle = int(kodi_utils.argv1())
+		kodi_utils.add_items(handle, items)
+		kodi_utils.set_content(handle, 'files')
+		kodi_utils.end_directory(handle)
 		kodi_utils.set_view_mode('view.premium')
 
 	def show_account_info(self):
+		from datetime import datetime
 		try:
 			kodi_utils.show_busy_dialog()
 			account_info = self.account_info()
 			username = account_info['username']
 			status = account_info['type'].capitalize()
-			expires = jsondate_to_datetime(account_info['expiration']).astimezone()
-			days_remaining = (expires.date() - get_datetime()).days
+			now = datetime.now().astimezone()
+			expires = datetime.fromisoformat(account_info['expiration'].replace('Z', '+00:00'))
+			expires = expires.astimezone(now.tzinfo)
+			days_remaining = (expires.date() - now.date()).days
 			points_available = account_info['points']
 			body = []
 			append = body.append
@@ -107,8 +110,7 @@ class Menu(Debrid):
 				url_link = item['url_link']
 				size = float(int(item['bytes']))/1073741824
 				display = '%02d | [B]%s[/B] | %.2f GB | [I]%s [/I]' % (count, file_str, size, name)
-				params = {'id': url_link, 'url': url_link, 'image': default_icon}
-				params.update({'name': path, 'scrape_provider': 'rd_cloud', 'direct_debrid_link': 'false'})
+				params = {'scrape_provider': 'rd_cloud', 'url': url_link, 'name': path, 'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'rd_cloud'}
 				cm_append((down_str, 'RunPlugin(%s)' % build_url(down_file_params)))
@@ -138,8 +140,7 @@ class Menu(Debrid):
 				size = float(int(item['filesize']))/1073741824
 				datetime_object = jsondate_to_datetime(item['generated']).astimezone().date()
 				display = '%02d | %.2f GB | %s | [I]%s [/I]' % (count, size, datetime_object, name)
-				params = {'id': item['download'], 'url': item['download'], 'image': default_icon}
-				params.update({'name': item['filename'], 'scrape_provider': 'rd_cloud'})
+				params = {'scrape_provider': 'rd_cloud', 'url_dl': item['download'], 'name': item['filename'],'image': default_icon}
 				url_params = {**params, 'mode': 'media_play'}
 				delete_params = {**params, 'mode': 'real_debrid.rd_delete', 'id': item['id'], 'cache_type': 'download'}
 				down_file_params = {**params, 'mode': 'downloader', 'action': 'rd_cloud'}
@@ -180,15 +181,14 @@ class source(Debrid):
 					elif any(x in normalized for x in extras_filtering_list): continue
 
 					display_name = clean_file_name(item['filename']).replace('html', ' ')
-					direct_debrid_link = item.get('downloads', False)
-					file_dl = item['download'] if direct_debrid_link else item['link']
+					if item.get('downloads'): key, file_dl = 'url_dl', item['download']
+					else: key, file_dl = 'url', item['link']
 					size = round(float(int(item['bytes']))/1073741824, 2)
 					video_quality, details = get_file_info(name_info=normalized)
 					sources_append({
-						'direct': True, 'direct_debrid_link': direct_debrid_link,
+						'direct': True,
 						'source': self.scrape_provider, 'scrape_provider': self.scrape_provider,
-						'id': file_dl, 'url_dl': file_dl,
-						'name': display_name, 'display_name': display_name,
+						key: file_dl, 'name': display_name, 'display_name': display_name,
 						'extraInfo': details, 'quality': video_quality,
 						'size': size, 'size_label': '%.2f GB' % size
 					})

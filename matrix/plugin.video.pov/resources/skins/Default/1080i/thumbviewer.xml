@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <window>
-	<animation type="WindowOpen" reversible="false">
-		<effect type="fade" start="0" end="100" time="400" tween="sine" easing="in" />
-		<effect type="zoom" start="0" end="100" time="400" center="auto" tween="quadratic" easing="out" />
-	</animation>
 	<controls>
 		<control type="image">
 			<width>1920</width>
@@ -17,7 +13,6 @@
 			<animation effect="fade" start="0" end="35" time="0" tween="sine">WindowOpen</animation>
 		</control>
 		<control type="group">
-			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 			<control type="image">
 				<left>5</left>
 				<top>5</top>
@@ -48,8 +43,9 @@
 				<aligny>center</aligny>
 				<label>[UPPERCASE][B]$INFO[Container(2000).ListItem.Property(tikiskins.name)][/B][/UPPERCASE]</label>
 			</control>
+			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 		</control>
-		<control type="panel" id="2000">
+		<control id="2000" type="panel">
 			<pagecontrol>2060</pagecontrol>
 			<left>160</left>
 			<top>90</top>
@@ -83,10 +79,7 @@
 			</itemlayout>
 			<focusedlayout height="320" width="320">
 				<control type="group">
-					<animation effect="zoom" start="100" end="103" time="100" center="auto" tween="quadratic" easing="out">Focus</animation>
 					<control type="image">
-						<left>0</left>
-						<top>0</top>
 						<width>300</width>
 						<height>320</height>
 						<texture colordiffuse="FFB7B4BB">white.png</texture>
@@ -110,12 +103,13 @@
 						<aligny>center</aligny>
 						<label>[UPPERCASE]$INFO[ListItem.Property(tikiskins.name)][/UPPERCASE]</label>
 					</control>
+					<animation effect="zoom" start="100" end="103" time="100" center="auto" tween="quadratic" easing="out">Focus</animation>
 				</control>
 			</focusedlayout>
 		</control>
-		<control type="scrollbar" id="2060">
-			<top>85</top>
+		<control id="2060" type="scrollbar">
 			<left>1880</left>
+			<top>85</top>
 			<width>20</width>
 			<height>960</height>
 			<onleft>2000</onleft>
@@ -128,5 +122,9 @@
 			<visible>Control.IsVisible(2000)</visible>
 		</control>
 	</controls>
+	<animation type="WindowOpen" reversible="false">
+		<effect type="fade" start="0" end="100" time="400" tween="sine" easing="in" />
+		<effect type="zoom" start="0" end="100" time="400" center="auto" tween="quadratic" easing="out" />
+	</animation>
 </window>
 

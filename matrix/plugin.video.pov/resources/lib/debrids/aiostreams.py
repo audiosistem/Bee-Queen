@@ -70,6 +70,7 @@ class source(Debrid):
 				if 'p2p' in item['type']: continue
 				item_get = item.get
 				url = item_get('url')
+				if not url: continue
 				headers = item['requestHeaders'] if item['type'] == 'http' else None
 				if headers: url = '|'.join((url, urlencode(headers)))
 				nzb_url = item_get('nzbUrl') or ''
@@ -88,8 +89,7 @@ class source(Debrid):
 					'source': item_get('type'),
 					'scrape_provider': self.scrape_provider,
 					'hash': hash.lower(),
-					'id': url,
-					'url_dl': url,
+					'url': url,
 					'nzb_dl': nzb_url,
 					'name': name,
 					'display_name': name,

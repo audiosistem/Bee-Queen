@@ -3,27 +3,51 @@
 	<controls>
 		<!-- Background -->
 		<control type="group">
-			<animation effect="zoom" start="0" end="100" time="200" center="auto" tween="quadratic" easing="out">WindowOpen</animation>
 			<control type="image">
-				<left>0</left>
-				<top>0</top>
 				<width>1920</width>
 				<height>1080</height>
 				<texture>black.png</texture>
 			</control>
 			<control type="image">
-				<left>0</left>
-				<top>0</top>
 				<width>1920</width>
 				<height>1080</height>
 				<texture>$INFO[Window.Property(tikiskins.fanart)]</texture>
-				<animation effect="fade" start="0" end="25" time="0" tween="sine">WindowOpen</animation>
 				<visible>!String.StartsWith(Window.Property(tikiskins.window_style),infolist)</visible>
+				<animation effect="fade" start="0" end="25" time="0" tween="sine">WindowOpen</animation>
 			</control>
+			<animation effect="zoom" start="0" end="100" time="200" center="auto" tween="quadratic" easing="out">WindowOpen</animation>
+		</control>
+		<!-- Clearlogo -->
+		<control type="group">
+			<control type="image">
+				<centerleft>50%</centerleft>
+				<top>10</top>
+				<width max="480">auto</width>
+				<height max="200">auto</height>
+				<aspectratio>keep</aspectratio>
+				<texture background="true">$INFO[Window.Property(tikiskins.clearlogo)]</texture>
+				<visible>!String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
+			</control>
+			<control type="label">
+				<centerleft>50%</centerleft>
+				<top>100</top>
+				<width max="1900">auto</width>
+				<height>110</height>
+				<font>font60</font>
+				<textcolor>FFCCCCCC</textcolor>
+				<align>center</align>
+				<aligny>center</aligny>
+				<label>[B]$INFO[Window.Property(tikiskins.title)][/B]</label>
+				<visible>String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
+			</control>
+			<visible>!String.StartsWith(Window.Property(tikiskins.window_style),list)</visible>
+			<animation type="WindowOpen" reversible="false">
+				<effect type="fade" start="0" end="100" time="350" tween="sine" delay="250" easing="in" />
+				<effect type="slide" start="0,-200" end="0" time="350" center="auto" delay="250" tween="quadratic" easing="out" />
+			</animation>
 		</control>
 		<!-- POV Logo and Total Results -->
 		<control type="group">
-			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 			<control type="image">
 				<left>35</left>
 				<top>20</top>
@@ -35,7 +59,7 @@
 			<control type="label">
 				<left>100</left>
 				<top>30</top>
-				<width max="710">auto</width> <!-- <width max="355">auto</width> -->
+				<width max="710">auto</width>
 				<height>40</height>
 				<font>font10</font>
 				<textcolor>FFFFFFFF</textcolor>
@@ -43,15 +67,11 @@
 				<aligny>center</aligny>
 				<label>[UPPERCASE]$INFO[Window.Property(tikiskins.scrape_time),[B],[/B]] Seconds[CR]$INFO[Window.Property(tikiskins.total_results),[B],[/B]] Results $INFO[Window.Property(tikiskins.filters_ignored)][/UPPERCASE]</label>
 			</control>
+			<animation effect="fade" start="0" end="100" delay="400" time="500">WindowOpen</animation>
 		</control>
 		<!-- List -->
 		<control type="group">
-			<visible>String.StartsWith(Window.Property(tikiskins.window_style),list)</visible>
 			<control type="group">
-				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
-					<effect type="slide" start="500" end="0" time="250" center="auto" delay="350" tween="quadratic" easing="out" />
-				</animation>
 				<control type="image">
 					<left>1395</left>
 					<top>100</top>
@@ -72,13 +92,13 @@
 					<textcolor>FFFFFFFF</textcolor>
 					<autoscroll time="2000" delay="5500" repeat="5000"></autoscroll>
 				</control>
-			</control>
-			<control type="group">
 				<animation type="WindowOpen" reversible="false">
 					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
-					<effect type="slide" start="-1300" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
+					<effect type="slide" start="500" end="0" time="250" center="auto" delay="350" tween="quadratic" easing="out" />
 				</animation>
-				<control type="fixedlist" id="2000">
+			</control>
+			<control type="group">
+				<control id="2000" type="fixedlist">
 					<pagecontrol>2060</pagecontrol>
 					<left>35</left>
 					<top>85</top>
@@ -93,18 +113,16 @@
 					<movement>4</movement>
 					<itemlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),list default)" height="120" width="1300">
 						<control type="image">
-							<left>0</left>
 							<top>15</top>
 							<width>1300</width>
 							<height>110</height>
 							<texture colordiffuse="B31E1E20">white.png</texture>
 						</control>
 						<control type="group">
-							<height max="100">auto</height>
-							<width max="160">auto</width>
-							<top>35</top>
 							<left>20</left>
-							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							<top>35</top>
+							<width max="160">auto</width>
+							<height max="100">auto</height>
 							<control type="label">
 								<font>font14</font>
 								<align>left</align>
@@ -118,20 +136,21 @@
 								<aligny>top</aligny>
 								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
 							</control>
+							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="image">
-							<height max="180">auto</height>
-							<width max="180">auto</width>
-							<top>-20</top>
 							<left>-20</left>
+							<top>-20</top>
+							<width max="180">auto</width>
+							<height max="180">auto</height>
 							<align>left</align>
 							<aligny>top</aligny>
 							<texture>forward_arrow.png</texture>
 							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="label">
-							<top>30</top>
 							<left>210</left>
+							<top>30</top>
 							<width max="1070">auto</width>
 							<height>20</height>
 							<font>font12</font>
@@ -141,8 +160,8 @@
 							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
 						</control>
 						<control type="label">
-							<top>70</top>
 							<left>210</left>
+							<top>70</top>
 							<width max="1070">auto</width>
 							<height>40</height>
 							<font>font14</font>
@@ -153,8 +172,8 @@
 							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="label">
-							<top>50</top>
 							<left>210</left>
+							<top>50</top>
 							<width max="860">auto</width>
 							<height>40</height>
 							<font>font14</font>
@@ -167,11 +186,7 @@
 					</itemlayout>
 					<focusedlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),list default)" height="120" width="1300">
 						<control type="group">
-							<animation type="Focus">
-								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="650,60" />
-							</animation>
 							<control type="group">
-								<left>0</left>
 								<top>15</top>
 								<control type="image">
 									<width>1300</width>
@@ -183,11 +198,10 @@
 								</control>
 							</control>
 							<control type="group">
-								<height max="100">auto</height>
-								<width max="160">auto</width>
-								<top>35</top>
 								<left>20</left>
-								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+								<top>35</top>
+								<width max="160">auto</width>
+								<height max="100">auto</height>
 								<control type="label">
 									<font>font14</font>
 									<textcolor>FFdedad1</textcolor>
@@ -203,20 +217,21 @@
 									<aligny>top</aligny>
 									<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
 								</control>
+								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
 							<control type="image">
-								<height max="180">auto</height>
-								<width max="180">auto</width>
-								<top>-20</top>
 								<left>-20</left>
+								<top>-20</top>
+								<width max="180">auto</width>
+								<height max="180">auto</height>
 								<align>left</align>
 								<aligny>top</aligny>
 								<texture>forward_arrow.png</texture>
 								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
 							<control type="label">
-								<top>30</top>
 								<left>210</left>
+								<top>30</top>
 								<width max="1070">auto</width>
 								<height>20</height>
 								<font>font12</font>
@@ -226,8 +241,8 @@
 								<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
 							</control>
 							<control type="label">
-								<top>70</top>
 								<left>210</left>
+								<top>70</top>
 								<width max="1070">auto</width>
 								<height>40</height>
 								<font>font14</font>
@@ -238,8 +253,8 @@
 								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
 							<control type="label">
-								<top>50</top>
 								<left>210</left>
+								<top>50</top>
 								<width max="860">auto</width>
 								<height>40</height>
 								<font>font14</font>
@@ -249,6 +264,9 @@
 								<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
 								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
+							<animation type="Focus">
+								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="650,60" />
+							</animation>
 						</control>
 					</focusedlayout>
 				</control>
@@ -264,9 +282,9 @@
 					<visible>Control.HasFocus(2060)</visible>
 					<animation effect="slide" start="20,0" end="0,0" time="250">Visible</animation>
 				</control>
-				<control type="scrollbar" id="2060">
-					<top>100</top>
+				<control id="2060" type="scrollbar">
 					<left>1360</left>
+					<top>100</top>
 					<width>15</width>
 					<height>945</height>
 					<onleft>2000</onleft>
@@ -278,43 +296,227 @@
 					<orientation>vertical</orientation>
 					<visible>Control.IsVisible(2000)</visible>
 				</control>
+				<animation type="WindowOpen" reversible="false">
+					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
+					<effect type="slide" start="-1300" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
+				</animation>
 			</control>
+			<visible>String.StartsWith(Window.Property(tikiskins.window_style),list)</visible>
+		</control>
+		<!-- Wide List -->
+		<control type="group">
+			<control type="group">
+				<control id="2002" type="fixedlist">
+					<pagecontrol>2062</pagecontrol>
+					<left>135</left>
+					<top>205</top>
+					<width>1700</width>
+					<height>845</height>
+					<onup>2002</onup>
+					<ondown>2002</ondown>
+					<onright>2062</onright>
+					<scrolltime tween="sine">350</scrolltime>
+					<orientation>Vertical</orientation>
+					<focusposition>2</focusposition>
+					<movement>4</movement>
+					<itemlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),widelist default)" height="120" width="1700">
+						<control type="image">
+							<top>15</top>
+							<width>1600</width>
+							<height>110</height>
+							<texture colordiffuse="B31E1E20">white.png</texture>
+						</control>
+						<control type="group">
+							<left>20</left>
+							<top>35</top>
+							<width max="160">auto</width>
+							<height max="100">auto</height>
+							<control type="label">
+								<font>font14</font>
+								<align>left</align>
+								<aligny>bottom</aligny>
+								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.quality)][/B][/COLOR]</label>
+							</control>
+							<control type="label">
+								<top>35</top>
+								<font>font10</font>
+								<align>left</align>
+								<aligny>top</aligny>
+								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
+							</control>
+							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+						</control>
+						<control type="image">
+							<left>-20</left>
+							<top>-20</top>
+							<width max="180">auto</width>
+							<height max="180">auto</height>
+							<align>left</align>
+							<aligny>top</aligny>
+							<texture>forward_arrow.png</texture>
+							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+						</control>
+						<control type="label">
+							<left>210</left>
+							<top>30</top>
+							<width max="1370">auto</width>
+							<height>20</height>
+							<font>font12</font>
+							<textcolor>FF9c9a9b</textcolor>
+							<align>left</align>
+							<aligny>center</aligny>
+							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
+						</control>
+						<control type="label">
+							<left>210</left>
+							<top>70</top>
+							<width max="1370">auto</width>
+							<height>40</height>
+							<font>font14</font>
+							<textcolor>FF9c9a9b</textcolor>
+							<align>left</align>
+							<aligny>center</aligny>
+							<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
+							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+						</control>
+						<control type="label">
+							<left>210</left>
+							<top>50</top>
+							<width max="860">auto</width>
+							<height>40</height>
+							<font>font14</font>
+							<textcolor>FF9c9a9b</textcolor>
+							<align>center</align>
+							<aligny>center</aligny>
+							<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
+							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+						</control>
+					</itemlayout>
+					<focusedlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),widelist default)" height="120" width="1700">
+						<control type="group">
+							<control type="group">
+								<top>15</top>
+								<control type="image">
+									<width>1600</width>
+									<height>110</height>
+									<texture colordiffuse="FF1E1E20">white.png</texture>
+									<animation effect="fade" start="100" end="30" time="0" condition="!Control.HasFocus(2002)">Conditional</animation>
+								</control>
+								<control type="image">
+									<width>1600</width>
+									<height>110</height>
+									<texture flipx="true" colordiffuse="$INFO[ListItem.Property(tikiskins.highlight)]">gradient-diffuse-horizontal.png</texture>
+								</control>
+							</control>
+							<control type="group">
+								<left>20</left>
+								<top>35</top>
+								<width max="160">auto</width>
+								<height max="100">auto</height>
+								<control type="label">
+									<font>font14</font>
+									<textcolor>FFdedad1</textcolor>
+									<align>left</align>
+									<aligny>bottom</aligny>
+									<label>[B]$INFO[ListItem.Property(tikiskins.quality)][/B]</label>
+								</control>
+								<control type="label">
+									<top>35</top>
+									<font>font10</font>
+									<textcolor>FFdedad1</textcolor>
+									<align>left</align>
+									<aligny>top</aligny>
+									<label>[B]$INFO[ListItem.Property(tikiskins.provider)][/B]</label>
+								</control>
+								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							</control>
+							<control type="image">
+								<left>-20</left>
+								<top>-20</top>
+								<width max="180">auto</width>
+								<height max="180">auto</height>
+								<align>left</align>
+								<aligny>top</aligny>
+								<texture>forward_arrow.png</texture>
+								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							</control>
+							<control type="label">
+								<left>210</left>
+								<top>30</top>
+								<width max="1370">auto</width>
+								<height>20</height>
+								<font>font12</font>
+								<textcolor>FFFFFFFF</textcolor>
+								<align>left</align>
+								<aligny>center</aligny>
+								<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
+							</control>
+							<control type="label">
+								<left>210</left>
+								<top>70</top>
+								<width max="1370">auto</width>
+								<height>40</height>
+								<font>font14</font>
+								<textcolor>FFFFFFFF</textcolor>
+								<align>left</align>
+								<aligny>center</aligny>
+								<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
+								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							</control>
+							<control type="label">
+								<left>210</left>
+								<top>50</top>
+								<width max="860">auto</width>
+								<height>40</height>
+								<font>font14</font>
+								<textcolor>FFFFFFFF</textcolor>
+								<align>center</align>
+								<aligny>center</aligny>
+								<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
+								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							</control>
+							<animation type="Focus">
+								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="850,60" />
+							</animation>
+						</control>
+					</focusedlayout>
+				</control>
+				<control type="image">
+					<left>1635</left>
+					<top>515</top>
+					<width>120</width>
+					<height>120</height>
+					<align>center</align>
+					<aligny>center</aligny>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="$INFO[Container(2002).ListItem.Property(tikiskins.highlight)]">$INFO[Container(2002).ListItem.Property(tikiskins.quality_icon)]</texture>
+					<visible>Control.HasFocus(2062)</visible>
+					<animation effect="slide" start="20,0" end="0,0" time="250">Visible</animation>
+				</control>
+				<control id="2062" type="scrollbar">
+					<left>1760</left>
+					<top>220</top>
+					<width>15</width>
+					<height>825</height>
+					<onleft>2002</onleft>
+					<onright>2002</onright>
+					<texturesliderbackground colordiffuse="FF141416">white.png</texturesliderbackground>
+					<texturesliderbar colordiffuse="FF4E4E56">white.png</texturesliderbar>
+					<texturesliderbarfocus colordiffuse="$INFO[Container(2002).ListItem.Property(tikiskins.highlight)]">white.png</texturesliderbarfocus>
+					<showonepage>false</showonepage>
+					<orientation>vertical</orientation>
+					<visible>Control.IsVisible(2002)</visible>
+				</control>
+				<animation type="WindowOpen" reversible="false">
+					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
+					<effect type="slide" start="0,840" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
+				</animation>
+			</control>
+			<visible>String.StartsWith(Window.Property(tikiskins.window_style),widelist)</visible>
 		</control>
 		<!-- Info List -->
 		<control type="group">
-			<visible>String.StartsWith(Window.Property(tikiskins.window_style),infolist)</visible>
 			<control type="group">
-				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="350" tween="sine" delay="250" easing="in" />
-					<effect type="slide" start="0,-200" end="0" time="350" center="auto" delay="250" tween="quadratic" easing="out" />
-				</animation>
-				<control type="image">
-					<top>10</top>
-					<centerleft>50%</centerleft>
-					<width max="480">auto</width>
-					<height max="200">auto</height>
-					<aspectratio>keep</aspectratio>
-					<texture background="true">$INFO[Window.Property(tikiskins.clearlogo)]</texture>
-					<visible>!String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
-				</control>
-				<control type="label">
-					<top>100</top>
-					<centerleft>50%</centerleft>
-					<width max="1900">auto</width>
-					<height>110</height>
-					<font>font60</font>
-					<textcolor>FFCCCCCC</textcolor>
-					<align>center</align>
-					<aligny>center</aligny>
-					<label>[B]$INFO[Window.Property(tikiskins.title)][/B]</label>
-					<visible>String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
-				</control>
-			</control>
-			<control type="group">
-				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
-					<effect type="slide" start="770" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
-				</animation>
 				<left>1110</left>
 				<top>220</top>
 				<control type="group">
@@ -322,7 +524,6 @@
 						<width>770</width>
 						<height>825</height>
 						<texture colordiffuse="B31E1E20">white.png</texture>
-						<visible>String.IsEqual(Window.Property(tikiskins.window_style),infolist default)</visible>
 					</control>
 					<control type="image">
 						<centerleft>385</centerleft>
@@ -338,32 +539,29 @@
 						<width>100</width>
 						<height>100</height>
 						<aspectratio aligny="top">keep</aspectratio>
-						<texture colordiffuse="$INFO[Container(2001).ListItem().Property(tikiskins.highlight)]">$INFO[Container(2001).ListItem().Property(tikiskins.quality_icon)]</texture>
+						<texture colordiffuse="$INFO[Container(2004).ListItem().Property(tikiskins.highlight)]">$INFO[Container(2004).ListItem().Property(tikiskins.quality_icon)]</texture>
 					</control>
 				</control>
 				<control type="group">
-					<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 					<left>10</left>
 					<top>450</top>
 					<control type="label">
-						<top>0</top>
 						<width max="750">auto</width>
 						<height>20</height>
 						<font>font13</font>
 						<textcolor>FFCCCCCC</textcolor>
 						<align>left</align>
 						<aligny>center</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Site: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.source_site)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Site: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.source_site)][/UPPERCASE]</label>
 					</control>
 					<control type="label">
-						<top>0</top>
 						<width max="750">auto</width>
 						<height>20</height>
 						<font>font13</font>
 						<textcolor>FFCCCCCC</textcolor>
 						<align>right</align>
 						<aligny>center</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Hoster: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.source_type)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Hoster: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.source_type)][/UPPERCASE]</label>
 					</control>
 					<control type="label">
 						<top>50</top>
@@ -373,7 +571,7 @@
 						<textcolor>FFCCCCCC</textcolor>
 						<align>left</align>
 						<aligny>center</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Size: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.size_label)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Size: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.size_label)][/UPPERCASE]</label>
 					</control>
 					<control type="label">
 						<top>50</top>
@@ -383,7 +581,7 @@
 						<textcolor>FFCCCCCC</textcolor>
 						<align>right</align>
 						<aligny>center</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Provider: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.provider)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Provider: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.provider)][/UPPERCASE]</label>
 					</control>
 					<control type="label">
 						<top>100</top>
@@ -393,7 +591,7 @@
 						<textcolor>FFCCCCCC</textcolor>
 						<align>left</align>
 						<aligny>center</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Hash: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.hash)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Hash: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.hash)][/UPPERCASE]</label>
 					</control>
 					<control type="textbox">
 						<top>140</top>
@@ -403,63 +601,61 @@
 						<textcolor>FFCCCCCC</textcolor>
 						<align>left</align>
 						<aligny>top</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Extra Info: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.extra_info)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Extra Info: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.extra_info)][/UPPERCASE]</label>
 					</control>
 					<control type="textbox">
 						<top>235</top>
-						<left>0</left>
 						<width max="750">auto</width>
 						<height>auto</height>
 						<font>font13</font>
 						<textcolor>FFCCCCCC</textcolor>
 						<align>left</align>
 						<aligny>top</aligny>
-						<label>[UPPERCASE][COLOR $INFO[Container(2001).ListItem().Property(tikiskins.highlight)]][B]Title: [/B][/COLOR]$INFO[Container(2001).ListItem().Property(tikiskins.name)][/UPPERCASE]</label>
+						<label>[UPPERCASE][COLOR $INFO[Container(2004).ListItem().Property(tikiskins.highlight)]][B]Title: [/B][/COLOR]$INFO[Container(2004).ListItem().Property(tikiskins.name)][/UPPERCASE]</label>
 					</control>
+					<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 				</control>
 				<control type="image">
-					<height max="600">auto</height>
-					<width max="600">auto</width>
-					<top>110</top>
 					<left>85</left>
+					<top>110</top>
+					<width max="600">auto</width>
+					<height max="600">auto</height>
 					<align>left</align>
 					<aligny>top</aligny>
 					<texture>forward_arrow.png</texture>
 					<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 				</control>
-			</control>
-			<control type="group">
 				<animation type="WindowOpen" reversible="false">
 					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
-					<effect type="slide" start="-1030" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
+					<effect type="slide" start="770" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
 				</animation>
-				<control type="fixedlist" id="2001">
-					<pagecontrol>2061</pagecontrol>
+			</control>
+			<control type="group">
+				<control type="fixedlist" id="2004">
+					<pagecontrol>2064</pagecontrol>
 					<left>35</left>
 					<top>205</top>
 					<width>1030</width>
 					<height>845</height>
-					<onup>2001</onup>
-					<ondown>2001</ondown>
-					<onright>2061</onright>
+					<onup>2004</onup>
+					<ondown>2004</ondown>
+					<onright>2064</onright>
 					<scrolltime tween="sine">200</scrolltime>
 					<orientation>Vertical</orientation>
 					<focusposition>2</focusposition>
 					<movement>4</movement>
 					<itemlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),infolist default)" height="120" width="1030">
 						<control type="image">
-							<left>0</left>
 							<top>15</top>
 							<width>1030</width>
 							<height>110</height>
 							<texture colordiffuse="B31E1E20">white.png</texture>
 						</control>
 						<control type="group">
-							<height max="100">auto</height>
-							<width max="150">auto</width>
-							<top>35</top>
 							<left>20</left>
-							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
+							<top>35</top>
+							<width max="150">auto</width>
+							<height max="100">auto</height>
 							<control type="label">
 								<font>font14</font>
 								<align>left</align>
@@ -473,20 +669,21 @@
 								<aligny>top</aligny>
 								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
 							</control>
+							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="image">
-							<height max="180">auto</height>
-							<width max="180">auto</width>
-							<top>-20</top>
 							<left>-20</left>
+							<top>-20</top>
+							<width max="180">auto</width>
+							<height max="180">auto</height>
 							<align>left</align>
 							<aligny>top</aligny>
 							<texture>forward_arrow.png</texture>
 							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="label">
-							<top>40</top>
 							<left>185</left>
+							<top>40</top>
 							<width max="820">auto</width>
 							<height>20</height>
 							<font>font12</font>
@@ -496,8 +693,8 @@
 							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
 						</control>
 						<control type="label">
-							<top>70</top>
 							<left>185</left>
+							<top>70</top>
 							<width max="820">auto</width>
 							<height>40</height>
 							<font>font12</font>
@@ -508,8 +705,8 @@
 							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 						</control>
 						<control type="label">
-							<top>50</top>
 							<left>135</left>
+							<top>50</top>
 							<width max="860">auto</width>
 							<height>40</height>
 							<font>font12</font>
@@ -522,11 +719,7 @@
 					</itemlayout>
 					<focusedlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),infolist default)" height="120" width="1030">
 						<control type="group">
-							<animation type="Focus">
-								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="515,60" />
-							</animation>
 							<control type="group">
-								<left>0</left>
 								<top>15</top>
 								<control type="image">
 									<width>1030</width>
@@ -534,14 +727,14 @@
 									<texture colordiffuse="FF1E1E20">white.png</texture>
 									<bordertexture colordiffuse="$INFO[ListItem.Property(tikiskins.highlight)]">white.png</bordertexture>
 									<bordersize>2</bordersize>
-									<animation effect="fade" start="100" end="30" time="0" condition="!Control.HasFocus(2001)">Conditional</animation>
+									<animation effect="fade" start="100" end="30" time="0" condition="!Control.HasFocus(2004)">Conditional</animation>
 								</control>
 							</control>
 							<control type="group">
 								<height max="100">auto</height>
 								<width max="160">auto</width>
-								<top>35</top>
 								<left>20</left>
+								<top>35</top>
 								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 								<control type="label">
 									<font>font14</font>
@@ -560,18 +753,18 @@
 								</control>
 							</control>
 							<control type="image">
-								<height max="180">auto</height>
-								<width max="180">auto</width>
-								<top>-20</top>
 								<left>-20</left>
+								<top>-20</top>
+								<width max="180">auto</width>
+								<height max="180">auto</height>
 								<align>left</align>
 								<aligny>top</aligny>
 								<texture>forward_arrow.png</texture>
 								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
 							<control type="label">
-								<top>40</top>
 								<left>185</left>
+								<top>40</top>
 								<width max="820">auto</width>
 								<height>20</height>
 								<font>font12</font>
@@ -581,8 +774,8 @@
 								<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
 							</control>
 							<control type="label">
-								<top>70</top>
 								<left>185</left>
+								<top>70</top>
 								<width max="820">auto</width>
 								<height>40</height>
 								<font>font12</font>
@@ -593,8 +786,8 @@
 								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
 							<control type="label">
-								<top>50</top>
 								<left>135</left>
+								<top>50</top>
 								<width max="860">auto</width>
 								<height>40</height>
 								<font>font12</font>
@@ -604,276 +797,44 @@
 								<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
 								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 							</control>
+							<animation type="Focus">
+								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="515,60" />
+							</animation>
 						</control>
 					</focusedlayout>
 				</control>
 				<control type="image">
-					<top>575</top>
 					<left>953</left>
+					<top>575</top>
 					<width>120</width>
 					<height>120</height>
 					<align>center</align>
 					<aligny>center</aligny>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="$INFO[Container(2001).ListItem.Property(tikiskins.highlight)]">$INFO[Container(2001).ListItem.Property(tikiskins.quality_icon)]</texture>
-					<visible>Control.HasFocus(2061)</visible>
+					<texture colordiffuse="$INFO[Container(2004).ListItem.Property(tikiskins.highlight)]">$INFO[Container(2004).ListItem.Property(tikiskins.quality_icon)]</texture>
+					<visible>Control.HasFocus(2064)</visible>
 					<animation effect="slide" start="20,0" end="0,0" time="250">Visible</animation>
 				</control>
-				<control type="scrollbar" id="2061">
-					<top>220</top>
+				<control type="scrollbar" id="2064">
 					<left>1080</left>
+					<top>220</top>
 					<width>15</width>
 					<height>825</height>
-					<onleft>2001</onleft>
-					<onright>2001</onright>
+					<onleft>2004</onleft>
+					<onright>2004</onright>
 					<texturesliderbackground colordiffuse="FF141416">white.png</texturesliderbackground>
 					<texturesliderbar colordiffuse="FF4E4E56">white.png</texturesliderbar>
-					<texturesliderbarfocus colordiffuse="$INFO[Container(2001).ListItem.Property(tikiskins.highlight)]">white.png</texturesliderbarfocus>
+					<texturesliderbarfocus colordiffuse="$INFO[Container(2004).ListItem.Property(tikiskins.highlight)]">white.png</texturesliderbarfocus>
 					<showonepage>false</showonepage>
 					<orientation>vertical</orientation>
-					<visible>Control.IsVisible(2001)</visible>
+					<visible>Control.IsVisible(2004)</visible>
 				</control>
-			</control>
-		</control>
-		<!-- Wide List -->
-		<control type="group">
-			<visible>String.StartsWith(Window.Property(tikiskins.window_style),widelist)</visible>
-			<control type="group">
-				<animation type="WindowOpen" reversible="false">
-					<effect type="fade" start="0" end="100" time="350" tween="sine" delay="250" easing="in" />
-					<effect type="slide" start="0,-200" end="0" time="350" center="auto" delay="250" tween="quadratic" easing="out" />
-				</animation>
-				<control type="image">
-					<top>10</top>
-					<centerleft>50%</centerleft>
-					<width max="480">auto</width>
-					<height max="200">auto</height>
-					<aspectratio>keep</aspectratio>
-					<texture background="true">$INFO[Window.Property(tikiskins.clearlogo)]</texture>
-					<visible>!String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
-				</control>
-				<control type="label">
-					<top>100</top>
-					<centerleft>50%</centerleft>
-					<width max="1900">auto</width>
-					<height>110</height>
-					<font>font60</font>
-					<textcolor>FFCCCCCC</textcolor>
-					<align>center</align>
-					<aligny>center</aligny>
-					<label>[B]$INFO[Window.Property(tikiskins.title)][/B]</label>
-					<visible>String.IsEmpty(Window.Property(tikiskins.clearlogo))</visible>
-				</control>
-			</control>
-			<control type="group">
 				<animation type="WindowOpen" reversible="false">
 					<effect type="fade" start="0" end="100" time="400" tween="sine" delay="200" easing="in" />
-					<effect type="slide" start="0,840" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
+					<effect type="slide" start="-1030" end="0" time="400" center="auto" tween="quadratic" delay="200" easing="out" />
 				</animation>
-				<control type="fixedlist" id="2002">
-					<pagecontrol>2062</pagecontrol>
-					<left>135</left>
-					<top>205</top>
-					<width>1700</width>
-					<height>845</height>
-					<onup>2002</onup>
-					<ondown>2002</ondown>
-					<onright>2062</onright>
-					<scrolltime tween="sine">350</scrolltime>
-					<orientation>Vertical</orientation>
-					<focusposition>2</focusposition>
-					<movement>4</movement>
-					<itemlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),widelist default)" height="120" width="1700">
-						<control type="image">
-							<left>0</left>
-							<top>15</top>
-							<width>1600</width>
-							<height>110</height>
-							<texture colordiffuse="B31E1E20">white.png</texture>
-						</control>
-						<control type="group">
-							<height max="100">auto</height>
-							<width max="160">auto</width>
-							<top>35</top>
-							<left>20</left>
-							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-							<control type="label">
-								<font>font14</font>
-								<align>left</align>
-								<aligny>bottom</aligny>
-								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.quality)][/B][/COLOR]</label>
-							</control>
-							<control type="label">
-								<top>35</top>
-								<font>font10</font>
-								<align>left</align>
-								<aligny>top</aligny>
-								<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
-							</control>
-						</control>
-						<control type="image">
-							<height max="180">auto</height>
-							<width max="180">auto</width>
-							<top>-20</top>
-							<left>-20</left>
-							<align>left</align>
-							<aligny>top</aligny>
-							<texture>forward_arrow.png</texture>
-							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-						</control>
-						<control type="label">
-							<top>30</top>
-							<left>210</left>
-							<width max="1370">auto</width>
-							<height>20</height>
-							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
-							<align>left</align>
-							<aligny>center</aligny>
-							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
-						</control>
-						<control type="label">
-							<top>70</top>
-							<left>210</left>
-							<width max="1370">auto</width>
-							<height>40</height>
-							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
-							<align>left</align>
-							<aligny>center</aligny>
-							<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
-							<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-						</control>
-						<control type="label">
-							<top>50</top>
-							<left>210</left>
-							<width max="860">auto</width>
-							<height>40</height>
-							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
-							<align>center</align>
-							<aligny>center</aligny>
-							<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
-							<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-						</control>
-					</itemlayout>
-					<focusedlayout condition="String.IsEqual(Window.Property(tikiskins.window_style),widelist default)" height="120" width="1700">
-						<control type="group">
-							<animation type="Focus">
-								<effect type="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="850,60" />
-							</animation>
-							<control type="group">
-								<left>0</left>
-								<top>15</top>
-								<control type="image">
-									<width>1600</width>
-									<height>110</height>
-									<texture colordiffuse="FF1E1E20">white.png</texture>
-									<animation effect="fade" start="100" end="30" time="0" condition="!Control.HasFocus(2002)">Conditional</animation>
-								</control>
-								<control type="image">
-									<width>1600</width>
-									<height>110</height>
-									<texture flipx="true" colordiffuse="$INFO[ListItem.Property(tikiskins.highlight)]">gradient-diffuse-horizontal.png</texture>
-								</control>
-							</control>
-							<control type="group">
-								<height max="100">auto</height>
-								<width max="160">auto</width>
-								<top>35</top>
-								<left>20</left>
-								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-								<control type="label">
-									<font>font14</font>
-									<textcolor>FFdedad1</textcolor>
-									<align>left</align>
-									<aligny>bottom</aligny>
-									<label>[B]$INFO[ListItem.Property(tikiskins.quality)][/B]</label>
-								</control>
-								<control type="label">
-									<top>35</top>
-									<font>font10</font>
-									<textcolor>FFdedad1</textcolor>
-									<align>left</align>
-									<aligny>top</aligny>
-									<label>[B]$INFO[ListItem.Property(tikiskins.provider)][/B]</label>
-								</control>
-							</control>
-							<control type="image">
-								<height max="180">auto</height>
-								<width max="180">auto</width>
-								<top>-20</top>
-								<left>-20</left>
-								<align>left</align>
-								<aligny>top</aligny>
-								<texture>forward_arrow.png</texture>
-								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-							</control>
-							<control type="label">
-								<top>30</top>
-								<left>210</left>
-								<width max="1370">auto</width>
-								<height>20</height>
-								<font>font12</font>
-								<textcolor>FFFFFFFF</textcolor>
-								<align>left</align>
-								<aligny>center</aligny>
-								<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
-							</control>
-							<control type="label">
-								<top>70</top>
-								<left>210</left>
-								<width max="1370">auto</width>
-								<height>40</height>
-								<font>font14</font>
-								<textcolor>FFFFFFFF</textcolor>
-								<align>left</align>
-								<aligny>center</aligny>
-								<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
-								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-							</control>
-							<control type="label">
-								<top>50</top>
-								<left>210</left>
-								<width max="860">auto</width>
-								<height>40</height>
-								<font>font14</font>
-								<textcolor>FFFFFFFF</textcolor>
-								<align>center</align>
-								<aligny>center</aligny>
-								<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
-								<visible>!String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
-							</control>
-						</control>
-					</focusedlayout>
-				</control>
-				<control type="image">
-					<left>1635</left>
-					<top>515</top>
-					<width>120</width>
-					<height>120</height>
-					<align>center</align>
-					<aligny>center</aligny>
-					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="$INFO[Container(2002).ListItem.Property(tikiskins.highlight)]">$INFO[Container(2002).ListItem.Property(tikiskins.quality_icon)]</texture>
-					<visible>Control.HasFocus(2062)</visible>
-					<animation effect="slide" start="20,0" end="0,0" time="250">Visible</animation>
-				</control>
-				<control type="scrollbar" id="2062">
-					<top>220</top>
-					<left>1760</left>
-					<width>15</width>
-					<height>825</height>
-					<onleft>2002</onleft>
-					<onright>2002</onright>
-					<texturesliderbackground colordiffuse="FF141416">white.png</texturesliderbackground>
-					<texturesliderbar colordiffuse="FF4E4E56">white.png</texturesliderbar>
-					<texturesliderbarfocus colordiffuse="$INFO[Container(2002).ListItem.Property(tikiskins.highlight)]">white.png</texturesliderbarfocus>
-					<showonepage>false</showonepage>
-					<orientation>vertical</orientation>
-					<visible>Control.IsVisible(2002)</visible>
-				</control>
 			</control>
+			<visible>String.StartsWith(Window.Property(tikiskins.window_style),infolist)</visible>
 		</control>
 	</controls>
 </window>

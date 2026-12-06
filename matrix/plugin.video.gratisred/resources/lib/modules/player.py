@@ -66,6 +66,8 @@ class player(xbmc.Player):
             self._playback_failed_fast = False
             self._resolve_cancelled = False
             self._av_started = False
+            self._av_signaled = False
+            self._audio_only_at = 0
             self._playback_ended = False
             self._stop_callback_done = False
             self._player_closing = False
@@ -293,8 +295,10 @@ class player(xbmc.Player):
             self._tick_resolving_while_opening()
             xbmc.sleep(200)
         # No picture: leave the resolving bar up so the next source can continue.
-        # Cancel, or a picture that did start, closes it.
-        unplayable = (not self._resolve_cancelled) and (self._playback_failed_fast or not self._av_started)
+        # Cancel, or a picture that did start, closes it. OnAVStarted also
+        # fires when Kodi has only opened an audio stream. That is not a picture.
+        unplayable = (not self._resolve_cancelled) and (
+            self._playback_failed_fast or not self._av_started or not self.isPlayingVideo())
         if unplayable:
             self._reopen_results = True
             try:
@@ -392,6 +396,8 @@ class player(xbmc.Player):
         # A rejected plugin item can deliver a stop before the stream starts.
         self._playback_released = False
         self._playback_failed_fast = False
+        self._av_signaled = False
+        self._audio_only_at = 0
         self._playback_opened = False
         self._player_closing = False
         self._stop_callback_done = False
@@ -884,6 +890,18 @@ class player(xbmc.Player):
             self._resolve_cancelled = True
             self._stop_opened_file()
             return
+        # This also fires for a file Kodi opened as audio. Accepting that here
+        # hides the source list and never tries the next link.
+        self._av_signaled = True
+        if self.isPlayingVideo():
+            self._accept_playback()
+
+
+    def _accept_playback(self):
+        if self._av_started or getattr(self, '_playback_released', False):
+            return
+        if not self.isPlayingVideo():
+            return
         self._av_started = True
         # Drop the scrape claim before resume, subtitles, or the playback
         # wait. Stop can leave this script inside a player call. The next
@@ -930,6 +948,19 @@ class player(xbmc.Player):
             self._resolve_cancelled = True
             self._stop_opened_file()
             return True
+        if getattr(self, '_av_signaled', False) and self.isPlayingVideo() and not self._av_started:
+            self._accept_playback()
+        # A movie or episode that stays audio is the next source. A real file
+        # already has a video stream by the time this fires; the short wait is
+        # only for the flag arriving a moment later.
+        if getattr(self, '_av_signaled', False) and not self.isPlayingVideo():
+            marked = getattr(self, '_audio_only_at', 0) or 0
+            if not marked:
+                self._audio_only_at = time.time()
+            elif time.time() - marked >= 2:
+                self._playback_failed_fast = True
+        elif self.isPlayingVideo():
+            self._audio_only_at = 0
         if self._playback_failed_fast:
             return True
         return bool(self.isPlayingVideo() and self._av_started)

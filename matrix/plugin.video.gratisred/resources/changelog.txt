@@ -1,4 +1,12 @@
 
+[B]- 2.2.0 (2026-12-05)[/B] Sources / Playback:
+ * [B]Playback[/B]: Preparing Sources no longer sleeps for the full time Trakt sends back. A rate limit or a Cloudflare challenge on the genre, English title, or alias lookup is skipped, and the scrapers start with the title already on the movie or episode. Cancel closes the dialog while that lookup is still out.
+ * [B]Playback[/B]: a link Kodi opens with no picture is dropped, and the next source is tried. That file had been counted as started, so the source list stayed up until Back.
+ * [B]Trakt lists[/B]: a refusal comes straight back, so Popular and the other Trakt folders no longer sit on the busy dialog. Back is not stuck inside that wait. Further Trakt calls are skipped until the time Trakt sent back has passed, instead of asking again and keeping the block going.
+ * [B]Cineruv[/B]: movies and episodes from the Cineruv catalogue. The catalogue id, title, and year are checked, and a TV row has to be that season and episode. Playback asks for the same server again, so a signed link that has run out is replaced. The first rows are different resolutions, so the host limit is not three copies of one file. An update turns it on once.
+ * [B]Flix-Streams[/B]: direct files from free.flixnest.app, in the same scraper as PlavioHD and CNCVerse. Episodes are left to PlavioHD and CNCVerse, including a source list saved earlier. The episode links were HubDrive files named video.mkv, sorted first because they advertise 4K, and the file was a refusal, a stub, or a different show. Movies stay.
+ * [B]PlavioHD / CNCVerse / Flix-Streams[/B]: a file that is only a foreign language is left off. English, dual, and multi stay. A subtitle line does not count as the audio language. A language tag is used when the filename never says which language it is.
+
 [B]- 2.1.9 (2026-12-04)[/B] Cloudflare / Python 3.15:
  * [B]Sources[/B]: a Cloudflare link whose signature has already run out is left off the list. A link still inside its lifetime stays. Plavio extract links stay, because those are signed when playback opens them.
  * [B]Python 3.15[/B]: playback finds sources. Python 3.15 dropped the old way providers were loaded. Python 3.8 through 3.14 load the same providers as before.
