@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="3.8" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022, 1X, Romy">
+<addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="3.9mod" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.requests" version="2.22.0"/>
@@ -15,7 +15,7 @@
     <description lang="de_DE">Nichts ist garantiert.Die Garantie bietet Ihnen nur ein Abonnement.Dies ist ein kostenloses Add-on.</description>
     <language>en de</language>
     <platform>all</platform>
-    <source>https://github.com/Publish3r/repository.kodi.matrix/tree/main/plugin.video.playlistloader</source>
+    <source>https://github.com/audiosistem/Bee-Queen/tree/main/matrix/plugin.video.playlistbee</source>
         <assets>
             <icon>icon.png</icon>
             <fanart>fanart.jpg</fanart>
