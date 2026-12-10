@@ -21,6 +21,7 @@ import xbmc
 import xbmcgui
 
 import requests
+import os
 import sys
 import time
 
@@ -35,49 +36,78 @@ class Downloader:
         self.progress_dialog = xbmcgui.DialogProgress()
 
     def download(self, url, dest):
+        response = tools.open_url(url, stream=True)
+
+        if not response:
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Build Install: Invalid Zip Url![/COLOR]'.format(CONFIG.COLOR2))
+            return False
+
         self.progress_dialog.create(CONFIG.ADDONTITLE, "Downloading Content")
         self.progress_dialog.update(0)
 
-        with open(dest, 'wb') as f:
-            response = tools.open_url(url, stream=True)
-            
-            if not response:
-                logging.log_notify(CONFIG.ADDONTITLE,
-                                   '[COLOR {0}]Build Install: Invalid Zip Url![/COLOR]'.format(CONFIG.COLOR2))
-                return
-            else:
-                total = response.headers.get('content-length')
+        mb = 1024 * 1024
+        cancelled = False
 
-            if total is None:
-                f.write(response.content)
-            else:
-                downloaded = 0
-                total = int(total)
-                start_time = time.time()
-                mb = 1024*1024
-                
-                for chunk in response.iter_content(chunk_size=max(int(total/512), mb)):
-                    downloaded += len(chunk)
-                    f.write(chunk)
-                    
-                    done = int(100 * downloaded / total)
-                    kbps_speed = downloaded / (time.time() - start_time)
-                    
-                    if kbps_speed > 0 and not done >= 100:
-                        eta = (total - downloaded) / kbps_speed
-                    else:
-                        eta = 0
-                    
-                    kbps_speed = kbps_speed / 1024
-                    type_speed = 'KB'
-                    
-                    if kbps_speed >= 1024:
+        try:
+            with open(dest, 'wb') as f:
+                try:
+                    total = int(response.headers.get('content-length'))
+                except (TypeError, ValueError):
+                    total = None
+
+                if total is None:
+                    f.write(response.content)
+                else:
+                    downloaded = 0
+                    start_time = time.time()
+
+                    for chunk in response.iter_content(chunk_size=max(int(total / 512), mb)):
+                        if self.progress_dialog.iscanceled():
+                            cancelled = True
+                            break
+
+                        downloaded += len(chunk)
+                        f.write(chunk)
+
+                        done = int(100 * downloaded / total) if total else 100
+                        kbps_speed = downloaded / max(time.time() - start_time, 0.001)
+
+                        if kbps_speed > 0 and done < 100:
+                            eta = (total - downloaded) / kbps_speed
+                        else:
+                            eta = 0
+
                         kbps_speed = kbps_speed / 1024
-                        type_speed = 'MB'
-                        
-                    currently_downloaded = '[COLOR %s][B]Size:[/B] [COLOR %s]%.02f[/COLOR] MB of [COLOR %s]%.02f[/COLOR] MB[/COLOR]' % (CONFIG.COLOR2, CONFIG.COLOR1, downloaded / mb, CONFIG.COLOR1, total / mb)
-                    speed = '[COLOR %s][B]Speed:[/B] [COLOR %s]%.02f [/COLOR]%s/s ' % (CONFIG.COLOR2, CONFIG.COLOR1, kbps_speed, type_speed)
-                    div = divmod(eta, 60)
-                    speed += '[B]ETA:[/B] [COLOR %s]%02d:%02d[/COLOR][/COLOR]' % (CONFIG.COLOR1, div[0], div[1])
-                    
-                    self.progress_dialog.update(done, '\n' + str(currently_downloaded) + '\n' + str(speed)) 
+                        type_speed = 'KB'
+
+                        if kbps_speed >= 1024:
+                            kbps_speed = kbps_speed / 1024
+                            type_speed = 'MB'
+
+                        currently_downloaded = '[COLOR %s][B]Size:[/B] [COLOR %s]%.02f[/COLOR] MB of [COLOR %s]%.02f[/COLOR] MB[/COLOR]' % (CONFIG.COLOR2, CONFIG.COLOR1, downloaded / mb, CONFIG.COLOR1, total / mb)
+                        speed = '[COLOR %s][B]Speed:[/B] [COLOR %s]%.02f [/COLOR]%s/s ' % (CONFIG.COLOR2, CONFIG.COLOR1, kbps_speed, type_speed)
+                        div = divmod(eta, 60)
+                        speed += '[B]ETA:[/B] [COLOR %s]%02d:%02d[/COLOR][/COLOR]' % (CONFIG.COLOR1, div[0], div[1])
+
+                        self.progress_dialog.update(done, '\n' + str(currently_downloaded) + '\n' + str(speed))
+        except Exception as e:
+            logging.log("Download failed for {0}: {1}".format(url, e), level=xbmc.LOGERROR)
+            cancelled = True
+        finally:
+            self.progress_dialog.close()
+
+        if cancelled or not os.path.exists(dest) or os.path.getsize(dest) == 0:
+            # never leave a truncated archive behind for the extractor
+            try:
+                if os.path.exists(dest):
+                    os.remove(dest)
+            except OSError:
+                pass
+            if cancelled:
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Download cancelled![/COLOR]'.format(CONFIG.COLOR2))
+            return False
+
+        return True
+

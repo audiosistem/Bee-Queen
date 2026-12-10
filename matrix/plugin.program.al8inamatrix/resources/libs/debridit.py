@@ -3,7 +3,7 @@ from xml.etree import ElementTree
 from resources.libs.common.config import CONFIG
 from resources.libs.common import logging, tools
 
-# Am pus TOATE cheile pe care le cauta Wizard-ul tau original
+# All keys the original wizard looks for are included here
 ORDER = ['ad', 'pm', 'urlrd', 'fenrd', 'umbrellard', 'povrd', 'luc_kodird']
 
 DEBRIDID = {

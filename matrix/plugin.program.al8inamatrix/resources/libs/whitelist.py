@@ -22,6 +22,7 @@ import xbmcgui
 import xbmcvfs
 
 import glob
+import ast
 import os
 import re
 
@@ -136,8 +137,8 @@ def whitelist(do):
             lines = tools.read_from_file(CONFIG.WHITELIST).split('\n')
             for item in lines:
                 try:
-                    name, id, fold = eval(item)
-                    white_list.append(eval(item))
+                    name, id, fold = ast.literal_eval(item)
+                    white_list.append((name, id, fold))
                 except:
                     pass
         return white_list
@@ -169,11 +170,11 @@ def whitelist(do):
         for item in current:
             name, id, fold = item
             idList.append(id)
-        lines = tools.read_from_file(xbmcvfs.File(source)).split('\n')
-        with open(CONFIG.WHITELIST, 'a') as f:
+        lines = xbmcvfs.File(source).read().split('\n')
+        with open(CONFIG.WHITELIST, 'a', encoding='utf-8') as f:
             for item in lines:
                 try:
-                    name, id, folder = eval(item)
+                    name, id, folder = ast.literal_eval(item)
                 except Exception as e:
                     logging.log("Error Adding: '{0}' / {1}".format(item, str(e)), level=xbmc.LOGERROR)
                     continue

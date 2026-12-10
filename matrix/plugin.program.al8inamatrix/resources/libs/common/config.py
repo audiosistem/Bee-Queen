@@ -28,22 +28,29 @@ import uservar
 
 class Config:
     def __init__(self):
+        # one xbmcaddon.Addon() instance + an in-memory settings cache:
+        # init_settings() alone used to create a new Addon object for every
+        # single getSetting() call (70+ per plugin start).
+        self._settings = {}
         self.init_meta()
         self.init_uservars()
         self.init_paths()
         self.init_settings()
 
     def init_meta(self):
-        self.ADDON_ID = xbmcaddon.Addon().getAddonInfo('id')
-        self.ADDON = xbmcaddon.Addon(self.ADDON_ID)
+        self.ADDON = xbmcaddon.Addon()
+        self.ADDON_ID = self.ADDON.getAddonInfo('id')
         self.ADDON_NAME = self.ADDON.getAddonInfo('name')
         self.ADDON_VERSION = self.ADDON.getAddonInfo('version')
         self.ADDON_PATH = self.ADDON.getAddonInfo('path')
         self.ADDON_ICON = self.ADDON.getAddonInfo('icon')
         self.ADDON_FANART = self.ADDON.getAddonInfo('fanart')
-        self.KODIV = float(xbmc.getInfoLabel("System.BuildVersion")[:4])
         try:
-            self.RAM = int(xbmc.getInfoLabel("System.Memory(total)")[:-2])
+            self.KODIV = float(xbmc.getInfoLabel("System.BuildVersion")[:4])
+        except (TypeError, ValueError):
+            self.KODIV = 0
+        try:
+            self.RAM = int(xbmc.getInfoLabel("System.Memory(total)")[:-2].replace(',', '').replace('.', ''))
         except ValueError:
             self.RAM = 0
 
@@ -287,17 +294,39 @@ class Config:
         self.LOGEMAIL = self.get_setting('email')
         self.NEXTCLEANDATE = self.get_setting('nextwizcleandate')
 
-    def get_setting(self, key, id=xbmcaddon.Addon().getAddonInfo('id')):
+    def get_setting(self, key, id=None):
+        if id is not None and id != self.ADDON_ID:
+            try:
+                return xbmcaddon.Addon(id).getSetting(key)
+            except Exception:
+                return False
+
+        if key not in self._settings:
+            try:
+                self._settings[key] = self.ADDON.getSetting(key)
+            except Exception:
+                return False
+
+        return self._settings[key]
+
+    def set_setting(self, key, value, id=None):
+        if id is not None and id != self.ADDON_ID:
+            try:
+                return xbmcaddon.Addon(id).setSetting(key, value)
+            except Exception:
+                return False
+
         try:
-            return xbmcaddon.Addon(id).getSetting(key)
-        except:
+            result = self.ADDON.setSetting(key, value)
+        except Exception:
             return False
 
-    def set_setting(self, key, value, id=xbmcaddon.Addon().getAddonInfo('id')):
-        try:
-            return xbmcaddon.Addon(id).setSetting(key, value)
-        except:
-            return False
+        self._settings[key] = value
+        return result
+
+    def reload_settings(self):
+        """Drop cached values, e.g. after the settings dialog was used."""
+        self._settings.clear()
 
     def open_settings(self, id=None, cat=None, set=None, activate=False):
         offset = [(100,  200), (-100, -80)]
@@ -307,8 +336,11 @@ class Config:
         try:
             xbmcaddon.Addon(id).openSettings()
         except:
-            import logging
+            from resources.libs.common import logging
             logging.log('Cannot open settings for {}'.format(id), level=xbmc.LOGERROR)
+
+        # settings may have changed while the dialog was open
+        self.reload_settings()
         
         if int(self.KODIV) < 18:
             use = 0

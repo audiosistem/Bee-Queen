@@ -62,8 +62,12 @@ def wizard_update():
                     pass
                 from resources.libs.downloader import Downloader
                 from resources.libs import extract
-                Downloader().download(zip, lib)
-                xbmc.sleep(2000)
+                if not Downloader().download(zip, lib):
+                    progress_dialog.close()
+                    logging.log("[Auto Update Wizard] Download failed, update cancelled", level=xbmc.LOGERROR)
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Wizard update failed. Please try again later.[/COLOR]'.format(CONFIG.COLOR2))
+                    return
                 progress_dialog.update(0, "", "Installing {0} update".format(CONFIG.ADDONTITLE))
                 percent, errors, error = extract.all(lib, CONFIG.ADDONS, True)
                 progress_dialog.close()

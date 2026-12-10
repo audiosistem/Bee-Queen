@@ -235,7 +235,11 @@ class AddonMenu:
         except:
             pass
             
-        Downloader().download(url, lib)
+        if not Downloader().download(url, lib):
+            self.progress_dialog.close()
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]{1}: Download failed![/COLOR]'.format(CONFIG.COLOR2, plugin))
+            return
         title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1,
                                                                                       plugin)
         self.progress_dialog.update(0, title, '', '[COLOR {0}]Please Wait[/COLOR]'.format(CONFIG.COLOR2))
@@ -367,7 +371,11 @@ class AddonMenu:
             os.remove(lib)
         except:
             pass
-        Downloader().download(url, lib)
+        if not Downloader().download(url, lib):
+            progress_dialog.close()
+            logging.log_notify("[COLOR {0}]Addon Installer[/COLOR]".format(CONFIG.COLOR1),
+                               '[COLOR {0}]{1}: Download failed![/COLOR]'.format(CONFIG.COLOR2, name))
+            return
         title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name)
         progress_dialog.update(0, title, '', '[COLOR {0}]Please Wait[/COLOR]'.format(CONFIG.COLOR2))
         percent, errors, error = extract.all(lib, CONFIG.ADDONS, title=title)
@@ -411,7 +419,11 @@ class AddonMenu:
             os.remove(lib)
         except:
             pass
-        Downloader().download(url, lib)
+        if not Downloader().download(url, lib):
+            progress_dialog.close()
+            logging.log_notify("[COLOR {0}]Addon Installer[/COLOR]".format(CONFIG.COLOR1),
+                               '[COLOR {0}]{1}: Download failed![/COLOR]'.format(CONFIG.COLOR2, name))
+            return
         title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name)
         progress_dialog.update(0, title, '', '[COLOR {0}]Please Wait[/COLOR]'.format(CONFIG.COLOR2))
         percent, errors, error = extract.all(lib, CONFIG.HOME, title=title)

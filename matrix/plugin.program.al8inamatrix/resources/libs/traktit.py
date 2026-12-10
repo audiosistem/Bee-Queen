@@ -17,7 +17,7 @@ from resources.libs.common.config import CONFIG
 from resources.libs.common import logging
 from resources.libs.common import tools
 
-# Ordinea de procesare pentru add-on-urile tale
+# Processing order for the bundled add-ons
 ORDER = ['pov', 'umbrella', 'fen', 'luc_kodi', 'tmdbmovies', 'tmdbhelper']
 
 TRAKTID = {

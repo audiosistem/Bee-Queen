@@ -117,7 +117,12 @@ class Restore:
                 zipfile.ZipFile(file, 'r', allowZip64=True)
         else:
             from resources.libs.downloader import Downloader
-            Downloader().download(file, packages)
+            if not Downloader().download(file, packages):
+                self.progress_dialog.close()
+                self.dialog.ok(CONFIG.ADDONTITLE, '[COLOR {0}]Unable to download the backup file.[/COLOR]'.format(CONFIG.COLOR2))
+                return
+            # extract from the local copy, not from the URL
+            file = xbmcvfs.translatePath(packages)
 
         self._prompt_for_wipe()
 

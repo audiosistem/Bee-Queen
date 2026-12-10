@@ -42,6 +42,7 @@ def all_with_progress(_in, _out, dp, ignore, title):
     errors = 0
     error = ''
     update = 0
+    prog = 0
     size = 0
     excludes = []
 
@@ -57,8 +58,8 @@ def all_with_progress(_in, _out, dp, ignore, title):
     for item in white_list:
         try:
             name, id, fold = item
-        except:
-            pass
+        except (TypeError, ValueError):
+            continue
         excludes.append(fold)
 
     nFiles = float(len(zin.namelist()))

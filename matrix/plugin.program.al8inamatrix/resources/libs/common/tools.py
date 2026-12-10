@@ -27,6 +27,7 @@ import re
 import shutil
 import string
 import sys
+import time
 
 if sys.version_info[0] > 2:
     # Python 3
@@ -104,17 +105,20 @@ def remove_file(path):
 
 
 def empty_folder(folder):
-    total = 0
-    for root, dirs, files in os.walk(folder, topdown=True):
-        dirs[:] = [d for d in dirs if d not in CONFIG.EXCLUDES]
-        file_count = 0
-        file_count += len(files) + len(dirs)
-        if file_count == 0:
-            shutil.rmtree(os.path.join(root))
-            total += 1
+    """Remove empty sub-folders below `folder` (bottom-up, never the root)."""
+    from resources.libs.common import logging
 
-            from resources.libs.common import logging
+    total = 0
+    for root, dirs, files in os.walk(folder, topdown=False):
+        if root == folder or files or os.listdir(root):
+            # non-empty, or it still holds an excluded folder
+            continue
+        try:
+            os.rmdir(root)
+            total += 1
             logging.log("Empty Folder: {0}".format(root))
+        except OSError:
+            pass
     return total
 
 
@@ -545,8 +549,10 @@ def data_type(str):
 
 
 def replace_html_codes(txt):
+    import html
+
     txt = re.sub("(&#[0-9]+)([^;^0-9]+)", "\\1;\\2", txt)
-    txt = HTMLParser.HTMLParser().unescape(txt)
+    txt = html.unescape(txt)  # HTMLParser().unescape() was removed in Python 3.9
     txt = txt.replace("&quot;", "\"")
     txt = txt.replace("&amp;", "&")
     return txt
@@ -708,66 +714,144 @@ def _is_url(url):
         return False
 
 
-def _check_url(url, cred):
+def _is_http(url):
+    try:
+        return url.lower().startswith(('http://', 'https://'))
+    except AttributeError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# URL cache / shared session
+#
+# The same remote file (builds list, theme list, icons...) used to be fetched
+# over and over inside a single menu build: every check_build()/check_theme()
+# call did a HEAD + a GET, so a build list with N themes caused 2N+ requests
+# and several seconds of lag.  Everything is now fetched once per process and
+# kept for a short time, with a shared keep-alive session so no TCP/TLS
+# handshake is repeated either.
+# ---------------------------------------------------------------------------
+
+_CONTENT_TTL = 120      # seconds a downloaded file stays valid (builds/theme lists)
+_CHECK_TTL = 600        # seconds a "does this URL work" answer stays valid (icons/fanart)
+_CONTENT_CACHE = {}     # (url, cred) -> (expiry, response)
+_CHECK_CACHE = {}       # (url, cred) -> (expiry, result)
+_SESSION = None
+
+
+def _http_session():
+    global _SESSION
+    if _SESSION is None:
+        import requests
+        _SESSION = requests.Session()
+        _SESSION.headers.update({'user-agent': CONFIG.USER_AGENT})
+    return _SESSION
+
+
+def _cache_get(cache, key):
+    item = cache.get(key)
+    if item is not None:
+        if item[0] > time.time():
+            return item[1]
+        cache.pop(key, None)
+    return None
+
+
+def _cache_set(cache, key, value, ttl):
+    # keep the caches from growing forever inside a long running service
+    if len(cache) > 200:
+        cache.clear()
+    cache[key] = (time.time() + ttl, value)
+
+
+def clear_url_cache():
+    """Drop every cached URL/response. Call after changing remote content."""
+    _CONTENT_CACHE.clear()
+    _CHECK_CACHE.clear()
+
+
+def _check_url(url, cred=None):
     import requests
     from resources.libs.common import logging
 
-    if _is_url(url):
-        try:
-            # timeout is essential: this runs from the startup service and must never hang Kodi
-            response = requests.head(url, headers={'user-agent': CONFIG.USER_AGENT}, allow_redirects=True,
-                                     auth=cred, timeout=10.0)
-
-            if response.status_code < 400:
-                logging.log("URL check passed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return True
-            elif response.status_code == 401:
-                logging.log("URL requires authentication for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return 'auth'
-            else:
-                logging.log("URL check failed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
-                return False
-        except Exception as e:
-            logging.log("URL check error for {0}: [{1}]".format(url, e), level=xbmc.LOGDEBUG)
-            return False
-    else:
+    if not _is_http(url):
         logging.log("URL is not of a valid schema: {0}".format(url), level=xbmc.LOGDEBUG)
         return False
-        
 
-def open_url(url, stream=False, check=False, cred=None, count=0):
-    import requests
+    try:
+        # timeout is essential: this runs from the startup service and must never hang Kodi
+        response = _http_session().head(url, allow_redirects=True, auth=cred, timeout=(5, 10))
+        if response.status_code in (403, 405):
+            # some hosts refuse HEAD; ask with a real GET instead
+            response = _http_session().get(url, allow_redirects=True, auth=cred, stream=True, timeout=(5, 10))
+            response.close()
+        if response.status_code < 400:
+            logging.log("URL check passed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
+            return True
+        elif response.status_code == 401:
+            logging.log("URL requires authentication for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
+            return 'auth'
+        else:
+            logging.log("URL check failed for {0}: Status code [{1}]".format(url, response.status_code), level=xbmc.LOGDEBUG)
+            return False
+    except Exception as e:
+        logging.log("URL check error for {0}: [{1}]".format(url, e), level=xbmc.LOGDEBUG)
+        return False
 
+
+def _warn_auth_failed(dialog):
+    dialog.ok(CONFIG.ADDONTITLE, 'Authentication Failed.')
+    return False
+
+
+def open_url(url, stream=False, check=False, cred=None, count=0, nocache=False):
+    """Return a requests response for `url`, or False/True when check=True.
+
+    - a single HTTP request is made (the old code did a HEAD before every GET)
+    - answers are cached for a few seconds, so repeated lookups inside one menu
+      (builds list, themes, icons) hit memory instead of the network
+    - a shared session keeps connections alive between requests
+    """
     if not url:
         return False
-
-    dialog = xbmcgui.Dialog()
-    user_agent = {'user-agent': CONFIG.USER_AGENT}
-    count = 0
-    
-    valid = _check_url(url, cred)
-
-    if not valid:
+    # Only http(s) can be checked; local/smb/plugin paths are left to the caller
+    if not _is_http(url):
         return False
-    else:
-        if check:
-            return True if valid else False
-            
-        if valid == 'auth' and not cred:
-            cred = (get_keyboard(heading='Username'), get_keyboard(heading='Password'))
-            
-        response = requests.get(url, headers=user_agent, timeout=10.000, stream=stream, auth=cred)
 
-        if response.status_code == 401:
-            retry = dialog.yesno(CONFIG.ADDONTITLE, 'Either the username or password were invalid. Would you like to try again?', yeslabel='Try Again', nolabel='Cancel')
-            
-            if retry and count < 3:
-                count += 1
-                cred = (get_keyboard(heading='Username'), get_keyboard(heading='Password'))
-                
-                response = open_url(url, stream, check, cred, count)
-            else:
-                dialog.ok(CONFIG.ADDONTITLE, 'Authentication Failed.')
-                return False
-        
-        return response
+    if check:
+        key = (url, cred)
+        if not nocache:
+            cached = _cache_get(_CHECK_CACHE, key)
+            if cached is not None:
+                return True if cached else cached
+        valid = _check_url(url, cred)
+        if not nocache:
+            _cache_set(_CHECK_CACHE, key, valid, _CHECK_TTL)
+        return True if valid else False
+
+    key = (url, cred)
+    if not stream and not nocache:
+        cached = _cache_get(_CONTENT_CACHE, key)
+        if cached is not None:
+            return cached
+
+    try:
+        response = _http_session().get(url, auth=cred, stream=stream, timeout=(5, 10))
+    except Exception as e:
+        from resources.libs.common import logging
+        logging.log("Download error for {0}: [{1}]".format(url, e), level=xbmc.LOGDEBUG)
+        return False
+
+    if response.status_code == 401:
+        dialog = xbmcgui.Dialog()
+        retry = dialog.yesno(CONFIG.ADDONTITLE, 'Either the username or password were invalid. Would you like to try again?', yeslabel='Try Again', nolabel='Cancel')
+        if retry and count < 3:
+            count += 1
+            cred = (get_keyboard(heading='Username'), get_keyboard(heading='Password'))
+            return open_url(url, stream, check, cred, count, nocache)
+        return _warn_auth_failed(dialog)
+
+    if not stream and response.status_code < 400:
+        _cache_set(_CONTENT_CACHE, key, response, _CONTENT_TTL)
+
+    return response

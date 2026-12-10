@@ -281,7 +281,7 @@ def clear_packages_startup():
                         try:
                             shutil.rmtree(file)
                         except Exception as e:
-                            logging.log("Failed to remove {0}: {1}".format(file, str(e), xbmc.LOGERROR))
+                            logging.log("Failed to remove {0}: {1}".format(file, str(e)), level=xbmc.LOGERROR)
             if file_count > 0:
                 logging.log_notify(CONFIG.ADDONTITLE,
                           '[COLOR {0}]Clear Packages: Success: {1}[/COLOR]'.format(CONFIG.COLOR2, tools.convert_size(cleanupsize)))
@@ -349,15 +349,22 @@ def clear_cache(over=None):
         (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.openmeta', '.storage'))]
 
     delfiles = 0
+    failed = 0
     excludes = ['meta_cache', 'archive_cache']
+    seen = set()
     for item in cachelist:
-        if not os.path.exists(item):
+        item = os.path.normpath(item)
+        # PROFILE/addon_data and CONFIG.ADDON_DATA are the same folder:
+        # the list used to walk it twice on every start-up
+        if item in seen or not os.path.exists(item):
             continue
-        if item not in [CONFIG.ADDON_DATA, PROFILEADDONDATA]:
+        seen.add(item)
+
+        if item not in (os.path.normpath(CONFIG.ADDON_DATA), os.path.normpath(PROFILEADDONDATA)):
             for root, dirs, files in os.walk(item):
                 dirs[:] = [d for d in dirs if d not in excludes]
                 if CONFIG.KEEPTMDBIMG == 'true' and root == item and item == os.path.join(CONFIG.HOME, 'cache') and 'tmdbhelper' in dirs:
-                    # TMDb Helper: pastram doar 'images' (blur), restul (locks etc.) se sterge
+                    # TMDb Helper: keep only 'images' (blur), remove the rest (locks etc.)
                     dirs.remove('tmdbhelper')
                     tmdb = os.path.join(root, 'tmdbhelper')
                     for name in os.listdir(tmdb):
@@ -370,42 +377,35 @@ def clear_cache(over=None):
                             else:
                                 os.unlink(path)
                             delfiles += 1
-                            logging.log("[Wiped] {0}".format(path))
                         except Exception:
-                            logging.log("[Failed] to wipe: {0}".format(path), level=xbmc.LOGINFO)
-                file_count = len(files)
+                            failed += 1
                 for f in files:
                     if f not in CONFIG.LOGFILES:
                         try:
                             os.unlink(os.path.join(root, f))
-                            logging.log("[Wiped] {0}".format(os.path.join(root, f)))
                             delfiles += 1
                         except:
-                            pass
-                    else:
-                        logging.log('Ignore Log File: {0}'.format(f))
-                # folderele se sterg si cand nu exista fisiere direct in radacina (ex: cache/images, cache/locks)
+                            failed += 1
+                # remove folders even when there are no files directly in the root (e.g. cache/images, cache/locks)
                 for d in list(dirs):
                     try:
                         shutil.rmtree(os.path.join(root, d))
                         delfiles += 1
-                        logging.log("[Success] cleared {0} files from {1}".format(str(file_count), os.path.join(item, d)),
-                                    level=xbmc.LOGINFO)
                     except:
-                        logging.log("[Failed] to wipe cache in: {0}".format(os.path.join(item, d)),
-                                    level=xbmc.LOGINFO)
+                        failed += 1
                 dirs[:] = []
         else:
             for root, dirs, files in os.walk(item):
                 dirs[:] = [d for d in dirs if d not in excludes]
                 for d in dirs:
-                    if not str(d.lower()).find('cache') == -1:
+                    if 'cache' in str(d).lower():
                         try:
                             shutil.rmtree(os.path.join(root, d))
                             delfiles += 1
-                            logging.log("[Success] wiped {0} ".format(os.path.join(root, d)))
                         except:
-                            logging.log("[Failed] to wipe cache in: {0}".format(os.path.join(item, d)))
+                            failed += 1
+
+        logging.log("[Clear Cache] {0}: {1} removed, {2} failed".format(item, delfiles, failed))
 
     if over is None:
         entries = _cache_entries()
@@ -477,7 +477,7 @@ def clear_all_thumbs_startup(db_too=True, notify=True):
     from resources.libs.common import tools
 
     removed = 0
-    # 1) Textures DB (golit in loc de sters, fiindca Kodi il are deschis la pornire)
+    # 1) Textures DB (emptied instead of deleted, because Kodi keeps it open at startup)
     try:
         if not db_too:
             raise StopIteration
@@ -496,7 +496,7 @@ def clear_all_thumbs_startup(db_too=True, notify=True):
     except Exception as e:
         logging.log("Clear All Thumbs DB error: {0}".format(str(e)), level=xbmc.LOGERROR)
 
-    # 2) Folderele Thumbnails (special://thumbnails si orice 'Thumbnails' din addon_data)
+    # 2) Thumbnails folders (special://thumbnails and any 'Thumbnails' in addon_data)
     locations = [CONFIG.THUMBNAILS]
     if os.path.exists(CONFIG.ADDON_DATA):
         for name in os.listdir(CONFIG.ADDON_DATA):
@@ -527,10 +527,10 @@ def clear_all_thumbs_startup(db_too=True, notify=True):
             break
         xbmc.sleep(1000)
     tools.redo_thumbs()
-    logging.log("[Clear Thumbs] sters: {0}, ramase (blocate): {1}".format(removed, failed))
+    logging.log("[Clear Thumbs] removed: {0}, remaining (locked): {1}".format(removed, failed))
     if notify:
         logging.log_notify(CONFIG.ADDONTITLE,
-                           '[COLOR {0}]Clear Thumbnails: Total ({1} fisiere, {2} blocate)[/COLOR]'.format(CONFIG.COLOR2, removed, failed))
+                           '[COLOR {0}]Clear Thumbnails: Total ({1} files, {2} locked)[/COLOR]'.format(CONFIG.COLOR2, removed, failed))
 
 
 def clear_crash():
@@ -795,7 +795,7 @@ def remove_addon_menu():
 
 
 def _auto_due(freq, key):
-    """True daca curatarea e programata acum; daca da, seteaza urmatoarea rulare."""
+    """True if a clean-up is due now; if so, store the next run date."""
     days = [0, 1, 3, 7, 30]
     if not (0 <= freq < len(days)):
         freq = 3
@@ -806,15 +806,15 @@ def _auto_due(freq, key):
 
 
 def auto_clean():
-    """Curatare la pornire. Cache/Packages dupa 'autocleanfreq', Thumbnails dupa 'thumbsfreq'.
-    Returneaza True daca Thumbnails a fost curatat in aceasta sesiune."""
+    """Start-up clean-up. Cache/Packages according to 'autocleanfreq', Thumbnails according to 'thumbsfreq'.
+    Returns True if Thumbnails were cleaned during this session."""
     if CONFIG.AUTOCLEANUP != 'true':
         return False
 
     if _auto_due(CONFIG.AUTOFREQ, 'nextautocleanup'):
         logging.log("[Auto Clean] Running (frequency: {0})".format(CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]))
         logging.log_notify(CONFIG.ADDONTITLE,
-                           '[COLOR {0}]Auto Clean: Pornit ({1})[/COLOR]'.format(CONFIG.COLOR2, CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]),
+                           '[COLOR {0}]Auto Clean: Started ({1})[/COLOR]'.format(CONFIG.COLOR2, CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]),
                            times=3000)
         if CONFIG.AUTOCACHE == 'true':
             clear_cache(over=True)

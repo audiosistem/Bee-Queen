@@ -65,7 +65,12 @@ class Wizard:
                 # CONFIG.set_setting('loginnextsave', tools.get_date(days=3, formatted=True))
 
         temp_kodiv = int(CONFIG.KODIV)
-        buildv = int(float(check.check_build(name, 'kodi')))
+        try:
+            buildv = int(float(check.check_build(name, 'kodi')))
+        except (TypeError, ValueError):
+            self.dialog.ok(CONFIG.ADDONTITLE, '[COLOR {0}]Build "{1}" was not found in the builds list (or has an invalid Kodi version).[/COLOR]'.format(CONFIG.COLOR2, name))
+            logging.log("Build install aborted: missing/invalid kodi version for {0}".format(name), level=xbmc.LOGERROR)
+            return
 
         if not temp_kodiv == buildv:
             warning = True
@@ -80,8 +85,12 @@ class Wizard:
             else:
                 yes_pressed = self.dialog.yesno(CONFIG.ADDONTITLE, '[COLOR {0}]Would you like to Download and Install: '.format(CONFIG.COLOR2) + '[COLOR {0}]{1} v{2}[/COLOR]?[/COLOR]'.format(CONFIG.COLOR1, name, check.check_build(name,'version')), nolabel='[B][COLOR red]No, Cancel[/COLOR][/B]', yeslabel='[B][COLOR springgreen]Yes, Install[/COLOR][/B]')
         if yes_pressed:
-            CONFIG.clear_setting('build')
             buildzip = check.check_build(name, 'url')
+            if not buildzip:
+                self.dialog.ok(CONFIG.ADDONTITLE, '[COLOR {0}]No download link found for "{1}". Please check the builds list.[/COLOR]'.format(CONFIG.COLOR2, name))
+                logging.log("Build install aborted: no url for {0}".format(name), level=xbmc.LOGERROR)
+                return
+
             zipname = name.replace('\\', '').replace('/', '').replace(':', '').replace('*', '').replace('?', '').replace('"', '').replace('<', '').replace('>', '').replace('|', '')
 
             self.dialogProgress.create(CONFIG.ADDONTITLE, '[COLOR {0}][B]Downloading:[/B][/COLOR] [COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version')) + '\n' + 'Please Wait')
@@ -93,17 +102,25 @@ class Wizard:
             except:
                 pass
 
-            Downloader().download(buildzip, lib)
-            xbmc.sleep(500)
-            
-            if os.path.getsize(lib) == 0:
+            if not Downloader().download(buildzip, lib):
+                self.dialogProgress.close()
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Build Install: Download failed![/COLOR]'.format(CONFIG.COLOR2))
+                return
+
+            if not os.path.exists(lib) or os.path.getsize(lib) == 0:
                 try:
                     os.remove(lib)
                 except:
                     pass
-                    
+
+                self.dialogProgress.close()
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Build Install: Downloaded file is empty![/COLOR]'.format(CONFIG.COLOR2))
                 return
-                
+
+            # only reset the current build once the new zip is safely on disk
+            CONFIG.clear_setting('build')
             install.wipe()
                 
             skin.look_and_feel_data('save')
@@ -154,6 +171,8 @@ class Wizard:
                 tools.kill_kodi(over=True)
             else:
                 from resources.libs.gui import window
+                CONFIG.set_setting('installed', '')
+                self.dialogProgress.close()
                 window.show_text_box("Viewing Build Install Errors", error)
         else:
             logging.log_notify(CONFIG.ADDONTITLE,
@@ -192,15 +211,13 @@ class Wizard:
             except:
                 pass
 
-            Downloader().download(guizip, lib)
-            xbmc.sleep(500)
-            
-            if os.path.getsize(lib) == 0:
+            if not Downloader().download(guizip, lib) or not os.path.exists(lib) or os.path.getsize(lib) == 0:
                 try:
                     os.remove(lib)
                 except:
                     pass
-                    
+
+                self.dialogProgress.close()
                 return
             
             title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name)
@@ -271,10 +288,7 @@ class Wizard:
             except:
                 pass
 
-            Downloader().download(themezip, lib)
-            xbmc.sleep(500)
-            
-            if os.path.getsize(lib) == 0:
+            if not Downloader().download(themezip, lib) or not os.path.exists(lib) or os.path.getsize(lib) == 0:
                 try:
                     os.remove(lib)
                 except:

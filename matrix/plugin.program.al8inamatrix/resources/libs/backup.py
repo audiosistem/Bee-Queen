@@ -426,10 +426,15 @@ class Backup:
         _skin = xbmcaddon.Addon(_skin_id)
         _skin_name = xbmcvfs.translatePath(_skin.getAddonInfo('name'))
 
-        with open(temp_txt, 'w') as f:
+        try:
+            zipsize = os.path.getsize(backup_zip)
+        except OSError:
+            zipsize = 0
+
+        with open(temp_txt, 'w', encoding='utf-8') as f:
             f.write('name="{0}"\n'.format(name))
             f.write('extracted="{0}"\n'.format(extractsize))
-            f.write('zipsize="{0}"\n'.format(os.path.getsize(backup_zip)))
+            f.write('zipsize="{0}"\n'.format(zipsize))
             f.write('skin="{0}"\n'.format(_skin_name))
             f.write('created="{0}"\n'.format(tools.get_date(formatted=True)))
             f.write('programs="{0}"\n'.format(', '.join(programs)) if len(programs) > 0 else 'programs="none"\n')

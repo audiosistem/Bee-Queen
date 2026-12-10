@@ -31,6 +31,90 @@ from urllib.request import Request
 from resources.libs.common.config import CONFIG
 
 
+# ---------------------------------------------------------------------------
+# Parsed file cache
+#
+# Everything below used to re-download CONFIG.BUILDFILE and re-run the same
+# mega-regex for every single field it needed (`version`, `icon`, `fanart`,
+# `url`...).  A build screen therefore hit the network dozens of times.  The
+# list is now downloaded and parsed once, then every lookup is a dict read.
+# ---------------------------------------------------------------------------
+
+_BUILD_FIELDS = ('name', 'version', 'url', 'minor', 'gui', 'kodi', 'theme', 'icon',
+                 'fanart', 'preview', 'adult', 'info', 'description')
+_BUILDS = None          # name -> dict of fields
+_WIZARDS = None         # addon id -> (version, zip)
+_THEMES = {}            # theme list url -> {theme name: dict}
+
+_ATTR_RE = re.compile(r'([A-Za-z_]\w*)="([^"]*)"')
+
+
+def _parse_attrs(text):
+    """Every key="value" pair in `text`, first occurrence wins."""
+    attrs = {}
+    for key, value in _ATTR_RE.findall(text):
+        attrs.setdefault(key, value)
+    return attrs
+
+
+def _parse_blocks(link, start_attr='name'):
+    """Split a builds/themes file into {start_attr: {other attributes}}.
+
+    The files are plain `key="value"` lists, all on one line after clean_text(),
+    so they are parsed as attributes instead of relying on field order.  A
+    missing field therefore cannot shift or break the entries around it.
+    """
+    blocks = []
+    for part in link.split(start_attr + '="')[1:]:
+        first, _, rest = part.partition('"')
+        attrs = {start_attr: first}
+        for key, value in _parse_attrs(rest).items():
+            attrs.setdefault(key, value)
+        blocks.append(attrs)
+    return blocks
+
+
+def _build_list():
+    """Return {build name: {...}} parsed from CONFIG.BUILDFILE (cached)."""
+    global _BUILDS
+    if _BUILDS is not None:
+        return _BUILDS
+
+    from resources.libs.common import tools
+
+    _BUILDS = {}
+    response = tools.open_url(CONFIG.BUILDFILE)
+    if response:
+        for attrs in _parse_blocks(tools.clean_text(response.text)):
+            if 'version' in attrs and 'url' in attrs:
+                _BUILDS[attrs['name']] = attrs
+    return _BUILDS
+
+
+def _theme_list(url):
+    """Return {theme name: {...}} for a themes file."""
+    if url in _THEMES:
+        return _THEMES[url]
+
+    from resources.libs.common import tools
+
+    parsed = {}
+    response = tools.open_url(url)
+    if response:
+        for attrs in _parse_blocks(tools.clean_text(response.text)):
+            parsed[attrs['name']] = attrs
+    _THEMES[url] = parsed
+    return parsed
+
+
+def reset_cache():
+    """Forget parsed builds/themes (after a build list update, for example)."""
+    global _BUILDS, _WIZARDS
+    _BUILDS = None
+    _WIZARDS = None
+    _THEMES.clear()
+
+
 def check_paths():
     from resources.libs.common import logging
 
@@ -49,107 +133,94 @@ def check_paths():
 
 
 def check_build(name, ret):
-    from resources.libs.common import tools
+    data = _build_list().get(name)
 
-    response = tools.open_url(CONFIG.BUILDFILE)
-
-    if not response:
+    if not data:
         return False
 
-    link = response.text.replace('\n', '').replace('\r', '').replace('\t', '')\
-        .replace('gui=""', 'gui="http://"').replace('theme=""', 'theme="http://"')
-    match = re.compile('name="%s".+?ersion="(.+?)".+?rl="(.+?)".+?inor="(.+?)".+?ui="(.+?)".+?odi="(.+?)".+?heme="(.+?)".+?con="(.+?)".+?anart="(.+?)".+?review="(.+?)".+?dult="(.+?)".+?nfo="(.+?)".+?escription="(.+?)"' % name).findall(link)
-    if len(match) > 0:
-        for version, url, minor, gui, kodi, theme, icon, fanart, preview, adult, info, description in match:
-            if ret == 'version':
-                return version
-            elif ret == 'url':
-                return url
-            elif ret == 'minor':
-                return minor
-            elif ret == 'gui':
-                return gui
-            elif ret == 'kodi':
-                return kodi
-            elif ret == 'theme':
-                return theme
-            elif ret == 'icon':
-                return icon
-            elif ret == 'fanart':
-                return fanart
-            elif ret == 'preview':
-                return preview
-            elif ret == 'adult':
-                return adult
-            elif ret == 'description':
-                return description
-            elif ret == 'info':
-                return info
-            elif ret == 'all':
-                return name, version, url, minor, gui, kodi, theme, icon, fanart, preview, adult, info, description
-    else:
-        return False
+    if ret == 'all':
+        return tuple(data.get(field, '') for field in _BUILD_FIELDS)
+
+    return data.get(ret, False)
 
 
 def check_info(name):
-    from resources.libs.common import tools
-
-    link = name.replace('\n', '').replace('\r', '').replace('\t', '')
-    match = re.compile('.+?ame="(.+?)".+?xtracted="(.+?)".+?ipsize="(.+?)".+?kin="(.+?)".+?reated="(.+?)".+?rograms="(.+?)".+?ideo="(.+?)".+?usic="(.+?)".+?icture="(.+?)".+?epos="(.+?)".+?cripts="(.+?)".+?inaries="(.+?)"').findall(link)
-    if len(match) > 0:
-        for name, extracted, zipsize, skin, created, programs, video, music, picture, repos, scripts, binaries in match:
-            return name, extracted, zipsize, skin, created, programs, video, music, picture, repos, scripts, binaries
-    else:
+    attrs = _parse_attrs(name.replace('\n', '').replace('\r', '').replace('\t', ''))
+    if 'name' not in attrs:
         return False
+
+    # same tuple order as before, callers unpack it
+    return tuple(attrs.get(field, '') for field in (
+        'name', 'extracted', 'zipsize', 'skin', 'created', 'programs',
+        'video', 'music', 'picture', 'repos', 'scripts', 'binaries'))
+
+
+def theme_list(name):
+    """{theme name: attrs} for a build's theme file (cached by URL)."""
+    url = check_build(name, 'theme')
+    if not url:
+        return {}
+    return _theme_list(url)
 
 
 def check_theme(name, theme, ret):
-    from resources.libs.common import tools
-
-    themeurl = check_build(name, 'theme')
-    response = tools.open_url(themeurl)
-
-    if not response:
+    url = check_build(name, 'theme')
+    if not url:
         return False
 
-    link = response.text.replace('\n', '').replace('\r', '').replace('\t', '')
-    match = re.compile('name="{0}".+?rl="(.+?)".+?con="(.+?)".+?anart="(.+?)".+?dult=(.+?).+?escription="(.+?)"'.format(theme)).findall(link)
-    if len(match) > 0:
-        for url, icon, fanart, adult, description in match:
-            if ret == 'url':
-                return url
-            elif ret == 'icon':
-                return icon
-            elif ret == 'fanart':
-                return fanart
-            elif ret == 'adult':
-                return adult
-            elif ret == 'description':
-                return description
-            elif ret == 'all':
-                return name, theme, url, icon, fanart, adult, description
+    match = _theme_list(url).get(theme)
+    if not match:
+        return False
+
+    theme_name = match.get('name', theme)
+    theme_url = match.get('url', '')
+    theme_icon = match.get('icon', '')
+    theme_fanart = match.get('fanart', '')
+    theme_adult = match.get('adult', '')
+    theme_description = match.get('description', '')
+
+    if ret == 'url':
+        return theme_url
+    elif ret == 'icon':
+        return theme_icon
+    elif ret == 'fanart':
+        return theme_fanart
+    elif ret == 'adult':
+        return theme_adult
+    elif ret == 'description':
+        return theme_description
+    elif ret == 'all':
+        return theme_name, theme, theme_url, theme_icon, theme_fanart, theme_adult, theme_description
 
 
 def check_wizard(ret):
-    from resources.libs.common import tools
+    global _WIZARDS
 
-    response = tools.open_url(CONFIG.BUILDFILE)
+    if _WIZARDS is None:
+        from resources.libs.common import tools
 
-    if not response:
+        _WIZARDS = {}
+        response = tools.open_url(CONFIG.BUILDFILE)
+        if response:
+            link = tools.clean_text(response.text)
+            marker = 'id="{0}"'.format(CONFIG.ADDON_ID)
+            pos = link.find(marker)
+            if pos != -1:
+                attrs = _parse_attrs(link[pos:pos + 500])
+                if 'version' in attrs:
+                    _WIZARDS[CONFIG.ADDON_ID] = (attrs['version'], attrs.get('zip', ''))
+
+    match = _WIZARDS.get(CONFIG.ADDON_ID)
+    if not match:
         return False
 
-    link = response.text.replace('\n', '').replace('\r', '').replace('\t', '')
-    match = re.compile('id="{0}".+?ersion="(.+?)".+?ip="(.+?)"'.format(CONFIG.ADDON_ID)).findall(link)
-    if len(match) > 0:
-        for version, zip in match:
-            if ret == 'version':
-                return version
-            elif ret == 'zip':
-                return zip
-            elif ret == 'all':
-                return CONFIG.ADDON_ID, version, zip
-    else:
-        return False
+    version, zipfile = match
+    if ret == 'version':
+        return version
+    elif ret == 'zip':
+        return zipfile
+    elif ret == 'all':
+        return CONFIG.ADDON_ID, version, zipfile
 
 
 def check_build_update():
@@ -157,17 +228,12 @@ def check_build_update():
     from resources.libs.common import tools
     from resources.libs.gui import window
 
-    response = tools.open_url(CONFIG.BUILDFILE)
+    data = _build_list().get(CONFIG.BUILDNAME)
 
-    if not response:
-        return
-
-    link = response.text.replace('\n', '').replace('\r', '').replace('\t', '')
-    match = re.compile('name="%s".+?ersion="(.+?)".+?con="(.+?)".+?anart="(.+?)"' % re.escape(CONFIG.BUILDNAME)).findall(link)
-    if len(match) > 0:
-        version = match[0][0]
-        icon = match[0][1]
-        fanart = match[0][2]
+    if data:
+        version = data.get('version', '')
+        icon = data.get('icon', CONFIG.ADDON_ICON)
+        fanart = data.get('fanart', CONFIG.ADDON_FANART)
         CONFIG.set_setting('latestversion', version)
         if tools.is_newer(version, CONFIG.BUILDVERSION):
             if CONFIG.DISABLEUPDATE == 'false':
@@ -283,6 +349,13 @@ def check_sources():
             progress_dialog.update(perc,
                           '' + '\n' + "[COLOR {0}]Checking [COLOR {1}]{2}[/COLOR]:[/COLOR]".format(CONFIG.COLOR2, CONFIG.COLOR1, name) + '\n' + "[COLOR {0}]{1}[/COLOR]".format(CONFIG.COLOR1, path))
                           
+            # Only http(s) sources can be probed.  Local paths and smb/nfs
+            # shares used to be reported as "broken" (and offered for deletion)
+            # just because requests cannot open them.
+            if not path.lower().startswith(('http://', 'https://')):
+                logging.log("Source not checkable, kept as-is: {0}".format(path))
+                continue
+
             working = tools.open_url(path, check=True)
             if not working:
                 bad.append([name, path, sharing, working])
@@ -311,11 +384,12 @@ def check_sources():
                     logging.log("Removing Source {0}".format(name))
 
                 tools.write_to_file(CONFIG.SOURCES, str(a))
-                alive = len(match) - len(bad)
+                alive = len(match2) - len(bad)
                 kept = len(bad) - len(remove)
                 removed = len(remove)
                 dialog.ok(CONFIG.ADDONTITLE,
-                              "[COLOR {0}]Checking sources for broken paths has been completed".format(CONFIG.COLOR2) + '\n' + "Working: [COLOR {0}]{1}[/COLOR] | Kept: [COLOR {2}]{3}[/COLOR] | Removed: [COLOR {4}]{5}[/COLOR][/COLOR]".format(CONFIG.COLOR2, CONFIG.COLOR1, alive, CONFIG.COLOR1, kept, CONFIG.COLOR1, removed))
+                              "[COLOR {0}]Checking sources for broken paths has been completed[/COLOR]".format(CONFIG.COLOR2) + '\n' +
+                              "Working: [COLOR {0}]{1}[/COLOR] | Kept: [COLOR {2}]{3}[/COLOR] | Removed: [COLOR {4}]{5}[/COLOR]".format(CONFIG.COLOR1, alive, CONFIG.COLOR1, kept, CONFIG.COLOR1, removed))
             else:
                 logging.log("No Bad Sources to be removed.")
         else:
@@ -328,6 +402,7 @@ def check_sources():
 def check_repos():
     from resources.libs.common import logging
     from resources.libs.common import tools
+    from resources.libs.gui import window
 
     progress_dialog = xbmcgui.DialogProgress()
     
@@ -376,22 +451,15 @@ def check_repos():
 def build_count():
     """Returns (total, {kodi_major: count}, adultcount, hidden)."""
     from resources.libs import test
-    from resources.libs.common import tools
-
-    response = tools.open_url(CONFIG.BUILDFILE)
 
     total = 0
     counts = {}
     hidden = 0
     adultcount = 0
 
-    if not response:
-        return total, counts, adultcount, hidden
-
-    link = response.text.replace('\n', '').replace('\r', '').replace('\t', '')
-    match = re.compile('name="(.+?)".+?odi="(.+?)".+?dult="(.+?)"').findall(link)
-
-    for name, kodi, adult in match:
+    for name, data in _build_list().items():
+        kodi = data.get('kodi', '0')
+        adult = data.get('adult', 'no')
         if not CONFIG.SHOWADULT == 'true' and adult.lower() == 'yes':
             hidden += 1
             adultcount += 1
@@ -399,7 +467,10 @@ def build_count():
         if not CONFIG.DEVELOPER == 'true' and test.str_test(name):
             hidden += 1
             continue
-        kodi = int(float(kodi))
+        try:
+            kodi = int(float(kodi))
+        except (TypeError, ValueError):
+            continue
         total += 1
         counts[kodi] = counts.get(kodi, 0) + 1
     return total, counts, adultcount, hidden

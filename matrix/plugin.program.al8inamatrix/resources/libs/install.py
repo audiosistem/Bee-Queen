@@ -57,7 +57,7 @@ def wipe():
         loginit.auto_update('all')
         CONFIG.set_setting('loginnextsave', str(tools.get_date(days=3, formatted=True)))
 
-    exclude_dirs = CONFIG.EXCLUDES
+    exclude_dirs = list(CONFIG.EXCLUDES)
     exclude_dirs.append('My_Builds')
     
     progress_dialog = xbmcgui.DialogProgress()
@@ -74,7 +74,7 @@ def wipe():
         repos = glob.glob(os.path.join(CONFIG.ADDONS, 'repo*/'))
         for item in repos:
             repofolder = os.path.split(item[:-1])[1]
-            if not repofolder == exclude_dirs:
+            if repofolder not in exclude_dirs:
                 exclude_dirs.append(repofolder)
     if CONFIG.KEEPSUPER == 'true':
         exclude_dirs.append('plugin.program.super.favourites')
@@ -86,8 +86,8 @@ def wipe():
             for item in whitelist:
                 try:
                     name, id, fold = item
-                except:
-                    pass
+                except (TypeError, ValueError):
+                    continue
 
                 depends = db.depends_list(fold)
                 for plug in depends:
@@ -305,7 +305,11 @@ def install_apk(name, url):
                 os.remove(lib)
             except:
                 pass
-            Downloader().download(url, lib)
+            if not Downloader().download(url, lib):
+                progress_dialog.close()
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]APK Installer: Download failed![/COLOR]'.format(CONFIG.COLOR2))
+                return
             xbmc.sleep(100)
             progress_dialog.close()
                 

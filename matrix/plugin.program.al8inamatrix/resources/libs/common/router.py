@@ -57,8 +57,17 @@ class Router:
             CONFIG.open_settings(name)
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'opensettings':  # Open other addons' settings
-            settings_id = eval(url.upper() + 'ID')[name]['plugin']
-            CONFIG.open_settings(settings_id)
+            from resources.libs import debridit
+            from resources.libs import loginit
+            from resources.libs import traktit
+
+            # no eval() on a query-string value any more
+            addon_lists = {'trakt': traktit.TRAKTID,
+                           'debrid': debridit.DEBRIDID,
+                           'login': loginit.LOGINID}
+            settings_id = addon_lists.get((url or '').lower(), {}).get(name, {}).get('plugin')
+            if settings_id:
+                CONFIG.open_settings(settings_id)
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'togglesetting':  # Toggle a setting
             CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')

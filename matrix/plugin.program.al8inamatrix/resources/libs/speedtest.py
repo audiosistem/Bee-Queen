@@ -462,7 +462,9 @@ def speedtest(list=False, mini=None, server=None, share=True, simple=False, src=
         logging.log('Upload: %0.2f M%s/s' % (ulspeed / 1000 / 1000 * units[1], units[0]))
         i = i + 1
         if i == 6:
-            return uploadfail
+            dp.close()
+            logging.log('Upload test failed after 5 attempts', level=xbmc.LOGERROR)
+            return None
 
     line1 = line2
     line2 = '[COLOR %s]Testing upload speed:[/COLOR] [COLOR %s]%0.2f M%s/s[/COLOR]' % (CONFIG.COLOR2, CONFIG.COLOR1, ulspeed / 1000 / 1000 * units[1], units[0])
@@ -491,7 +493,7 @@ def speedtest(list=False, mini=None, server=None, share=True, simple=False, src=
                                 headers=headers)
         f = catch_request(request)
         if f is False:
-            logging.log('Could not submit results to speedtest.net: {0}'.format(e), level=xbmc.LOGDEBUG)
+            logging.log('Could not submit results to speedtest.net', level=xbmc.LOGDEBUG)
             sys.exit(1)
         response = f.read()
         code = f.code

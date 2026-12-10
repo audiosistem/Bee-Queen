@@ -32,16 +32,25 @@ from resources.libs.common.config import CONFIG
 
 try:  # Python 3
     from urllib.parse import urlencode
-    from urllib.request import FancyURLopener
 except ImportError:  # Python 2
     from urllib import urlencode
-    from urllib import FancyURLopener
 
 
 URL = 'https://paste.ubuntu.com/'
 EXPIRATION = 2592000
 REPLACES = (('//.+?:.+?@', '//USER:PASSWORD@'), ('<user>.+?</user>', '<user>USER</user>'), ('<pass>.+?</pass>',
                                                                                             '<pass>PASSWORD</pass>'),)
+
+
+def _log_clean_due():
+    """Is the wizard.log due for trimming? (struct_time compare, no mktime/strptime per log line)"""
+    try:
+        lastcheck = CONFIG.NEXTCLEANDATE
+        if not lastcheck or str(lastcheck) in ('0', 'False', 'None'):
+            return True
+        return time.strptime(lastcheck, "%Y-%m-%d %H:%M:%S") <= time.localtime()
+    except (ValueError, TypeError):
+        return True
 
 
 def log(msg, level=xbmc.LOGDEBUG):
@@ -58,8 +67,7 @@ def log(msg, level=xbmc.LOGDEBUG):
             with open(CONFIG.WIZLOG, 'w+') as f:
                 f.close()
 
-        lastcheck = CONFIG.NEXTCLEANDATE if not CONFIG.NEXTCLEANDATE == 0 else tools.get_date()
-        if CONFIG.CLEANWIZLOG == 'true' and time.mktime(time.strptime(lastcheck, "%Y-%m-%d %H:%M:%S")) <= tools.get_date():
+        if CONFIG.CLEANWIZLOG == 'true' and _log_clean_due():
             check_log()
 
         line = "[{0}] {1}".format(tools.get_date(formatted=True), msg)
@@ -83,7 +91,7 @@ def check_log():
     elif CONFIG.CLEANWIZLOGBY == '1':  # By Size
         maxsize = CONFIG.MAXWIZSIZE[int(float(CONFIG.CLEANSIZE))]*1024
         if os.path.getsize(CONFIG.WIZLOG) >= maxsize:
-            start = len(lines)/2
+            start = len(lines) // 2
             newfile = lines[start:]
             tools.write_to_file(CONFIG.WIZLOG, '\n'.join(newfile))
     elif CONFIG.CLEANWIZLOGBY == '2':  # By Lines
@@ -237,22 +245,24 @@ def read_log(path):
 def clean_log(content):
     for pattern, repl in REPLACES:
         content = re.sub(pattern, repl, content)
-        return content
+    return content
 
 
 def post_log(data, name):
+    import requests
+
     params = {'poster': CONFIG.BUILDERNAME, 'content': data, 'syntax': 'text', 'expiration': 'week'}
-    params = urlencode(params)
 
     try:
-        page = LogURLopener().open(URL, params)
+        response = requests.post(URL, data=params, headers={'user-agent': CONFIG.USER_AGENT}, timeout=30)
+        response.raise_for_status()
     except Exception as e:
         a = 'failed to connect to the server'
         log("{0}: {1}".format(a, str(e)), level=xbmc.LOGERROR)
         return False, a
 
     try:
-        page_url = page.url.strip()
+        page_url = response.url.strip()
         # copy_to_clipboard(page_url)
         log("URL for {0}: {1}".format(name, page_url))
         return True, page_url
@@ -312,10 +322,6 @@ def copy_to_clipboard(txt):
     # except Exception as e:
         # log("ERROR: {0}".format(str(e)), level=xbmc.LOGERROR)
         # return False, "Error Sending Email."
-
-
-class LogURLopener(FancyURLopener):
-    version = '{0}: {1}'.format(CONFIG.ADDON_ID, CONFIG.ADDON_VERSION)
 
 
 def show_result(message, url=None):
@@ -435,13 +441,36 @@ def _dialog_watch():
         return False
 
 
-def error_list(file):
-    errors = []
-    b = tools.read_from_file(file).replace('\n', '[CR]').replace('\r', '')
+_ERROR_RE = re.compile(r"-->Python callback/script returned the following error<--(.+?)-->End of Python script error report<--", re.S)
+_ERROR_CACHE = {}
 
-    match = re.compile("-->Python callback/script returned the following error<--(.+?)-->End of Python script error report<--").findall(b)
-    for item in match:
-        errors.append(item)
+
+def error_list(file):
+    """All Python error blocks in `file`. Cached by (path, mtime, size).
+
+    The old version replaced every newline in the whole log (a multi-MB copy)
+    before matching, and this runs on every main menu open.
+    """
+    try:
+        stat = os.stat(file)
+        key = (file, stat.st_mtime, stat.st_size)
+    except OSError:
+        return []
+
+    cached = _ERROR_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    try:
+        content = tools.read_from_file(file)
+    except (IOError, OSError, UnicodeDecodeError):
+        return []
+
+    errors = [match.replace('\n', '[CR]').replace('\r', '') for match in _ERROR_RE.findall(content)]
+
+    if len(_ERROR_CACHE) > 4:
+        _ERROR_CACHE.clear()
+    _ERROR_CACHE[key] = errors
     return errors
 
 

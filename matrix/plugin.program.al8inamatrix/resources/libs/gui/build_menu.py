@@ -47,33 +47,17 @@ class BuildMenu:
 
     def theme_count(self, name, count=True):
         from resources.libs import check
-        from resources.libs.common import tools
 
-        themefile = check.check_build(name, 'theme')
+        # parsed once in check.py and cached: no re-download / re-regex here
+        themes = [theme.get('name', '') for theme in check.theme_list(name).values()
+                  if theme.get('name')]
 
-        response = tools.open_url(themefile)
-
-        if not response:
+        if not themes:
             return False
 
-        themetext = response.text
-        link = tools.clean_text(themetext)
-        match = re.compile('name="(.+?)"').findall(link)
-
-        if len(match) == 0:
-            return False
-
-        themes = []
-        for item in match:
-            themes.append(item)
-            
-        if len(themes) > 0:
-            if count:
-                return len(themes)
-            else:
-                return themes
-        else:
-            return False
+        if count:
+            return len(themes)
+        return themes
 
     def get_listing(self):
         from resources.libs import test
