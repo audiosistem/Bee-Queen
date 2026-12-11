@@ -17,7 +17,7 @@ from resources.libs.common import logging
 from resources.libs.common import tools
 
 PVR_ADDON = 'pvr.iptvsimple'
-BUILD_DELAY = 10  # seconds; let Kodi finish loading before touching the network
+BUILD_DELAY = 30  # seconds; let Kodi finish loading widgets before touching the network
 
 
 def _safe(step, func, *args, **kwargs):
@@ -141,6 +141,11 @@ _safe('paths', check.check_paths)
 # 0. Automatic clean-up (respects the "Auto Clean On Startup" settings)
 _safe('auto clean', clear.auto_clean)
 
+# 0b. Always empty addons/temp; wipe userdata/Thumbnails when "Clear Old Thumbs" is enabled
+_safe('addons temp clean', clear.clear_addons_temp)
+if CONFIG.AUTOTHUMBS == 'true':
+    _safe('thumbnails clean', clear.clear_all_thumbs_startup, db_too=False, notify=False)
+
 # 1. First install: save data settings
 if CONFIG.get_setting('first_install') == 'true':
     _safe('first install', window.show_save_data_settings)
@@ -172,6 +177,5 @@ if CONFIG.get_setting('buildname') and build_update_due():
         _safe('build update check', check.check_build_update)
 
 # NOTE: the previous version also wiped every thumbnail on every Kodi shutdown.
-# That forced Kodi to regenerate all artwork on the next start (slow browsing),
-# and it ignored the "thumbsfreq" setting. Thumbnails are now cleaned only by
-# the frequency-based clean-up above or manually from Maintenance > Cleaning Tools.
+# Thumbnails are now cleaned at startup (when "Clear Old Thumbs on Startup" is enabled)
+# and can also be cleared manually from Maintenance > Cleaning Tools.

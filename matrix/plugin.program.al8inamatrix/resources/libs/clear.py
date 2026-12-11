@@ -23,6 +23,7 @@ import xbmcgui
 import glob
 import os
 import shutil
+import time
 
 from datetime import datetime
 from datetime import timedelta
@@ -166,6 +167,195 @@ def startup_plugin_cleanup():
             continue
         cleaned = sum(_clean_entry(base, name) for name in spec.get('cache', []) + spec.get('data', []))
         logging.log("[Plugin Cleanup] {0}: {1} item(s) cleaned".format(spec['label'], cleaned), level=xbmc.LOGINFO)
+
+
+# --- Residual add-on data clean-up -------------------------------------------------
+# userdata/addon_data collects one folder per add-on. When an add-on is uninstalled its
+# folder is left behind and keeps growing (caches, logs, databases, temp files).
+# The clean-up below removes what is not needed, but it is deliberately conservative:
+#   * settings.xml and every configuration file (XML/JSON/INI/CFG/CONF/YAML/YML) are kept;
+#   * anything whose name looks like a login/credential (Trakt, debrid, token, account,
+#     password, cookie, session...) is kept;
+#   * the wizard's own folder and the add-ons listed in EXCLUDES are never touched;
+#   * for add-ons that are still installed only obvious junk is removed
+#     (caches, logs, .old/.bak/.tmp files, __pycache__, crash dumps...).
+RESIDUAL_PROTECTED_NAMES = ('settings.xml', 'password.txt', 'passwords.txt',
+                            'advancedsettings.xml', 'sources.xml', 'favourites.xml')
+RESIDUAL_PROTECTED_EXT = ('.xml', '.json', '.ini', '.cfg', '.conf', '.yaml', '.yml', '.properties')
+RESIDUAL_PROTECTED_TOKENS = ('token', 'auth', 'cred', 'account', 'password', 'passwd',
+                             'login', 'cookie', 'trakt', 'debrid', 'apikey', 'api_key',
+                             'secret', 'session', 'download')
+RESIDUAL_JUNK_EXT = ('.log', '.old', '.bak', '.tmp', '.temp', '.pyc', '.pyo', '.dmp',
+                     '.cache', '.db-journal', '.db-wal', '.db-shm')
+RESIDUAL_JUNK_NAMES = ('thumbs.db', '.ds_store', 'desktop.ini', 'kodi.log', 'debug.log')
+RESIDUAL_JUNK_DIRS = ('__pycache__', 'cache', 'caches', '.cache', 'temp', 'tmp', 'logs', 'log')
+
+
+def _residual_protected(path):
+    """True if the file (or any of its parent folders) must survive the clean-up."""
+    parts = path.replace('\\', '/').lower().split('/')
+    for part in parts:
+        if not part:
+            continue
+        if part in RESIDUAL_PROTECTED_NAMES:
+            return True
+        if part.endswith(RESIDUAL_PROTECTED_EXT):
+            return True
+        if any(token in part for token in RESIDUAL_PROTECTED_TOKENS):
+            return True
+    return False
+
+
+def _residual_junk(path):
+    name = os.path.basename(path).lower()
+    return name in RESIDUAL_JUNK_NAMES or name.endswith(RESIDUAL_JUNK_EXT)
+
+
+def _clean_residual_tree(base, orphan=False):
+    """Clean one addon_data folder. Returns (files_removed, bytes_freed).
+
+    orphan=True  -> the add-on is not installed: delete every file except protected ones.
+    orphan=False -> the add-on is installed: delete only junk files and the contents of
+                    cache/log/temp folders; keep databases and unknown data files.
+    Empty folders are pruned at the end."""
+    removed = 0
+    freed = 0
+
+    for root, dirs, files in os.walk(base, topdown=False):
+        rel = os.path.relpath(root, base).replace('\\', '/')
+        rel_parts = [] if rel == '.' else rel.split('/')
+        in_junk_dir = any(part.lower() in RESIDUAL_JUNK_DIRS for part in rel_parts)
+
+        for name in files:
+            path = os.path.join(root, name)
+            rel_path = os.path.join(os.path.basename(base), os.path.relpath(path, base))
+            if _residual_protected(rel_path):
+                continue
+            if not (orphan or in_junk_dir or _residual_junk(path)):
+                continue
+            try:
+                size = os.path.getsize(path)
+                os.remove(path)
+                removed += 1
+                freed += size
+            except OSError as e:
+                logging.log("[Residual Clean] could not remove {0}: {1}".format(path, e), level=xbmc.LOGWARNING)
+
+        if root != base:
+            try:
+                if not os.listdir(root):
+                    os.rmdir(root)
+            except OSError:
+                pass
+
+    return removed, freed
+
+
+def _addon_installed(addon_id):
+    try:
+        if xbmc.getCondVisibility('System.HasAddon({0})'.format(addon_id)):
+            return True
+    except Exception:
+        pass
+    try:
+        for folder in os.listdir(CONFIG.ADDONS):
+            if folder.lower() == addon_id.lower() and os.path.isdir(os.path.join(CONFIG.ADDONS, folder)):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def clean_addon_data_residuals(over=False, notify=True):
+    """Remove residual files from userdata/addon_data, always keeping settings and logins."""
+    if not os.path.isdir(CONFIG.ADDON_DATA):
+        return 0, 0
+
+    if not over:
+        dialog = xbmcgui.Dialog()
+        if not dialog.yesno(CONFIG.ADDONTITLE,
+                            '[COLOR {0}]Remove residual add-on data from your userdata folder?[/COLOR]'.format(CONFIG.COLOR2),
+                            '[COLOR {0}]Settings, Trakt/debrid logins, accounts and passwords are kept.[/COLOR]'.format(CONFIG.COLOR1),
+                            yeslabel='[B][COLOR springgreen]Clean Data[/COLOR][/B]',
+                            nolabel='[B][COLOR red]Don\'t Clean[/COLOR][/B]'):
+            logging.log_notify('[COLOR {0}]Residual Clean[/COLOR]'.format(CONFIG.COLOR1),
+                               '[COLOR {0}]Cancelled![/COLOR]'.format(CONFIG.COLOR2))
+            return 0, 0
+
+    total_files = 0
+    total_bytes = 0
+    total_folders = 0
+    excludes = [item.lower() for item in CONFIG.EXCLUDES]
+
+    for folder in sorted(os.listdir(CONFIG.ADDON_DATA)):
+        path = os.path.join(CONFIG.ADDON_DATA, folder)
+        if not os.path.isdir(path):
+            continue
+        if folder.lower() == CONFIG.ADDON_ID.lower() or folder.lower() in excludes:
+            continue
+
+        orphan = not _addon_installed(folder)
+        files, freed = _clean_residual_tree(path, orphan=orphan)
+        if files:
+            total_files += files
+            total_bytes += freed
+            logging.log("[Residual Clean] {0} ({1}): {2} file(s), {3}".format(
+                folder, 'uninstalled' if orphan else 'installed', files, tools.convert_size(freed)),
+                level=xbmc.LOGINFO)
+
+        # The folder is removed only when everything inside it was disposable.
+        try:
+            if not os.listdir(path):
+                os.rmdir(path)
+                total_folders += 1
+        except OSError:
+            pass
+
+    if notify:
+        if total_files:
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Residual Clean: {1} files / {2} freed ({3} folders removed)[/COLOR]'.format(
+                                   CONFIG.COLOR2, total_files, tools.convert_size(total_bytes), total_folders))
+        else:
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Residual Clean: Nothing to remove[/COLOR]'.format(CONFIG.COLOR2))
+
+    return total_files, total_bytes
+
+
+def clear_addons_temp(max_age=7200):
+    """Remove stale leftovers from addons/temp, never an install in progress.
+
+    Kodi extracts add-on updates to addons/temp/<uuid> and moves the old
+    add-on folder there before swapping them. Deleting a fresh folder would
+    break that update and can leave an add-on half-installed, so only entries
+    older than ``max_age`` seconds (default: 2 hours) are removed.
+    """
+    temp = os.path.join(CONFIG.ADDONS, 'temp')
+    if not os.path.isdir(temp):
+        return 0
+    cutoff = time.time() - max_age
+    files = 0
+    for name in os.listdir(temp):
+        path = os.path.join(temp, name)
+        try:
+            if os.path.getmtime(path) > cutoff:
+                continue  # possibly an install that is still running
+        except OSError:
+            continue
+        try:
+            if os.path.isdir(path):
+                files += sum(len(f) for _, _, f in os.walk(path))
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
+                files += 1
+        except Exception as e:
+            logging.log("[Startup Clean] addons/temp: could not remove {0}: {1}".format(name, e),
+                        level=xbmc.LOGWARNING)
+    if files:
+        logging.log("[Startup Clean] addons/temp: {0} file(s) removed".format(files), level=xbmc.LOGINFO)
+    return files
 
 
 def get_cache_size():
@@ -328,7 +518,7 @@ def clear_function_cache(over=False):
             xbmc.executebuiltin('RunPlugin(plugin://script.module.urlresolver/?mode=reset_cache)')
 
 
-def clear_cache(over=None):
+def clear_cache(over=None, startup=False):
     PROFILEADDONDATA = os.path.join(CONFIG.PROFILE, 'addon_data')
     cachelist = [
         PROFILEADDONDATA,
@@ -348,6 +538,12 @@ def clear_cache(over=None):
         (os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Bing')),
         (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.openmeta', '.storage'))]
 
+    # At startup special://temp (= Kodi\cache) holds TMDb Helper's SQLite lock
+    # databases. Deleting them while TMDb Helper is starting makes its widget
+    # queries fail with "database is locked" and slows the home screen down.
+    # TMDb Helper's folder is therefore left untouched by the automatic startup
+    # clean; the manual Clean Cache / Total Cleanup actions only remove its
+    # disposable caches and still keep the locks.
     delfiles = 0
     failed = 0
     excludes = ['meta_cache', 'archive_cache']
@@ -363,22 +559,28 @@ def clear_cache(over=None):
         if item not in (os.path.normpath(CONFIG.ADDON_DATA), os.path.normpath(PROFILEADDONDATA)):
             for root, dirs, files in os.walk(item):
                 dirs[:] = [d for d in dirs if d not in excludes]
-                if CONFIG.KEEPTMDBIMG == 'true' and root == item and item == os.path.join(CONFIG.HOME, 'cache') and 'tmdbhelper' in dirs:
-                    # TMDb Helper: keep only 'images' (blur), remove the rest (locks etc.)
+                if root == item and item == os.path.join(CONFIG.HOME, 'cache') and 'tmdbhelper' in dirs:
+                    # TMDb Helper keeps its SQLite lock databases in special://temp.
+                    # Never delete those: removing them while Kodi runs causes
+                    # "database is locked" errors and slow widgets.
                     dirs.remove('tmdbhelper')
-                    tmdb = os.path.join(root, 'tmdbhelper')
-                    for name in os.listdir(tmdb):
-                        if name.lower() == 'images':
-                            continue
-                        path = os.path.join(tmdb, name)
-                        try:
-                            if os.path.isdir(path):
-                                shutil.rmtree(path)
-                            else:
-                                os.unlink(path)
-                            delfiles += 1
-                        except Exception:
-                            failed += 1
+                    if not startup:
+                        tmdb = os.path.join(root, 'tmdbhelper')
+                        keep = {'locks'}
+                        if CONFIG.KEEPTMDBIMG == 'true':
+                            keep.add('images')  # keep blur images (old behaviour)
+                        for name in os.listdir(tmdb):
+                            if name.lower() in keep:
+                                continue
+                            path = os.path.join(tmdb, name)
+                            try:
+                                if os.path.isdir(path):
+                                    shutil.rmtree(path)
+                                else:
+                                    os.unlink(path)
+                                delfiles += 1
+                            except Exception:
+                                failed += 1
                 for f in files:
                     if f not in CONFIG.LOGFILES:
                         try:
@@ -677,36 +879,58 @@ def remove_addon(addon, name, over=False, data=True):
 def remove_addon_data(addon):
     dialog = xbmcgui.Dialog()
 
-    if addon == 'all':  # clear ALL addon data
+    if addon == 'all':  # clear ALL addon data (settings and logins are kept)
         if dialog.yesno(CONFIG.ADDONTITLE,
                             '[COLOR {0}]Would you like to remove [COLOR {1}]ALL[/COLOR] addon data stored in your userdata folder?[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1),
+                            '[COLOR {0}]Settings, logins and passwords are kept.[/COLOR]'.format(CONFIG.COLOR1),
                             yeslabel='[B][COLOR springgreen]Remove Data[/COLOR][/B]',
                             nolabel='[B][COLOR red]Don\'t Remove[/COLOR][/B]'):
-            tools.clean_house(CONFIG.ADDON_DATA)
+            total = 0
+            excludes = [item.lower() for item in CONFIG.EXCLUDES]
+            for folder in sorted(os.listdir(CONFIG.ADDON_DATA)):
+                path = os.path.join(CONFIG.ADDON_DATA, folder)
+                if not os.path.isdir(path) or folder.lower() == CONFIG.ADDON_ID.lower():
+                    continue
+                if folder.lower() in excludes:
+                    continue
+                files, _ = _clean_residual_tree(path, orphan=True)
+                total += files
+                try:
+                    if not os.listdir(path):
+                        os.rmdir(path)
+                except OSError:
+                    pass
+            logging.log_notify('[COLOR {0}]Remove Addon Data[/COLOR]'.format(CONFIG.COLOR1),
+                               '[COLOR {0}]{1} File(s) Removed[/COLOR]'.format(CONFIG.COLOR2, total))
         else:
             logging.log_notify('[COLOR {0}]Remove Addon Data[/COLOR]'.format(CONFIG.COLOR1),
                                '[COLOR {0}]Cancelled![/COLOR]'.format(CONFIG.COLOR2))
     elif addon == 'uninstalled':  # clear addon data for uninstalled addons
         if dialog.yesno(CONFIG.ADDONTITLE,
                             '[COLOR {0}]Would you like to remove [COLOR {1}]ALL[/COLOR] addon data stored in your userdata folder for uninstalled addons?[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1),
+                            '[COLOR {0}]Settings, logins and passwords are kept.[/COLOR]'.format(CONFIG.COLOR1),
                             yeslabel='[B][COLOR springgreen]Remove Data[/COLOR][/B]',
                             nolabel='[B][COLOR red]Don\'t Remove[/COLOR][/B]'):
                             
             total = 0
+            excludes = [item.lower() for item in CONFIG.EXCLUDES]
             
             for folder in glob.glob(os.path.join(CONFIG.ADDON_DATA, '*')):
-                foldername = folder.replace(CONFIG.ADDON_DATA, '').replace('\\', '').replace('/', '')
-                if foldername in CONFIG.EXCLUDES:
+                foldername = os.path.basename(folder)
+                if foldername.lower() in excludes:
+                    continue
+                if not os.path.isdir(folder) or _addon_installed(foldername):
+                    continue
+                _clean_residual_tree(folder, orphan=True)
+                total += 1
+                logging.log(folder)
+                try:
+                    if not os.listdir(folder):
+                        os.rmdir(folder)
+                except OSError:
                     pass
-                elif os.path.exists(os.path.join(CONFIG.ADDONS, foldername)):
-                    pass
-                elif os.path.isdir(folder):
-                    tools.clean_house(folder)
-                    total += 1
-                    logging.log(folder)
-                    shutil.rmtree(folder)
             logging.log_notify('[COLOR {0}]Clean up Uninstalled[/COLOR]'.format(CONFIG.COLOR1),
-                               '[COLOR {0}]{1} Folders(s) Removed[/COLOR]'.format(CONFIG.COLOR2, total))
+                               '[COLOR {0}]{1} Folders(s) Cleaned[/COLOR]'.format(CONFIG.COLOR2, total))
         else:
             logging.log_notify('[COLOR {0}]Remove Add-on Data[/COLOR]'.format(CONFIG.COLOR1),
                                '[COLOR {0}]Cancelled![/COLOR]'.format(CONFIG.COLOR2))
@@ -721,17 +945,18 @@ def remove_addon_data(addon):
         else:
             logging.log_notify('[COLOR {0}]Remove Empty Folders[/COLOR]'.format(CONFIG.COLOR1),
                                '[COLOR {0}]Cancelled![/COLOR]'.format(CONFIG.COLOR2))
-    else:  # clear addon data for a specific addon
+    else:  # clear addon data for a specific addon (settings and logins are kept)
         addon_data = os.path.join(CONFIG.ADDON_DATA, addon)
-        if addon in CONFIG.EXCLUDES:
+        if addon.lower() in [item.lower() for item in CONFIG.EXCLUDES]:
             logging.log_notify("[COLOR {0}]Protected Plugin[/COLOR]".format(CONFIG.COLOR1),
                                "[COLOR {0}]Not allowed to remove add-on data[/COLOR]".format(CONFIG.COLOR2))
         elif os.path.exists(addon_data):
             if dialog.yesno(CONFIG.ADDONTITLE, '[COLOR {0}]Would you also like to remove the add-on data for:[/COLOR]'.format(CONFIG.COLOR2) + '\n' + '[COLOR {0}]{1}[/COLOR]'.format(CONFIG.COLOR1, addon), yeslabel='[B][COLOR springgreen]Remove Data[/COLOR][/B]', nolabel='[B][COLOR red]Don\'t Remove[/COLOR][/B]'):
-                tools.clean_house(addon_data)
+                _clean_residual_tree(addon_data, orphan=True)
                 try:
-                    shutil.rmtree(addon_data)
-                except:
+                    if not os.listdir(addon_data):
+                        os.rmdir(addon_data)
+                except OSError:
                     logging.log("Error deleting: {0}".format(addon_data))
             else:
                 logging.log('Add-on data for {0} was not removed'.format(addon))
@@ -806,10 +1031,10 @@ def _auto_due(freq, key):
 
 
 def auto_clean():
-    """Start-up clean-up. Cache/Packages according to 'autocleanfreq', Thumbnails according to 'thumbsfreq'.
-    Returns True if Thumbnails were cleaned during this session."""
+    """Start-up clean-up of cache and packages according to 'autocleanfreq'.
+    Thumbnails are handled separately by clear_all_thumbs_startup() (see startup.py)."""
     if CONFIG.AUTOCLEANUP != 'true':
-        return False
+        return
 
     if _auto_due(CONFIG.AUTOFREQ, 'nextautocleanup'):
         logging.log("[Auto Clean] Running (frequency: {0})".format(CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]))
@@ -817,16 +1042,10 @@ def auto_clean():
                            '[COLOR {0}]Auto Clean: Started ({1})[/COLOR]'.format(CONFIG.COLOR2, CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]),
                            times=3000)
         if CONFIG.AUTOCACHE == 'true':
-            clear_cache(over=True)
+            clear_cache(over=True, startup=True)
             xbmc.sleep(1500)
         if CONFIG.AUTOPACKAGES == 'true':
             clear_packages_startup()
             xbmc.sleep(1500)
         logging.log_notify(CONFIG.ADDONTITLE,
-                           '[COLOR {0}]Auto Clean: Terminat[/COLOR]'.format(CONFIG.COLOR2), times=3000)
-
-    if CONFIG.AUTOTHUMBS == 'true' and _auto_due(CONFIG.THUMBSFREQ, 'nextthumbscleanup'):
-        logging.log("[Auto Clean] Thumbnails (frequency: {0})".format(CONFIG.CLEANFREQ[CONFIG.THUMBSFREQ]))
-        clear_all_thumbs_startup()
-        return True
-    return False
+                           '[COLOR {0}]Auto Clean: Finished[/COLOR]'.format(CONFIG.COLOR2), times=3000)

@@ -252,6 +252,10 @@ class Router:
             from resources.libs import clear
             clear.clear_cache()
             xbmc.executebuiltin('Container.Refresh()')
+        elif mode == 'residualdata':  # Cleaning Tools -> Clean Residual Add-on Data
+            from resources.libs import clear
+            clear.clean_addon_data_residuals()
+            xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'clearfunctioncache':  # Cleaning Tools -> Clear Function Caches
             from resources.libs import clear
             clear.clear_function_cache()
