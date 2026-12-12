@@ -4754,7 +4754,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		<screenshot>resources/media/pic2.jpg</screenshot>				
 	</assets>
     </extension>
-</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.2.1" provider-name="bee">
+</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.3.0" provider-name="bee">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
   </requires>

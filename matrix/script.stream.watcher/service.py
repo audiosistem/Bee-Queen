@@ -92,6 +92,10 @@ class StreamWatcher(xbmc.Player):
         self.is_reconnecting = False
         self.cancel_reconnect = False
         self.last_drop_time = 0
+        self.is_vod = False        # movie / episode (has a real duration)
+        self.last_pos = 0          # last known position (VOD), used to resume
+        self.last_total = 0
+        self.resume_pos = 0
 
         self.load_settings()
         xbmc.log("[StreamWatcher] Serviciul de fundal a pornit cu succes.", xbmc.LOGINFO)
@@ -101,7 +105,8 @@ class StreamWatcher(xbmc.Player):
         self.reconnect_delay = self.settings.get_int("reconnect_delay", 3)
         self.max_retries = self.settings.get_int("max_retries", 3)
         self.notifications = self.settings.get_bool("notifications", True)
-        self.live_only = self.settings.get_bool("live_only", True)
+        # "reconnect_vod" = also reconnect movies/series (resuming from the last position)
+        self.live_only = not self.settings.get_bool("reconnect_vod", True)
         self.smart_idle_check = self.settings.get_bool("smart_idle_check", True)
         self.force_inputstream = self.settings.get_bool("force_inputstream", False)
         xbmc.log(
@@ -204,12 +209,41 @@ class StreamWatcher(xbmc.Player):
     def onAVStarted(self):
         try:
             self.is_live = self.detect_if_live()
+            # After a reconnect of a movie/episode, jump back to where it dropped
+            if self.is_vod and self.resume_pos > 30:
+                pos, self.resume_pos = self.resume_pos, 0
+                for _ in range(20):
+                    if self.isPlaying() and self.getTotalTime() > 0:
+                        self.seekTime(float(pos))
+                        xbmc.log("[StreamWatcher] Resumed from {0}s.".format(int(pos)), xbmc.LOGINFO)
+                        break
+                    xbmc.sleep(500)
         except Exception:
             pass
+
+    def detect_if_vod(self):
+        """True for movies/episodes: a real, known duration and not a live-style address."""
+        try:
+            if xbmc.getInfoLabel("Player.Live").lower() == "true":
+                return False
+            if not xbmc.getCondVisibility("Player.HasDuration"):
+                return False
+            if self.getTotalTime() <= 300:
+                return False
+            return "/live/" not in (self.last_url or "").lower()
+        except Exception:
+            return False
+
+    def vod_finished(self):
+        total = self.last_total
+        return total > 0 and (self.last_pos >= total * 0.92 or total - self.last_pos < 180)
 
     def detect_if_live(self):
         """Detectează dacă media redată este un stream continuu (fără sfârșit natural)."""
         try:
+            self.is_vod = self.detect_if_vod()
+            if self.is_vod:
+                return False
             if xbmc.getInfoLabel("Player.Live").lower() == "true":
                 return True
             if not xbmc.getCondVisibility("Player.HasDuration"):
@@ -239,14 +273,11 @@ class StreamWatcher(xbmc.Player):
             # Un stream LIVE nu se termină de la sine -> este 100% o cădere / deconectare de server
             self.manual_stop = False
             self.handle_drop(reason="Live stream deconectat de la server (EOF)")
-        elif not self.live_only:
-            try:
-                cur = self.getTime()
-                total = self.getTotalTime()
-                if total > 0 and (total - cur) > 20:
-                    self.handle_drop(reason="Conținut VOD întrerupt prematur")
-            except Exception:
-                pass
+        elif not self.live_only and self.is_vod:
+            if self.vod_finished():
+                xbmc.log("[StreamWatcher] Movie finished normally. No reconnect.", xbmc.LOGDEBUG)
+            else:
+                self.handle_drop(reason="Movie/episode interrupted before the end")
 
     def onPlayBackStopped(self):
         """
@@ -327,6 +358,11 @@ class StreamWatcher(xbmc.Player):
             self.plugin_url = ""
             self.is_reconnecting = False
             return
+
+        if self.is_vod and self.vod_finished():
+            return
+        if self.is_vod and self.last_pos > 30:
+            self.resume_pos = self.last_pos
 
         self.retry_count += 1
         self.is_reconnecting = True
@@ -477,6 +513,14 @@ def main():
     while not monitor.abortRequested():
         if monitor.waitForAbort(1):
             break
+
+        # Remember the position of movies/episodes so a reconnect can resume
+        try:
+            if watcher.is_vod and watcher.isPlaying():
+                watcher.last_pos = watcher.getTime()
+                watcher.last_total = watcher.getTotalTime()
+        except Exception:
+            pass
 
         # Dacă redarea a funcționat stabil cel puțin 10 secunde, resetăm contorul de reîncercări
         if watcher.retry_count > 0 and watcher.isPlaying():
