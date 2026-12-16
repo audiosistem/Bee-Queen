@@ -77,7 +77,7 @@ THEME5 = u'[COLOR {color1}]Current Theme: [/COLOR] [COLOR {color2}]{{}}[/COLOR]'
 # Enable 'Contact' menu item 'Yes' hide or 'No' dont hide
 HIDECONTACT = 'Yes'
 # You can add \n to do line breaks
-CONTACT = 'Keep Calm and Carry On!Thank you for choosing Al8inA Wizard.'
+CONTACT = 'Keep Calm and Carry On!Thank you for choosing Al8inA Matrix Wizard.'
 # Images used for the contact window.  http:// for default icon and fanart
 CONTACTICON = 'https://i.postimg.cc/XqnrdK17/icon.png'
 CONTACTFANART = 'https://i.postimg.cc/448fWTmj/fanart.jpg'

@@ -188,7 +188,7 @@ class Config:
         self.GUISETTINGS = os.path.join(self.USERDATA, 'guisettings.xml')
         self.FAVOURITES = os.path.join(self.USERDATA, 'favourites.xml')
         self.PROFILES = os.path.join(self.USERDATA, 'profiles.xml')
-        self.WIZLOG = os.path.join(self.PLUGIN_DATA, 'wizard.log')
+        self.WIZLOG = os.path.join(self.PLUGIN_DATA, 'al8inamatrix.log')
         self.WHITELIST = os.path.join(self.PLUGIN_DATA, 'whitelist.txt')
         
         self.EXCLUDE_DIRS = [self.ADDON_PATH,

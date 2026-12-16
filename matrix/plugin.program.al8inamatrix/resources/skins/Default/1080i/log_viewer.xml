@@ -82,7 +82,7 @@
                     <focusedcolor>$INFO[Window().Property(texture.color2)]</focusedcolor>
                     <texturefocus colordiffuse="$INFO[Window().Property(texture.color1)]">Background/white.png</texturefocus>
                     <texturenofocus colordiffuse="FF282828">Background/white.png</texturenofocus>
-                    <label>Wizard Log</label>
+                    <label>Al8inA Matrix Wizard Log</label>
                     <visible>String.IsEqual(Window().Property(message.buttons), true)</visible>
                 </control>
                 

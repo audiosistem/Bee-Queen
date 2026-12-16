@@ -47,7 +47,7 @@ def wizard_update():
                                    '[COLOR {0}]There is a new version of the {1}!'.format(CONFIG.COLOR2, CONFIG.ADDONTITLE),
                                    'Would you like to download [COLOR {0}]v{1}[/COLOR]?[/COLOR]'.format(CONFIG.COLOR1, ver),
                                    nolabel='[B][COLOR red]Remind Me Later[/COLOR][/B]',
-                                   yeslabel="[B][COLOR springgreen]Update Wizard[/COLOR][/B]")
+                                   yeslabel="[B][COLOR springgreen]Update Al8inA Matrix Wizard[/COLOR][/B]")
             if yes:
                 from resources.libs import db
                 from resources.libs.common import tools

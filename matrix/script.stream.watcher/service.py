@@ -4,6 +4,7 @@ Stream Auto-Reconnect Service for Kodi
 Monitorizează starea redării și reconectează automat fluxurile live întrerupte.
 Compatibil cu Kodi 19 (Matrix), Kodi 20 (Nexus), Kodi 21 (Omega) și Kodi 22 (Piers).
 """
+import threading
 import time
 import xbmc
 import xbmcgui
@@ -64,7 +65,57 @@ class SystemMonitor(xbmc.Monitor):
 
     def onNotification(self, sender, method, data):
         if self.watcher:
-            self.watcher.on_system_notification(sender, method, data)
+            if method == "Input.OnInput":
+                self.watcher.on_input_notification(data)
+            else:
+                self.watcher.on_system_notification(sender, method, data)
+
+
+_DISMISS = {'end': 0, 'running': False}
+_DISMISS_LOCK = threading.Lock()
+
+
+def dismiss_playback_error(monitor, seconds=30, watcher=None):
+    """Closes Kodi's own error pop-up (e.g. "Playback failed") during/just after a reconnect attempt,
+    so the user never has to press OK. One shared thread total (not one per attempt): each call only
+    extends the deadline. Scoped to a short window around the attempts rather than the whole session,
+    so it can never auto-confirm an unrelated dialog while the user is browsing."""
+    with _DISMISS_LOCK:
+        _DISMISS['end'] = max(_DISMISS['end'], time.time() + seconds)
+        if _DISMISS['running']:
+            return
+        _DISMISS['running'] = True
+
+    def _run():
+        logged = False
+        try:
+            while time.time() < _DISMISS['end'] and not monitor.abortRequested():
+                try:
+                    if monitor.abortRequested():
+                        break
+                    if watcher is not None and watcher.isPlaying() and not watcher.is_reconnecting:
+                        break  # playback recovered: nothing left to dismiss
+                    if xbmc.getCondVisibility("System.HasModalDialog") or xbmc.getCondVisibility("Window.IsVisible(10140)"):
+                        if not logged:
+                            xbmc.log("[StreamWatcher] Inchid automat dialogul de eroare Kodi (fara OK manual).", xbmc.LOGINFO)
+                            logged = True
+                        if monitor.abortRequested():
+                            break
+                        xbmc.executebuiltin("Dialog.Close(all,true)")
+                        xbmc.sleep(50)
+                        if not monitor.abortRequested() and xbmc.getCondVisibility("System.HasModalDialog"):
+                            xbmc.executebuiltin("Action(Select)")   # press the focused OK button ourselves
+                    else:
+                        logged = False
+                except Exception:
+                    pass
+                if monitor.waitForAbort(0.2):
+                    break
+        finally:
+            with _DISMISS_LOCK:
+                _DISMISS['running'] = False
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 class StreamWatcher(xbmc.Player):
@@ -92,10 +143,12 @@ class StreamWatcher(xbmc.Player):
         self.is_reconnecting = False
         self.cancel_reconnect = False
         self.last_drop_time = 0
+        self.last_reconnect_trigger = 0   # a reconnect play command was just sent: ignore the "manual stop" heuristics for a bit
         self.is_vod = False        # movie / episode (has a real duration)
         self.last_pos = 0          # last known position (VOD), used to resume
         self.last_total = 0
         self.resume_pos = 0
+        self.drop_times = []   # recent drop timestamps (circuit breaker)
 
         self.load_settings()
         xbmc.log("[StreamWatcher] Serviciul de fundal a pornit cu succes.", xbmc.LOGINFO)
@@ -103,7 +156,7 @@ class StreamWatcher(xbmc.Player):
     def load_settings(self):
         self.enabled = self.settings.get_bool("enabled", True)
         self.reconnect_delay = self.settings.get_int("reconnect_delay", 3)
-        self.max_retries = self.settings.get_int("max_retries", 3)
+        self.max_retries = self.settings.get_int("max_retries", 5)
         self.notifications = self.settings.get_bool("notifications", True)
         # "reconnect_vod" = also reconnect movies/series (resuming from the last position)
         self.live_only = not self.settings.get_bool("reconnect_vod", True)
@@ -137,18 +190,43 @@ class StreamWatcher(xbmc.Player):
                 data_obj = json.loads(data) if isinstance(data, str) else (data or {})
                 was_end = data_obj.get("end", False)
                 xbmc.log("[StreamWatcher] Player.OnStop notificare: end={0}".format(was_end), xbmc.LOGDEBUG)
-                if not was_end:
+                just_reconnected = (time.time() - self.last_reconnect_trigger) < 10
+                if not was_end and not self.is_reconnecting and not just_reconnected:
                     # Utilizatorul a oprit manual redarea (tasta Stop/Back/meniu)
                     self.manual_stop = True
                     self.cancel_reconnect = True
                     self.is_reconnecting = False
                     self.retry_count = 0
                     xbmc.log("[StreamWatcher] Oprire manuală confirmată (Player.OnStop end=False).", xbmc.LOGINFO)
+                elif not was_end:
+                    xbmc.log("[StreamWatcher] Player.OnStop end=False ignorat: o reconectare e în curs.", xbmc.LOGDEBUG)
                 else:
                     # Server deconectat / EOF atins
                     self.manual_stop = False
             except Exception:
                 pass
+
+    def on_input_notification(self, data):
+        """Stop/Back/Escape explicit de la utilizator = stop definitiv, fara reconectare.
+
+        Navigarea obisnuita (sageti, select) nu anuleaza reconectarea in fundal;
+        doar actiunile de oprire/iesire o fac, inclusiv in timpul countdown-ului.
+        """
+        try:
+            import json
+            obj = data if isinstance(data, dict) else (json.loads(data) if isinstance(data, str) else {})
+            inp = obj.get('input', {}) if isinstance(obj, dict) else {}
+            action = str(inp.get('action', '') or '').lower()
+            button = str(inp.get('button', '') or '').lower()
+            text = (action + ' ' + button).strip()
+            if any(k in text for k in ('stop', 'previousmenu', 'nav_back', 'escape')) or text == 'back':
+                self.manual_stop = True
+                self.cancel_reconnect = True
+                self.is_reconnecting = False
+                self.retry_count = 0
+                xbmc.log("[StreamWatcher] Stop/Back detectat prin input: oprire definitiva, fara reconectare.", xbmc.LOGINFO)
+        except Exception:
+            pass
 
     def onPlayBackStarted(self):
         try:
@@ -230,7 +308,9 @@ class StreamWatcher(xbmc.Player):
                 return False
             if self.getTotalTime() <= 300:
                 return False
-            return "/live/" not in (self.last_url or "").lower()
+            # Durata finita cunoscuta (>300s) si Player.Live=false inseamna VOD,
+            # chiar daca URL-ul sursei contine un segment /live/ (ex. PlaylistBee VOD).
+            return True
         except Exception:
             return False
 
@@ -269,6 +349,21 @@ class StreamWatcher(xbmc.Player):
 
         xbmc.log("[StreamWatcher] onPlayBackEnded declanșat.", xbmc.LOGDEBUG)
 
+        # Trailerul redat prin TMDbM Trailers se termina intentionat: nu reconecta.
+        if 'tmdbm.trailers/play' in (self.plugin_url or '') or 'tmdbm.trailers/play' in (self.last_url or ''):
+            xbmc.log("[StreamWatcher] Trailer TMDbM terminat. Fara reconectare.", xbmc.LOGDEBUG)
+            return
+
+        # Auto-trailerul pornit de serviciul bridge prin YouTube se termina
+        # intentionat (proprietatea o marcheaza pe durata focusului acelui poster).
+        try:
+            _auto_id = xbmcgui.Window(10000).getProperty('AutoTrailerYouTube')
+        except Exception:
+            _auto_id = ''
+        if _auto_id and _auto_id in (self.plugin_url or ''):
+            xbmc.log("[StreamWatcher] Auto-trailer YouTube terminat. Fara reconectare.", xbmc.LOGDEBUG)
+            return
+
         if self.is_live:
             # Un stream LIVE nu se termină de la sine -> este 100% o cădere / deconectare de server
             self.manual_stop = False
@@ -288,8 +383,13 @@ class StreamWatcher(xbmc.Player):
 
         xbmc.log("[StreamWatcher] onPlayBackStopped declanșat.", xbmc.LOGDEBUG)
 
+        # If we ourselves just triggered a reconnect, a near-instant stop is the server refusing the
+        # connection again, not the user touching anything (our own executebuiltin calls can nudge
+        # Kodi's idle timer too), so skip both manual-stop heuristics below for a short window.
+        just_reconnected = (time.time() - self.last_reconnect_trigger) < 10
+
         # 1. Verificare oprire manuală explicită: utilizatorul a apăsat Stop/Back/tastatură în ultima secundă
-        if self.smart_idle_check:
+        if self.smart_idle_check and not just_reconnected:
             user_interacted_recently = not xbmc.getCondVisibility("System.IdleTime(1)")
             if user_interacted_recently:
                 xbmc.log(
@@ -304,7 +404,7 @@ class StreamWatcher(xbmc.Player):
 
         # 2. Verificare oprire rapidă (< 8 secunde de la pornirea manuală): se consideră oprire intenționată
         playback_duration = time.time() - self.playback_start_time if self.playback_start_time > 0 else 0
-        if self.playback_start_time > 0 and playback_duration < 8 and not self.is_reconnecting:
+        if self.playback_start_time > 0 and playback_duration < 8 and not self.is_reconnecting and not just_reconnected:
             xbmc.log(
                 "[StreamWatcher] Oprire rapidă detectată ({0:.1f}s). Se presupune oprire manuală de utilizator.".format(
                     playback_duration
@@ -357,6 +457,7 @@ class StreamWatcher(xbmc.Player):
             self.last_url = ""
             self.plugin_url = ""
             self.is_reconnecting = False
+            dismiss_playback_error(self.monitor, seconds=15, watcher=self)  # close the final failure dialog too
             return
 
         if self.is_vod and self.vod_finished():
@@ -364,12 +465,44 @@ class StreamWatcher(xbmc.Player):
         if self.is_vod and self.last_pos > 30:
             self.resume_pos = self.last_pos
 
+        # Circuit breaker: too many drops in a short window = the server keeps refusing
+        # this stream. Stop instead of fighting it all evening (the stable-playback reset
+        # below alone would restart the retry counter forever on a flapping stream).
+        now = time.time()
+        self.drop_times = [t for t in self.drop_times if now - t < 600]
+        self.drop_times.append(now)
+        if len(self.drop_times) >= 4:
+            xbmc.log(
+                "[StreamWatcher] Circuit breaker: 4 căderi în 10 minute pentru '{0}'. Reconectarea se oprește.".format(
+                    self.last_name
+                ),
+                xbmc.LOGWARNING,
+            )
+            if self.notifications:
+                xbmcgui.Dialog().notification(
+                    "Stream Watcher",
+                    "Serverul refuză conexiunea. Reconectarea a fost oprită.",
+                    xbmcgui.NOTIFICATION_ERROR,
+                    5000,
+                )
+            self.retry_count = 0
+            self.drop_times = []
+            self.last_url = ""
+            self.plugin_url = ""
+            self.is_reconnecting = False
+            dismiss_playback_error(self.monitor, seconds=15, watcher=self)  # close the final failure dialog too
+            return
+
         self.retry_count += 1
         self.is_reconnecting = True
         self.cancel_reconnect = False
-        self.last_drop_time = time.time()
+        self.last_drop_time = now
 
+        self.last_reconnect_trigger = now
+        dismiss_playback_error(self.monitor, watcher=self)
         max_str = str(self.max_retries) if self.max_retries > 0 else "∞"
+        # Pauză de stabilizare (crește cu fiecare încercare, ca serverul să elibereze sesiunea veche)
+        effective_delay = min(self.reconnect_delay * self.retry_count, 25)
         xbmc.log(
             "[StreamWatcher] {0}. Încercare de reconectare {1}/{2} pentru: '{3}' (Plugin={4})".format(
                 reason, self.retry_count, max_str, self.last_name, bool(self.plugin_url)
@@ -377,52 +510,51 @@ class StreamWatcher(xbmc.Player):
             xbmc.LOGINFO,
         )
 
-        if self.notifications:
-            xbmcgui.Dialog().notification(
-                "Stream Watcher",
-                "Reconectare ({0}/{1}) în {2}s...".format(
-                    self.retry_count, max_str, self.reconnect_delay
-                ),
-                xbmcgui.NOTIFICATION_INFO,
-                self.reconnect_delay * 1000,
-            )
+        # Reconectarea rulează silențios în fundal: fără toast pe ecran
+        # (anunțul „Reconectare… în Xs” a fost scos din vizualizare).
 
-        # Pauză de stabilizare non-blocantă
-        for i in range(self.reconnect_delay * 10):
-            if self.monitor.abortRequested() or not self.is_active or self.cancel_reconnect or self.manual_stop:
-                xbmc.log("[StreamWatcher] Reconectarea a fost anulată.", xbmc.LOGINFO)
-                self.is_reconnecting = False
-                return
+        # Countdown + replay in a worker thread: Player callbacks must return
+        # immediately instead of blocking Kodi's player thread for up to ~25s.
+        threading.Thread(target=self._reconnect_worker, args=(effective_delay,), daemon=True).start()
 
-            # Dacă utilizatorul apasă o tastă pe telecomandă/tastatură în timpul numărătorii (anulare imediată)
-            if i > 2 and self.smart_idle_check and not xbmc.getCondVisibility("System.IdleTime(1)"):
-                xbmc.log("[StreamWatcher] Interacțiune utilizator în timpul numărătorii inverse. Anulare reconectare.", xbmc.LOGINFO)
-                self.manual_stop = True
-                self.cancel_reconnect = True
-                self.is_reconnecting = False
-                self.retry_count = 0
-                return
+    def _reconnect_worker(self, effective_delay):
+        try:
+            for i in range(effective_delay * 10):
+                if self.monitor.abortRequested() or not self.is_active or self.cancel_reconnect or self.manual_stop:
+                    xbmc.log("[StreamWatcher] Reconectarea a fost anulată.", xbmc.LOGINFO)
+                    return
 
-            xbmc.sleep(100)
+                # Dacă utilizatorul apasă o tastă pe telecomandă/tastatură în timpul numărătorii (anulare imediată)
+                if i > 2 and self.smart_idle_check and not xbmc.getCondVisibility("System.IdleTime(1)"):
+                    xbmc.log("[StreamWatcher] Interacțiune utilizator în timpul numărătorii inverse. Anulare reconectare.", xbmc.LOGINFO)
+                    self.manual_stop = True
+                    self.cancel_reconnect = True
+                    self.retry_count = 0
+                    return
 
-        # Executare comandă de redare
-        if not self.isPlaying() and not self.manual_stop and not self.cancel_reconnect:
-            try:
-                success = self.trigger_playback()
-                if success:
-                    xbmc.log("[StreamWatcher] Comanda de redare a fost transmisă cu succes.", xbmc.LOGINFO)
-                else:
-                    xbmc.log("[StreamWatcher] Nu s-a putut trimite comanda de redare.", xbmc.LOGWARNING)
-            except Exception as e:
-                xbmc.log("[StreamWatcher] Eșec la transmiterea comenzii de redare: {0}".format(str(e)), xbmc.LOGERROR)
+                xbmc.sleep(100)
 
-        # Așteptăm confirmarea pornirii player-ului pentru a nu lăsa flag-ul blocat
-        for _ in range(30):
-            if self.isPlaying() or self.cancel_reconnect or self.manual_stop or self.monitor.abortRequested():
-                break
-            xbmc.sleep(100)
+            # Executare comandă de redare
+            if not self.isPlaying() and not self.manual_stop and not self.cancel_reconnect and self.is_active and not self.monitor.abortRequested():
+                try:
+                    success = self.trigger_playback()
+                    # Extend the dismiss window over the connect attempt: a slow
+                    # refusal shows "Playback failed" well after the countdown.
+                    dismiss_playback_error(self.monitor, seconds=20, watcher=self)
+                    if success:
+                        xbmc.log("[StreamWatcher] Comanda de redare a fost transmisă cu succes.", xbmc.LOGINFO)
+                    else:
+                        xbmc.log("[StreamWatcher] Nu s-a putut trimite comanda de redare.", xbmc.LOGWARNING)
+                except Exception as e:
+                    xbmc.log("[StreamWatcher] Eșec la transmiterea comenzii de redare: {0}".format(str(e)), xbmc.LOGERROR)
 
-        self.is_reconnecting = False
+            # Așteptăm confirmarea pornirii player-ului pentru a nu lăsa flag-ul blocat
+            for _ in range(30):
+                if self.isPlaying() or self.cancel_reconnect or self.manual_stop or self.monitor.abortRequested():
+                    break
+                xbmc.sleep(100)
+        finally:
+            self.is_reconnecting = False
 
     def trigger_playback(self):
         """
@@ -522,11 +654,11 @@ def main():
         except Exception:
             pass
 
-        # Dacă redarea a funcționat stabil cel puțin 10 secunde, resetăm contorul de reîncercări
+        # Dacă redarea a funcționat stabil cel puțin 60 secunde, resetăm contorul de reîncercări
         if watcher.retry_count > 0 and watcher.isPlaying():
-            if watcher.playback_start_time > 0 and (time.time() - watcher.playback_start_time > 10):
+            if watcher.playback_start_time > 0 and (time.time() - watcher.playback_start_time > 60):
                 xbmc.log(
-                    "[StreamWatcher] Redare stabilă confirmată (>10s). Contor reîncercări resetat la 0.",
+                    "[StreamWatcher] Redare stabilă confirmată (>60s). Contor reîncercări resetat la 0.",
                     xbmc.LOGDEBUG,
                 )
                 watcher.retry_count = 0

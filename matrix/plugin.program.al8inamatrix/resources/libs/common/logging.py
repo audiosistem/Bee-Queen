@@ -43,7 +43,7 @@ REPLACES = (('//.+?:.+?@', '//USER:PASSWORD@'), ('<user>.+?</user>', '<user>USER
 
 
 def _log_clean_due():
-    """Is the wizard.log due for trimming? (struct_time compare, no mktime/strptime per log line)"""
+    """Is the Al8inA Matrix Wizard log due for trimming? (struct_time compare, no mktime/strptime per log line)"""
     try:
         lastcheck = CONFIG.NEXTCLEANDATE
         if not lastcheck or str(lastcheck) in ('0', 'False', 'None'):
@@ -145,7 +145,7 @@ def upload_log():
             name = log if log else "kodi.old.log"
             error = "Error posting the {0} file".format(name)
         elif filetype == 'wizlog':
-            name = "wizard.log"
+            name = "al8inamatrix.log"
             error = "Error posting the {0} file".format(name)
         elif filetype == 'crashlog':
             name = "crash log"

@@ -42,21 +42,11 @@ from resources.libs.common import tools
 # Databases (.db) are emptied but keep their structure; every other file is deleted; a folder is emptied.
 # Settings: includeXXX = Clear Cache toggle, clear_XXX = startup clean-up toggle (XXX = the key below).
 PLUGINS = {
-    'umbrella': {'label': 'Umbrella', 'id': 'plugin.video.umbrella',
-                 'cache': ['cache.db', 'providers.13.db', 'meta.5.db']},
     'romanianpack': {'label': 'Romanian Pack', 'id': 'plugin.video.romanianpack',
                      'cache': ['cache.db', '.s_cache_db.json']},
-    'scrubsv2': {'label': 'Scrubs V2', 'id': 'plugin.video.scrubsv2',
-                 'cache': ['cache.db', 'library.db', 'meta.db', 'cache.providers.db']},
-    'elementum': {'label': 'Elementum', 'id': 'plugin.video.elementum',
-                  'cache': ['cache.db', 'cache-backup.db'],
-                  'data': ['storm.db', 'storm-backup.db']},
     'gratisred': {'label': 'GratisRed', 'id': 'plugin.video.gratisred',
                   'cache': ['providers.db'],
                   'data': ['bookmarks.db']},
-    'romylive': {'label': 'RomyLive', 'id': 'plugin.video.RomyLive',
-                 'cache': ['tvzone_channels.json'],
-                 'data': ['default_remote_cache.py', 'romy_audio_pending.json', 'youtube']},
     'tmdbmovies': {'label': 'TMDb Movies', 'id': 'plugin.video.tmdbmovies',
                    'cache': ['maincache.db', 'usenet_cache.json'],
                    'data': ['local_sync.db', 'mdblist_sync.db', 'trakt_sync.db', 'netmirror_cookie.json',
@@ -117,7 +107,7 @@ def _clean_entry(base, name):
         return 0
     path = os.path.join(base, name)
     if not os.path.exists(path):
-        logging.log("[Clean] not found: {0}".format(path))
+        logging.log("[Clean] not found: {0}".format(path), level=xbmc.LOGDEBUG)
         return 0
     try:
         if os.path.isdir(path):
@@ -153,6 +143,27 @@ def _cache_entries():
         if base:
             entries.append((base, 'simplecache.db'))
     return entries
+
+
+def clear_plugin_caches():
+    """Remove the per-plugin cache files listed in PLUGINS.
+
+    Used by 'Clear Cache', 'Total Clean Up' and the start-up clean, so the EPG
+    index (TVZoneHD) and the video add-ons' caches are refreshed regularly.
+    The 'Include Video Cache' setting and the per-plugin 'Include ...' toggles
+    decide what is touched; settings, logins and databases of removed add-ons
+    are never part of these lists.
+    """
+    entries = _cache_entries()
+    if not entries:
+        logging.log("Clear Cache: Clear Video Cache Not Enabled")
+        return 0
+
+    delfiles = 0
+    for base, name in entries:
+        delfiles += _clean_entry(base, name)
+    logging.log("[Clear Cache] plugin caches: {0} removed".format(delfiles))
+    return delfiles
 
 
 def startup_plugin_cleanup():
@@ -323,6 +334,67 @@ def clean_addon_data_residuals(over=False, notify=True):
     return total_files, total_bytes
 
 
+def deep_clean_selector():
+    """Per-add-on deep clean on demand (Maintenance -> Cleaning Tools -> Deep Clean Selected Add-ons).
+
+    Pick the add-ons that hinder you right now; only residual junk is removed, using the same
+    protected rules as Clean Residual Add-on Data: settings, config files (xml/json/ini/cfg/yaml)
+    and anything login/token-like are never touched. Also removes stale __pycache__ inside the
+    selected add-ons' install folders, then the shared packages pool and addons/temp. Nothing
+    here runs at start-up; thumbnail DB+files are left to the monthly due clean (paired safely).
+    """
+    dialog = xbmcgui.Dialog()
+    excludes = [item.lower() for item in CONFIG.EXCLUDES]
+    folders = []
+    display = []
+    if os.path.isdir(CONFIG.ADDON_DATA):
+        for folder in sorted(os.listdir(CONFIG.ADDON_DATA)):
+            path = os.path.join(CONFIG.ADDON_DATA, folder)
+            if not os.path.isdir(path):
+                continue
+            if folder.lower() == CONFIG.ADDON_ID.lower() or folder.lower() in excludes:
+                continue
+            try:
+                size = tools.convert_size(tools.get_size(path))
+            except Exception:
+                size = '?'
+            mark = '' if _addon_installed(folder) else ' [COLOR red](uninstalled)[/COLOR]'
+            folders.append(folder)
+            display.append('{0} - {1}{2}'.format(folder, size, mark))
+    if not folders:
+        logging.log_notify(CONFIG.ADDONTITLE,
+                           '[COLOR {0}]Deep Clean: Nothing to remove[/COLOR]'.format(CONFIG.COLOR2))
+        return 0, 0
+    choice = dialog.multiselect('[COLOR {0}]Select Add-ons to Deep Clean (settings kept)[/COLOR]'.format(CONFIG.COLOR2), display)
+    if not choice:
+        logging.log_notify('[COLOR {0}]Deep Clean[/COLOR]'.format(CONFIG.COLOR1),
+                           '[COLOR {0}]Cancelled![/COLOR]'.format(CONFIG.COLOR2))
+        return 0, 0
+    total_files = 0
+    total_bytes = 0
+    for idx in choice:
+        folder = folders[idx]
+        path = os.path.join(CONFIG.ADDON_DATA, folder)
+        orphan = not _addon_installed(folder)
+        files, freed = _clean_residual_tree(path, orphan=orphan)
+        addon_dir = os.path.join(CONFIG.ADDONS, folder)
+        if os.path.isdir(addon_dir):
+            for root, dirs, _files in os.walk(addon_dir):
+                if '__pycache__' in dirs:
+                    shutil.rmtree(os.path.join(root, '__pycache__'), ignore_errors=True)
+                    dirs.remove('__pycache__')
+        total_files += files
+        total_bytes += freed
+        logging.log("[Deep Clean] {0} ({1}): {2} file(s), {3}".format(
+            folder, 'uninstalled' if orphan else 'installed', files, tools.convert_size(freed)),
+            level=xbmc.LOGINFO)
+    clear_packages(over=True)
+    clear_addons_temp()
+    logging.log_notify(CONFIG.ADDONTITLE,
+                       '[COLOR {0}]Deep Clean: {1} files / {2} freed (settings kept)[/COLOR]'.format(
+                           CONFIG.COLOR2, total_files, tools.convert_size(total_bytes)))
+    return total_files, total_bytes
+
 def clear_addons_temp(max_age=7200):
     """Remove stale leftovers from addons/temp, never an install in progress.
 
@@ -335,8 +407,16 @@ def clear_addons_temp(max_age=7200):
     if not os.path.isdir(temp):
         return 0
     cutoff = time.time() - max_age
+    # PlaylistBee keeps ALL its data (user lists + EPG fast cache, ~19 MB built
+    # from a large download) in addons/temp/<id>/ by design. The stale wipe used
+    # to delete it whenever Kodi had been closed for >2 hours, forcing a full
+    # re-download/rebuild on the next Live TV open. Protect it like a setting.
+    protected_temp = ('plugin.video.playlistbee',)
     files = 0
     for name in os.listdir(temp):
+        if name in protected_temp:
+            logging.log("[Startup Clean] addons/temp: {0} protected (lists + EPG cache kept)".format(name), level=xbmc.LOGDEBUG)
+            continue
         path = os.path.join(temp, name)
         try:
             if os.path.getmtime(path) > cutoff:
@@ -355,6 +435,8 @@ def clear_addons_temp(max_age=7200):
                         level=xbmc.LOGWARNING)
     if files:
         logging.log("[Startup Clean] addons/temp: {0} file(s) removed".format(files), level=xbmc.LOGINFO)
+    else:
+        logging.log("[Startup Clean] addons/temp: nothing stale to remove", level=xbmc.LOGDEBUG)
     return files
 
 
@@ -414,41 +496,51 @@ def get_cache_size():
 def clear_packages(over=None):
     from resources.libs.common import tools
 
-    if os.path.exists(CONFIG.PACKAGES):
-        try:
-            for root, dirs, files in os.walk(CONFIG.PACKAGES):
-                file_count = 0
-                file_count += len(files)
-                if file_count > 0:
-                    size = tools.convert_size(tools.get_size(CONFIG.PACKAGES))
-                    if over:
-                        yes = 1
-                    else:
-                        dialog = xbmcgui.Dialog()
-                    
-                        yes = dialog.yesno("[COLOR {0}]Delete Package Files[/COLOR]".format(CONFIG.COLOR2), "[COLOR {0}]{1}[/COLOR] files found / [COLOR {2}]{3}[/COLOR] in size.".format(CONFIG.COLOR1, str(file_count),CONFIG.COLOR1, size) + '\n' + "Do you want to delete them?", nolabel='[B][COLOR red]Don\'t Clear[/COLOR][/B]', yeslabel='[B][COLOR springgreen]Clear Packages[/COLOR][/B]')
-                    if yes:
-                        for f in files:
-                            os.unlink(os.path.join(root, f))
-                        for d in dirs:
-                            shutil.rmtree(os.path.join(root, d))
-                        logging.log_notify(CONFIG.ADDONTITLE,
-                                  '[COLOR {0}]Clear Packages: Success![/COLOR]'.format(CONFIG.COLOR2))
-                else:
-                    logging.log_notify(CONFIG.ADDONTITLE,
-                              '[COLOR {0}]Clear Packages: None Found![/COLOR]'.format(CONFIG.COLOR2))
-        except Exception as e:
-            logging.log_notify(CONFIG.ADDONTITLE,
-                      '[COLOR {0}]Clear Packages: Error![/COLOR]'.format(CONFIG.COLOR2))
-            logging.log("Clear Packages Error: {0}".format(str(e)), level=xbmc.LOGERROR)
-    else:
+    if not os.path.exists(CONFIG.PACKAGES):
         logging.log_notify(CONFIG.ADDONTITLE,
                   '[COLOR {0}]Clear Packages: None Found![/COLOR]'.format(CONFIG.COLOR2))
+        return
+
+    # Count everything first: one confirmation for the whole folder.
+    # (The old version asked once per top-level folder and kept asking after "No".)
+    file_count = 0
+    for _root, _dirs, _files in os.walk(CONFIG.PACKAGES):
+        file_count += len(_files)
+
+    if file_count == 0:
+        logging.log_notify(CONFIG.ADDONTITLE,
+                  '[COLOR {0}]Clear Packages: None Found![/COLOR]'.format(CONFIG.COLOR2))
+        return
+
+    size = tools.convert_size(tools.get_size(CONFIG.PACKAGES))
+    if over:
+        yes = True
+    else:
+        dialog = xbmcgui.Dialog()
+        yes = dialog.yesno("[COLOR {0}]Delete Package Files[/COLOR]".format(CONFIG.COLOR2), "[COLOR {0}]{1}[/COLOR] files found / [COLOR {2}]{3}[/COLOR] in size.".format(CONFIG.COLOR1, str(file_count), CONFIG.COLOR1, size) + '\n' + "Do you want to delete them?", nolabel='[B][COLOR red]Don\'t Clear[/COLOR][/B]', yeslabel='[B][COLOR springgreen]Clear Packages[/COLOR][/B]')
+
+    if not yes:
+        logging.log("[Clear Packages] cancelled by user")
+        return
+
+    try:
+        for root, dirs, files in os.walk(CONFIG.PACKAGES, topdown=False):
+            for f in files:
+                os.unlink(os.path.join(root, f))
+            for d in dirs:
+                shutil.rmtree(os.path.join(root, d))
+        logging.log_notify(CONFIG.ADDONTITLE,
+                  '[COLOR {0}]Clear Packages: Success![/COLOR]'.format(CONFIG.COLOR2))
+    except Exception as e:
+        logging.log_notify(CONFIG.ADDONTITLE,
+                  '[COLOR {0}]Clear Packages: Error![/COLOR]'.format(CONFIG.COLOR2))
+        logging.log("Clear Packages Error: {0}".format(str(e)), level=xbmc.LOGERROR)
 
 
 def clear_packages_startup():
     from resources.libs.common import tools
 
+    _notify = (CONFIG.NOTIFY == 'true')
     start = datetime.utcnow() - timedelta(minutes=3)
     file_count = 0
     cleanupsize = 0
@@ -473,27 +565,34 @@ def clear_packages_startup():
                         except Exception as e:
                             logging.log("Failed to remove {0}: {1}".format(file, str(e)), level=xbmc.LOGERROR)
             if file_count > 0:
-                logging.log_notify(CONFIG.ADDONTITLE,
-                          '[COLOR {0}]Clear Packages: Success: {1}[/COLOR]'.format(CONFIG.COLOR2, tools.convert_size(cleanupsize)))
-            else:
+                if _notify:
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                              '[COLOR {0}]Clear Packages: Success: {1}[/COLOR]'.format(CONFIG.COLOR2, tools.convert_size(cleanupsize)))
+            elif _notify:
                 logging.log_notify(CONFIG.ADDONTITLE,
                           '[COLOR {0}]Clear Packages: None Found![/COLOR]'.format(CONFIG.COLOR2))
         except Exception as e:
-            logging.log_notify(CONFIG.ADDONTITLE,
-                      '[COLOR {0}]Clear Packages: Error![/COLOR]'.format(CONFIG.COLOR2))
+            if _notify:
+                logging.log_notify(CONFIG.ADDONTITLE,
+                          '[COLOR {0}]Clear Packages: Error![/COLOR]'.format(CONFIG.COLOR2))
             logging.log("Clear Packages Error: {0}".format(str(e)), level=xbmc.LOGERROR)
-    else:
+    elif _notify:
         logging.log_notify(CONFIG.ADDONTITLE,
                   '[COLOR {0}]Clear Packages: None Found![/COLOR]'.format(CONFIG.COLOR2))
 
 
-def clear_archive(over=True):
-    dialog = xbmcgui.Dialog()
-
-    if dialog.yesno(CONFIG.ADDONTITLE,
+def clear_archive(over=False):
+    # over=True (Total Clean Up already confirmed) skips the second dialog;
+    # the manual menu entry passes over=False and still asks first.
+    if over:
+        do_clear = True
+    else:
+        dialog = xbmcgui.Dialog()
+        do_clear = dialog.yesno(CONFIG.ADDONTITLE,
                         '[COLOR {0}]Would you like to clear the \'Archive_Cache\' folder?[/COLOR]'.format(CONFIG.COLOR2),
                         nolabel='[B][COLOR red]No, Cancel[/COLOR][/B]',
-                        yeslabel='[B][COLOR springgreen]Yes Clear[/COLOR][/B]'):
+                        yeslabel='[B][COLOR springgreen]Yes Clear[/COLOR][/B]')
+    if do_clear:
         if os.path.exists(CONFIG.ARCHIVE_CACHE):
             from resources.libs.common import tools
             tools.clean_house(CONFIG.ARCHIVE_CACHE)
@@ -609,15 +708,15 @@ def clear_cache(over=None, startup=False):
 
         logging.log("[Clear Cache] {0}: {1} removed, {2} failed".format(item, delfiles, failed))
 
-    if over is None:
-        entries = _cache_entries()
-        if entries:
-            for base, name in entries:
-                delfiles += _clean_entry(base, name)
-        else:
-            logging.log("Clear Cache: Clear Video Cache Not Enabled")
-    logging.log_notify(CONFIG.ADDONTITLE,
-                       '[COLOR {0}]Clear Cache: Removed {1} Files[/COLOR]'.format(CONFIG.COLOR2, delfiles))
+    # Per-plugin cache files (EPG index, video add-on caches). This block used
+    # to run only for the manual "Clear Cache" (over is None), so "Total Clean
+    # Up" and the start-up clean left TVZoneHD's ~4 MB EPG behind. It now runs
+    # every time, respecting the Include... settings, so the caches are really
+    # removed both on start-up and from Cleaning Tools.
+    delfiles += clear_plugin_caches()
+    if not startup:
+        logging.log_notify(CONFIG.ADDONTITLE,
+                           '[COLOR {0}]Clear Cache: Removed {1} Files[/COLOR]'.format(CONFIG.COLOR2, delfiles))
 
 
 def old_thumbs():
@@ -1030,22 +1129,37 @@ def _auto_due(freq, key):
     return True
 
 
+def thumbs_due():
+    """True if the thumbnails clean-up is due (honours 'thumbsfreq')."""
+    due = _auto_due(CONFIG.THUMBSFREQ, 'nextthumbscleanup')
+    if due:
+        logging.log("[Thumbs Clean] due (frequency: {0}) - cleaning thumbnails".format(CONFIG.CLEANFREQ[CONFIG.THUMBSFREQ]), level=xbmc.LOGINFO)
+    else:
+        logging.log("[Thumbs Clean] not due (next: {0})".format(CONFIG.get_setting('nextthumbscleanup')), level=xbmc.LOGINFO)
+    return due
+
+
 def auto_clean():
     """Start-up clean-up of cache and packages according to 'autocleanfreq'.
     Thumbnails are handled separately by clear_all_thumbs_startup() (see startup.py)."""
     if CONFIG.AUTOCLEANUP != 'true':
+        logging.log("[Auto Clean] disabled in wizard settings", level=xbmc.LOGDEBUG)
         return
 
     if _auto_due(CONFIG.AUTOFREQ, 'nextautocleanup'):
         logging.log("[Auto Clean] Running (frequency: {0})".format(CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]))
-        logging.log_notify(CONFIG.ADDONTITLE,
-                           '[COLOR {0}]Auto Clean: Started ({1})[/COLOR]'.format(CONFIG.COLOR2, CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]),
-                           times=3000)
+        if CONFIG.NOTIFY == 'true':
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Auto Clean: Started ({1})[/COLOR]'.format(CONFIG.COLOR2, CONFIG.CLEANFREQ[CONFIG.AUTOFREQ]),
+                               times=3000)
         if CONFIG.AUTOCACHE == 'true':
             clear_cache(over=True, startup=True)
             xbmc.sleep(1500)
         if CONFIG.AUTOPACKAGES == 'true':
             clear_packages_startup()
             xbmc.sleep(1500)
-        logging.log_notify(CONFIG.ADDONTITLE,
-                           '[COLOR {0}]Auto Clean: Finished[/COLOR]'.format(CONFIG.COLOR2), times=3000)
+        if CONFIG.NOTIFY == 'true':
+            logging.log_notify(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Auto Clean: Finished[/COLOR]'.format(CONFIG.COLOR2), times=3000)
+    else:
+        logging.log("[Auto Clean] not due (next: {0})".format(CONFIG.get_setting('nextautocleanup')), level=xbmc.LOGINFO)

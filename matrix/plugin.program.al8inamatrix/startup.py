@@ -1,6 +1,6 @@
 ################################################################################
 #      Copyright (C) 2019 drinfernoo                                           #
-#      Modified for Al8inA Matrix Wizard - Auto Install PVR IPTV Simple        #
+#      Modified for Al8inA Matrix Wizard - Auto Install PVR IPTV Simple              #
 ################################################################################
 
 import xbmc
@@ -141,10 +141,13 @@ _safe('paths', check.check_paths)
 # 0. Automatic clean-up (respects the "Auto Clean On Startup" settings)
 _safe('auto clean', clear.auto_clean)
 
-# 0b. Always empty addons/temp; wipe userdata/Thumbnails when "Clear Old Thumbs" is enabled
+# 0b. Always empty addons/temp; wipe userdata/Thumbnails only when due (thumbsfreq).
+# db_too=True so the Textures DB is emptied together with the files: deleting the
+# files alone leaves DB rows pointing at missing images (failed texture loads,
+# artwork regenerated from scratch on every boot).
 _safe('addons temp clean', clear.clear_addons_temp)
-if CONFIG.AUTOTHUMBS == 'true':
-    _safe('thumbnails clean', clear.clear_all_thumbs_startup, db_too=False, notify=False)
+if CONFIG.AUTOTHUMBS == 'true' and clear.thumbs_due():
+    _safe('thumbnails clean', clear.clear_all_thumbs_startup, db_too=True, notify=False)
 
 # 1. First install: save data settings
 if CONFIG.get_setting('first_install') == 'true':
@@ -175,6 +178,8 @@ if CONFIG.get_setting('installed') == 'true':
 if CONFIG.get_setting('buildname') and build_update_due():
     if not _wait(BUILD_DELAY):
         _safe('build update check', check.check_build_update)
+elif not CONFIG.get_setting('buildname'):
+    logging.log("[Startup] No build configured in wizard settings (buildname empty); build update check skipped.", level=xbmc.LOGINFO)
 
 # NOTE: the previous version also wiped every thumbnail on every Kodi shutdown.
 # Thumbnails are now cleaned at startup (when "Clear Old Thumbs on Startup" is enabled)

@@ -4,7 +4,7 @@
         <setting id="force_inputstream" type="bool" label="Force InputStream" default="false"/>
         <setting id="enabled" type="bool" label="Activează serviciul de reconectare" default="true"/>
         <setting id="reconnect_delay" type="slider" label="Timp de așteptare înainte de reconectare (secunde)" default="3" range="1,1,10" option="int"/>
-        <setting id="max_retries" type="slider" label="Număr maxim de reîncercări succesive" default="3" range="1,1,10" option="int"/>
+        <setting id="max_retries" type="slider" label="Număr maxim de reîncercări succesive" default="5" range="1,1,99" option="int"/>
         <setting id="notifications" type="bool" label="Afișează notificări pe ecran (OSD Toast)" default="true"/>
         <setting id="reconnect_vod" type="bool" label="Reconectare și pentru filme/seriale (reia de la ultima poziție)" default="true"/>
         <setting id="smart_idle_check" type="bool" label="Detectare inteligentă a opririi manuale (Stop / telecomandă)" default="true"/>

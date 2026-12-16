@@ -72,6 +72,9 @@ class Router:
         elif mode == 'togglesetting':  # Toggle a setting
             CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
             xbmc.executebuiltin('Container.Refresh()')
+        elif mode == 'coffeedon':  # Buy me a coffee: deschide direct linkul Revolut (donare 5 euro)
+            from resources.libs import coffee
+            coffee.show_donation()
 
         # MENU SECTIONS
         elif mode == 'builds':  # Builds
@@ -256,6 +259,10 @@ class Router:
             from resources.libs import clear
             clear.clean_addon_data_residuals()
             xbmc.executebuiltin('Container.Refresh()')
+        elif mode == 'deepclean':  # Cleaning Tools -> Deep Clean Selected Add-ons (keep settings)
+            from resources.libs import clear
+            clear.deep_clean_selector()
+            xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'clearfunctioncache':  # Cleaning Tools -> Clear Function Caches
             from resources.libs import clear
             clear.clear_function_cache()
@@ -274,7 +281,7 @@ class Router:
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'cleararchive':  # Cleaning Tools -> Clear Archive Cache
             from resources.libs import clear
-            clear.clear_archive()
+            clear.clear_archive(over=False)
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'freshstart':  # Cleaning Tools -> Fresh Start
             from resources.libs import install
@@ -311,14 +318,14 @@ class Router:
             logging.upload_log()
         elif mode == 'viewlog':  # View kodi.log
             logging.view_log_file()
-        elif mode == 'viewwizlog':  # View wizard.log
+        elif mode == 'viewwizlog':  # View the Al8inA Matrix Wizard log
             from resources.libs.gui import window
             window.show_log_viewer(log_file=CONFIG.WIZLOG)
         elif mode == 'viewerrorlog':  # View errors in log
             logging.error_checking()
         elif mode == 'viewerrorlast':  # View last error in log
             logging.error_checking(last=True)
-        elif mode == 'clearwizlog':  # Clear wizard.log
+        elif mode == 'clearwizlog':  # Clear the Al8inA Matrix Wizard log
             from resources.libs.common import tools
             tools.remove_file(CONFIG.WIZLOG)
             logging.log_notify("[COLOR {0}]{1}[/COLOR]".format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
