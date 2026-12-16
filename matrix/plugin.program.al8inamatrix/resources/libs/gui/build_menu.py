@@ -259,7 +259,10 @@ class BuildMenu:
         if response:
             videofile = check.check_build(name, 'preview')
             if tools.open_url(videofile, check=True):
-                tools.play_youtube(videofile)
+                if 'rumble.com' in str(videofile):
+                    tools.play_rumble(videofile)
+                else:
+                    tools.play_youtube(videofile)
             else:
                 logging.log("[{0}]Unable to find url for video preview".format(name))
         else:

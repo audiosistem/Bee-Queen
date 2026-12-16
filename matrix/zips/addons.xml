@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.3" provider-name="AudioSistem">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.4" provider-name="AudioSistem">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -3918,6 +3918,18 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		<assets>
 				<icon>icon.png</icon>
 		</assets>
+    </extension>
+</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Bee Bridge[/COLOR]" version="1.0.7" provider-name="AS">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0" />
+    </requires>
+    <extension point="xbmc.python.script" library="default.py" />
+    <extension point="xbmc.service" library="service.py" start="login" />
+    <extension point="xbmc.addon.metadata">
+        <description lang="en">Routes skin trailer playback through TMDbM Trailers (tmdbm.trailers) when installed: extracts the YouTube video_id from the TMDbHelper trailer URL and plays plugin://tmdbm.trailers/play/ with TMDb context. Falls back to the original URL when TMDbM Trailers is missing. Used by skin.beeflix timers and the trailer button.</description>
+        <assets>
+            <icon>icon.png</icon>
+        </assets>
     </extension>
 </addon><addon id="script.free99.artwork" version="1.0" name="[COLOR orange]Free99 Artwork[/COLOR]" provider-name="JewBMX">
     <extension point="xbmc.python.module" library="lib" />

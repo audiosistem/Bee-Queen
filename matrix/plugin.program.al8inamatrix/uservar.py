@@ -25,7 +25,7 @@ UPDATECHECK = 0
 APKFILE = 'http://'
 # Text File with Youtube Videos urls.  Leave as 'http://' to ignore
 YOUTUBETITLE = '[COLOR orangered]Youtube[/COLOR]'
-YOUTUBEFILE = 'https://archive.org/download/builds19/youtube.txt'
+YOUTUBEFILE = 'http://'
 # Text File for addon installer.  Leave as 'http://' to ignore
 ADDONFILE = 'http://'
 # Text File for advanced settings.  Leave as 'http://' to ignore

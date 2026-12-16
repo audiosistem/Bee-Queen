@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="script.beeflix.trailer" name="[COLORdarkorange]Bee Bridge[/COLOR]" version="1.0.7" provider-name="AS">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+    </requires>
+    <extension point="xbmc.python.script" library="default.py"/>
+    <extension point="xbmc.service" library="service.py" start="login"/>
+    <extension point="xbmc.addon.metadata">
+        <description lang="en">Routes skin trailer playback through TMDbM Trailers (tmdbm.trailers) when installed: extracts the YouTube video_id from the TMDbHelper trailer URL and plays plugin://tmdbm.trailers/play/ with TMDb context. Falls back to the original URL when TMDbM Trailers is missing. Used by skin.beeflix timers and the trailer button.</description>
+        <assets>
+            <icon>icon.png</icon>
+        </assets>
+    </extension>
+</addon>

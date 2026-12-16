@@ -387,6 +387,53 @@ def play_youtube(url):
     return True
 
 
+def _rumble_stream_urls(url):
+    """Resolve a Rumble watch/embed page URL to direct MP4 stream URLs."""
+    code = None
+    m = re.search(r'rumble\.com/embed/([A-Za-z0-9]+)', str(url))
+    if m:
+        code = m.group(1)
+    else:
+        page = _http_session().get(str(url), timeout=(5, 15))
+        m = re.search(r'oembed\.json\?url=[^"\']*?/embed/([A-Za-z0-9]+)/', page.text)
+        if not m:
+            m = re.search(r'/embed/([A-Za-z0-9]+)/', page.text)
+        code = m.group(1) if m else None
+    if not code:
+        return []
+    embed = _http_session().get('https://rumble.com/embed/{0}/'.format(code), timeout=(5, 15))
+    urls = re.findall(r'https:[^" ]+?\.mp4[^" ]*', embed.text)
+    out = []
+    for u in urls:
+        u = u.replace('\\/', '/').replace('\\u0026', '&')
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def play_rumble(url):
+    """Play a Rumble page/embed link by resolving it to a direct MP4 stream."""
+    try:
+        urls = _rumble_stream_urls(url)
+    except Exception:
+        urls = []
+    if not urls:
+        xbmcgui.Dialog().notification(CONFIG.ADDONTITLE, 'Unable to resolve Rumble link', xbmcgui.NOTIFICATION_ERROR, 3000)
+        return False
+    best = urls[0]
+    best_len = -1
+    for u in urls[:8]:
+        try:
+            head = _http_session().head(u, timeout=(5, 10))
+            length = int(head.headers.get('Content-Length', 0) or 0)
+        except Exception:
+            continue
+        if length > best_len:
+            best, best_len = u, length
+    xbmc.Player().play(best)
+    return True
+
+
 def get_date(days=0, formatted=False):
     import time
 
