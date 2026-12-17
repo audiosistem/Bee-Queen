@@ -22,6 +22,41 @@ import os
 from resources.libs.common import directory
 from resources.libs.common.config import CONFIG
 
+_MENU_CACHE_TTL = 6 * 60 * 60  # seconds: remote checks are cached for 6 hours
+
+
+def _cached(key, producer):
+    """Memoize a remote check (build version / file availability) on disk.
+
+    The menu used to hit the network on every opening (~4s stall); the
+    result is now reused for _MENU_CACHE_TTL seconds. Any cache failure
+    falls back to calling the producer live.
+    """
+    import json
+    import time
+
+    cache_path = os.path.join(CONFIG.PLUGIN_DATA, 'menu_network_cache.json')
+    cache = {}
+    try:
+        with open(cache_path, 'r', encoding='utf-8') as handle:
+            cache = json.load(handle)
+    except Exception:
+        cache = {}
+    now = time.time()
+    entry = cache.get(key)
+    if entry and now - entry[0] < _MENU_CACHE_TTL:
+        return entry[1]
+    value = producer()
+    cache[key] = [now, value]
+    try:
+        if not os.path.exists(CONFIG.PLUGIN_DATA):
+            os.makedirs(CONFIG.PLUGIN_DATA)
+        with open(cache_path, 'w', encoding='utf-8') as handle:
+            json.dump(cache, handle)
+    except Exception:
+        pass
+    return value
+
 
 class MainMenu:
 
@@ -53,7 +88,8 @@ class MainMenu:
         else:
             directory.add_file('{0} [v{1}]'.format(CONFIG.ADDONTITLE, CONFIG.ADDON_VERSION), themeit=CONFIG.THEME2)
         if len(CONFIG.BUILDNAME) > 0:
-            version = check.check_build(CONFIG.BUILDNAME, 'version')
+            version = _cached('buildver:{0}'.format(CONFIG.BUILDNAME),
+                              lambda: check.check_build(CONFIG.BUILDNAME, 'version'))
             build = '{0} (v{1})'.format(CONFIG.BUILDNAME, CONFIG.BUILDVERSION)
             if tools.is_newer(version, CONFIG.BUILDVERSION):
                 build = '{0} [COLOR red][B][UPDATE v{1}][/B][/COLOR]'.format(build, version)
@@ -69,13 +105,11 @@ class MainMenu:
         directory.add_separator()
         directory.add_dir('Builds', {'mode': 'builds'}, icon=CONFIG.ICONBUILDS, themeit=CONFIG.THEME1)
         directory.add_dir('Maintenance', {'mode': 'maint'}, icon=CONFIG.ICONMAINT, themeit=CONFIG.THEME1)
-        directory.add_file('Buy me a coffee.QR on the right.', {'mode': 'coffeedon'},
-                           icon=os.path.join(CONFIG.ADDON_PATH, 'resources', 'media', 'cod QR.png'), themeit=CONFIG.THEME1)
         if (tools.platform() == 'android' or CONFIG.DEVELOPER == 'true'):
             directory.add_dir('APK Installer', {'mode': 'apk'}, icon=CONFIG.ICONAPK, themeit=CONFIG.THEME1)
-        if tools.open_url(CONFIG.ADDONFILE, check=True) or os.path.exists(os.path.join(CONFIG.ADDON_PATH, 'resources', 'text', 'addons.json')):
+        if _cached('addonfile:{0}'.format(CONFIG.ADDONFILE), lambda: bool(tools.open_url(CONFIG.ADDONFILE, check=True))) or os.path.exists(os.path.join(CONFIG.ADDON_PATH, 'resources', 'text', 'addons.json')):
             directory.add_dir('Addon Installer', {'mode': 'addons'}, icon=CONFIG.ICONADDONS, themeit=CONFIG.THEME1)
-        if tools.open_url(CONFIG.YOUTUBEFILE, check=True) and not CONFIG.YOUTUBETITLE == '':
+        if _cached('youtube:{0}'.format(CONFIG.YOUTUBEFILE), lambda: bool(tools.open_url(CONFIG.YOUTUBEFILE, check=True))) and not CONFIG.YOUTUBETITLE == '':
             directory.add_dir(CONFIG.YOUTUBETITLE, {'mode': 'youtube'}, icon=CONFIG.ICONYOUTUBE, themeit=CONFIG.THEME1)
         directory.add_dir('Save Data', {'mode': 'savedata'}, icon=CONFIG.ICONSAVE, themeit=CONFIG.THEME1)
         if CONFIG.HIDECONTACT == 'No':

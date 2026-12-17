@@ -72,9 +72,6 @@ class Router:
         elif mode == 'togglesetting':  # Toggle a setting
             CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
             xbmc.executebuiltin('Container.Refresh()')
-        elif mode == 'coffeedon':  # Buy me a coffee: deschide direct linkul Revolut (donare 5 euro)
-            from resources.libs import coffee
-            coffee.show_donation()
 
         # MENU SECTIONS
         elif mode == 'builds':  # Builds

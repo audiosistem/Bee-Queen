@@ -6,6 +6,7 @@
 import xbmc
 import xbmcgui
 import os
+import re
 import time
 
 from resources.libs.common.config import CONFIG
@@ -131,6 +132,65 @@ def build_update_due():
         return True
 
 
+def _parse_startup_mode(raw):
+    """Selectable start-up scope (same pattern as script.stream.watcher):
+    0=Complet (everything, previous behaviour), 1=Rapid (no network checks
+    at start-up), 2=Minimal (no cleans/PVR/repo/build checks either).
+    Accepts the enum index, a digit string or its label text; unknown -> 0."""
+    if raw is None or isinstance(raw, bool):
+        return 0
+    if isinstance(raw, int):
+        return raw if raw in (0, 1, 2) else 0
+    s = str(raw).strip().lower()
+    if not s:
+        return 0
+    if s.lstrip('-').isdigit():
+        value = int(s)
+        return value if value in (0, 1, 2) else 0
+    if 'minimal' in s:
+        return 2
+    if 'rapid' in s or 'fast' in s:
+        return 1
+    return 0
+
+
+def _startup_skip_terms():
+    """User rubrics: step names to skip at start-up, e.g. 'pvr, buildcheck'."""
+    terms = set()
+    for i in (1, 2, 3):
+        try:
+            raw = CONFIG.get_setting('startup_skip_{0}'.format(i)) or ''
+        except Exception:
+            raw = ''
+        for token in re.split(r"[\s,;|]+", str(raw).lower()):
+            if token:
+                terms.add(token)
+    return terms
+
+
+STARTUP_MODE = _parse_startup_mode(CONFIG.get_setting('startup_mode'))
+STARTUP_SKIPS = _startup_skip_terms()
+_RAPID_SKIP = ('repo', 'buildprompt', 'buildcheck')
+_MINIMAL_EXTRA = ('clean', 'thumbs', 'pvr', 'binaries')
+
+
+def _should_run(step):
+    if step in STARTUP_SKIPS:
+        return False
+    if step == 'clean' and 'autoclean' in STARTUP_SKIPS:
+        return False
+    if STARTUP_MODE >= 1 and step in _RAPID_SKIP:
+        return False
+    if STARTUP_MODE >= 2 and step in _MINIMAL_EXTRA:
+        return False
+    return True
+
+
+def _skipped(step):
+    logging.log("[Startup Mode] '{0}' skipped (mode={1}, skips={2})".format(
+        step, STARTUP_MODE, sorted(STARTUP_SKIPS)), level=xbmc.LOGINFO)
+
+
 # --- WIZARD STARTUP LOGIC ---
 
 check_for_video()
@@ -139,15 +199,24 @@ _safe('folders', tools.ensure_folders)
 _safe('paths', check.check_paths)
 
 # 0. Automatic clean-up (respects the "Auto Clean On Startup" settings)
-_safe('auto clean', clear.auto_clean)
+if _should_run('clean'):
+    _safe('auto clean', clear.auto_clean)
+else:
+    _skipped('clean')
 
 # 0b. Always empty addons/temp; wipe userdata/Thumbnails only when due (thumbsfreq).
 # db_too=True so the Textures DB is emptied together with the files: deleting the
 # files alone leaves DB rows pointing at missing images (failed texture loads,
 # artwork regenerated from scratch on every boot).
-_safe('addons temp clean', clear.clear_addons_temp)
+if _should_run('temp'):
+    _safe('addons temp clean', clear.clear_addons_temp)
+else:
+    _skipped('temp')
 if CONFIG.AUTOTHUMBS == 'true' and clear.thumbs_due():
-    _safe('thumbnails clean', clear.clear_all_thumbs_startup, db_too=True, notify=False)
+    if _should_run('thumbs'):
+        _safe('thumbnails clean', clear.clear_all_thumbs_startup, db_too=True, notify=False)
+    else:
+        _skipped('thumbs')
 
 # 1. First install: save data settings
 if CONFIG.get_setting('first_install') == 'true':
@@ -156,27 +225,43 @@ if CONFIG.get_setting('first_install') == 'true':
 # 2. Build prompt - only while no build was installed/ignored
 #    (it used to hit the build file over the network on every single boot)
 if CONFIG.get_setting('installed') == 'false':
-    if _safe('build file check', tools.open_url, CONFIG.BUILDFILE, check=True):
+    if not _should_run('buildprompt'):
+        _skipped('buildprompt')
+    elif _safe('build file check', tools.open_url, CONFIG.BUILDFILE, check=True):
         _safe('build prompt', window.show_build_prompt)
 
 # 3. Auto install repo
-_safe('repo install', auto_install_repo)
+if _should_run('repo'):
+    _safe('repo install', auto_install_repo)
+else:
+    _skipped('repo')
 
 # 4. Restore binaries (if the file exists)
 binarytxt = os.path.join(CONFIG.USERDATA, 'build_binaries.txt')
 if os.path.exists(binarytxt):
-    from resources.libs import restore
-    _safe('binaries restore', restore.restore, 'binaries')
+    if _should_run('binaries'):
+        from resources.libs import restore
+        _safe('binaries restore', restore.restore, 'binaries')
+    else:
+        _skipped('binaries')
 
 # 5. Installed build: save data restore + PVR
 if CONFIG.get_setting('installed') == 'true':
     logging.log("[Build Status] Build is active. Checking PVR...", level=xbmc.LOGINFO)
-    _safe('installed build check', installed_build_check)
-    _safe('pvr install', install_pvr_simple)
+    if _should_run('installedcheck'):
+        _safe('installed build check', installed_build_check)
+    else:
+        _skipped('installedcheck')
+    if _should_run('pvr'):
+        _safe('pvr install', install_pvr_simple)
+    else:
+        _skipped('pvr')
 
 # 6. Build update check - delayed so it does not compete with Kodi's startup I/O
 if CONFIG.get_setting('buildname') and build_update_due():
-    if not _wait(BUILD_DELAY):
+    if not _should_run('buildcheck'):
+        _skipped('buildcheck')
+    elif not _wait(BUILD_DELAY):
         _safe('build update check', check.check_build_update)
 elif not CONFIG.get_setting('buildname'):
     logging.log("[Startup] No build configured in wizard settings (buildname empty); build update check skipped.", level=xbmc.LOGINFO)

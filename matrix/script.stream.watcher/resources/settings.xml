@@ -6,7 +6,25 @@
         <setting id="reconnect_delay" type="slider" label="Timp de așteptare înainte de reconectare (secunde)" default="3" range="1,1,10" option="int"/>
         <setting id="max_retries" type="slider" label="Număr maxim de reîncercări succesive" default="5" range="1,1,99" option="int"/>
         <setting id="notifications" type="bool" label="Afișează notificări pe ecran (OSD Toast)" default="true"/>
-        <setting id="reconnect_vod" type="bool" label="Reconectare și pentru filme/seriale (reia de la ultima poziție)" default="true"/>
         <setting id="smart_idle_check" type="bool" label="Detectare inteligentă a opririi manuale (Stop / telecomandă)" default="true"/>
+        <setting id="exclude_youtube_trailers" type="bool" label="Nu reconecta pentru plugin.video.youtube și TMDbM Trailers" default="true"/>
+    </category>
+    <category label="Ce se reconectează">
+        <setting id="monitor_mode" type="enum" label="Selectează ce fluxuri se monitorizează și se reconectează" values="Toate fluxurile|Numai pluginurile din listă|Tot, mai puțin pluginurile din listă|Numai fluxuri directe (fără plugin)|Numai PVR / Live TV" default="0"/>
+        <setting id="reconnect_live" type="bool" label="Reconectează fluxurile LIVE (TV)" default="true"/>
+        <setting id="reconnect_vod" type="bool" label="Reconectare și pentru filme/seriale (reia de la ultima poziție)" default="true"/>
+    </category>
+    <category label="Pluginuri monitorizate">
+        <setting id="monitored_plugins" type="text" label="Listă pluginuri (separate prin virgulă, ex: plugin.video.playlistbee, plugin.video.youtube)" default=""/>
+        <setting id="monitored_plugin_1" type="text" label="Plugin 1: ID plugin (ex: plugin.video.playlistbee)" default=""/>
+        <setting id="monitored_plugin_2" type="text" label="Plugin 2: ID plugin" default=""/>
+        <setting id="monitored_plugin_3" type="text" label="Plugin 3: ID plugin" default=""/>
+        <setting id="monitored_plugin_4" type="text" label="Plugin 4: ID plugin" default=""/>
+        <setting id="monitored_plugin_5" type="text" label="Plugin 5: ID plugin" default=""/>
+        <setting id="monitored_plugin_6" type="text" label="Plugin 6: ID plugin" default=""/>
+        <setting id="monitored_plugin_7" type="text" label="Plugin 7: ID plugin" default=""/>
+        <setting id="monitored_plugin_8" type="text" label="Plugin 8: ID plugin" default=""/>
+        <setting id="monitored_plugin_9" type="text" label="Plugin 9: ID plugin" default=""/>
+        <setting id="monitored_plugin_10" type="text" label="Plugin 10: ID plugin" default=""/>
     </category>
 </settings>

@@ -32,10 +32,6 @@ icon = Addon.getAddonInfo('icon') or ''
 addonDir = Addon.getAddonInfo('path')
 iconsDir = os.path.join(addonDir, "resources", "images")
 
-DONATION_URL = "https://revolut.me/albin09dg?currency=EUR&amount=500"
-DONATION_ICON = os.path.join(iconsDir, "cod QR.png")
-LOCAL_QR_IMAGE = os.path.join(iconsDir, "cod QR.png")
-DONATE_FANART_QR = os.path.join(iconsDir, "donate-qr-wide.png")
 
 # ---------------------------------------------------------------------------
 # All addon files (lists, cache, EPG, reports) are stored in:
@@ -313,133 +309,6 @@ def AddListItems(chList, addToVdir=True):
             xbmc.log("{0}".format(ex), 3)
 
 
-def _open_url_in_browser(target_url):
-    if xbmc.getCondVisibility('system.platform.android'):
-        xbmc.executebuiltin('StartAndroidActivity("", "android.intent.action.VIEW", "", "{0}")'.format(target_url))
-    else:
-        webbrowser.open(target_url)
-
-
-def _get_qr_image(target_url):
-    if target_url == DONATION_URL and os.path.isfile(LOCAL_QR_IMAGE):
-        return LOCAL_QR_IMAGE
-
-    qr_path = os.path.join(cacheDir, "donate_qr_{0}.png".format(hashlib.md5(target_url.encode()).hexdigest()[:10]))
-    if os.path.isfile(qr_path):
-        return qr_path
-    try:
-        import qrcode
-        qr = qrcode.QRCode(version=2, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
-        qr.add_data(target_url)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        img.save(qr_path)
-        return qr_path if os.path.isfile(qr_path) else None
-    except Exception as ex:
-        xbmc.log("[{0}] Nu am putut genera codul QR: {1}".format(AddonID, str(ex)), 2)
-        return LOCAL_QR_IMAGE if os.path.isfile(LOCAL_QR_IMAGE) else None
-
-
-class _DonationQRDialog(xbmcgui.WindowDialog):
-    def __init__(self, title, target_url, qr_path):
-        super(_DonationQRDialog, self).__init__()
-        self.target_url = target_url
-        self.open_browser_clicked = False
-
-        sw = xbmcgui.getScreenWidth() or 1920
-        sh = xbmcgui.getScreenHeight() or 1080
-        w = min(640, sw - 40)
-        h = min(720, sh - 40)
-        x = max(0, (sw - w) // 2)
-        y = max(0, (sh - h) // 2)
-
-        self.addControl(xbmcgui.ControlImage(x, y, w, h, os.path.join(iconsDir, "default-list-image.png")))
-        self.addControl(xbmcgui.ControlLabel(x + 20, y + 20, w - 40, 45, "[B][COLOR orange]{0}[/COLOR][/B]".format(title), alignment=2))
-        self.addControl(xbmcgui.ControlLabel(x + 20, y + 70, w - 40, 35, "Scan the QR code or open the link:", alignment=2))
-        self.addControl(xbmcgui.ControlLabel(x + 20, y + 105, w - 40, 35, "[B][COLOR yellow]{0}[/COLOR][/B]".format(target_url), alignment=2))
-
-        qr_size = min(380, w - 80, h - 300)
-        qr_x = x + (w - qr_size) // 2
-        qr_y = y + 155
-        self.addControl(xbmcgui.ControlImage(qr_x, qr_y, qr_size, qr_size, qr_path))
-
-        btn_w, btn_h = 260, 55
-        btn_y = y + h - 85
-        self.btn_open = xbmcgui.ControlButton(x + 45, btn_y, btn_w, btn_h, "Open in browser", focusTexture="", noFocusTexture="")
-        self.btn_close = xbmcgui.ControlButton(x + w - btn_w - 45, btn_y, btn_w, btn_h, "Close", focusTexture="", noFocusTexture="")
-        self.addControl(self.btn_open)
-        self.addControl(self.btn_close)
-        self.setFocus(self.btn_open)
-
-    def onControl(self, control):
-        if control == self.btn_open:
-            self.open_browser_clicked = True
-            self.close()
-        elif control == self.btn_close:
-            self.close()
-
-    def onAction(self, action):
-        if action.getId() in (xbmcgui.ACTION_NAV_BACK, xbmcgui.ACTION_PREVIOUS_MENU):
-            self.close()
-
-
-def ShowDonation(donate_url):
-    target_url = donate_url or DONATION_URL
-    qr_path = _get_qr_image(target_url)
-
-    if qr_path:
-        win = _DonationQRDialog("Support " + AddonName, target_url, qr_path)
-        win.doModal()
-        should_open = win.open_browser_clicked
-        del win
-        if should_open:
-            _open_url_in_browser(target_url)
-        return
-
-    dialog = xbmcgui.Dialog()
-    msg = (
-        "Support the development of this project:\n"
-        "[COLOR yellow]{0}[/COLOR]\n\n"
-        "Open the link in a browser?"
-    ).format(target_url)
-
-    try:
-        open_browser = dialog.yesno("Support " + AddonName, msg, "Close", "Open Browser")
-    except Exception:
-        open_browser = dialog.yesno("Support " + AddonName, msg)
-
-    if open_browser:
-        _open_url_in_browser(target_url)
-
-
-class _QRCodeDialog(xbmcgui.WindowDialog):
-    def __init__(self, qr_path):
-        super(_QRCodeDialog, self).__init__()
-
-        sw = xbmcgui.getScreenWidth() or 1920
-        sh = xbmcgui.getScreenHeight() or 1080
-        side = min(sw, sh) - 80
-        if side < 200:
-            side = min(sw, sh)
-        x = max(0, (sw - side) // 2)
-        y = max(0, (sh - side) // 2)
-
-        self.addControl(xbmcgui.ControlImage(x, y, side, side, qr_path))
-
-    def onAction(self, action):
-        if action.getId() in (xbmcgui.ACTION_NAV_BACK, xbmcgui.ACTION_PREVIOUS_MENU):
-            self.close()
-
-
-def ShowQRCode():
-    qr_path = _get_qr_image(DONATION_URL)
-    if not qr_path:
-        return
-    win = _QRCodeDialog(qr_path)
-    win.doModal()
-    del win
-
-
 def Categories():
     AddDir("[B]{0}: {1}[/B] - {2} ".format(getLocaleString(30036), getLocaleString(30037) if makeGroups else getLocaleString(30038), getLocaleString(30039)), "setting", 50, os.path.join(iconsDir, "setting.png"), isFolder=False)
 
@@ -452,8 +321,6 @@ def Categories():
     # Manual EPG update
     AddDir("[COLOR deepskyblue][B]Update EPG now[/B][/COLOR]", "epg", 91, os.path.join(iconsDir, "setting.png"), isFolder=False)
 
-    # Meniu Donation
-    AddDir("[COLOR orange][B]Buy me a coffee.QR on the right.[/B][/COLOR]", DONATION_URL, 70, DONATION_ICON, isFolder=False)
 
     # Search menu
     AddDir("[COLOR red][B]Search[/B][/COLOR]", "search", 60, os.path.join(iconsDir, "search.png"))
@@ -1922,12 +1789,11 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
 
 
     if tmdb_kind:
-        # Default view for Movies/ShowTV selections: TriPanel (55) - numai
-        # pe skinul Bee Queen; in alte skinuri view 55 e alt layout
-        # (ex. BannerList in Bingie) si nu trebuie fortat.
+        # Default view for Movies/ShowTV selections: TriPanel (55). The
+        # skin onload in MyVideoNav guarantees it after a skin reload;
+        # this makes it apply on the very next directory open.
         try:
-            if xbmc.getSkinDir() == 'skin.bee.queen.silvo':
-                xbmc.executebuiltin('Container.SetViewMode(55)')
+            xbmc.executebuiltin('Container.SetViewMode(55)')
         except Exception:
             pass
     if tmdb_kind and (mode == 10 or not makeGroups):
@@ -2924,10 +2790,6 @@ try:
     elif mode == 60:
         Search()
 
-    elif mode == 70:
-        # La accesare nu se deschide nimic (identic cu wizard): QR-ul este
-        # deja vizibil ca iconita in meniu si mare in panoul din dreapta.
-        pass
 
     elif mode == 80:
         ListRecent()

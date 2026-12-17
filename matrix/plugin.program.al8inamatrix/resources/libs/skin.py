@@ -48,16 +48,31 @@ def _get_old(old_key):
     return None
     
     
-def _set_new(new_key, value):
+def _set_setting_jsonrpc(setting, value):
+    """Set a Kodi setting via JSON-RPC with properly encoded JSON.
+
+    'value' may be a plain value or a raw JSON token captured earlier
+    (e.g. 'true', '"Font14"', '100'). Empty values are skipped: they used
+    to produce invalid JSON ("value":}) and a storm of parse errors when a
+    build applied look-and-feel settings.
+    """
+    if value is None or (isinstance(value, str) and value == ''):
+        return False
     try:
-        new = '"{0}"'.format(new_key)
-        value = '"{0}"'.format(value)
-        query = '{{"jsonrpc":"2.0","method":"Settings.SetSettingValue","params":{{"setting":{0},"value":{1}}}, "id":1}}'.format(new, value)
-        response = xbmc.executeJSONRPC(query)
-    except Exception as e:
-        pass
-        # need to be logging error here
-        
+        parsed = simplejson.loads(value) if isinstance(value, str) else value
+    except Exception:
+        parsed = value
+    try:
+        query = simplejson.dumps({"jsonrpc": "2.0", "method": "Settings.SetSettingValue",
+                                  "params": {"setting": setting, "value": parsed}, "id": 1})
+        xbmc.executeJSONRPC(query)
+        return True
+    except Exception:
+        return False
+
+
+def _set_new(new_key, value):
+    _set_setting_jsonrpc(new_key, value)
     return None
 
 
@@ -109,8 +124,9 @@ def look_and_feel_data(do='save'):
     elif do == 'restore':
         for item in scan:
             value = CONFIG.get_setting(item.replace('lookandfeel', 'default'))
-            query = '{{"jsonrpc":"2.0", "method":"Settings.SetSettingValue","params":{{"setting":"{0}","value":{1}}}, "id":1}}'.format(item, value)
-            response = xbmc.executeJSONRPC(query)
+            if not _set_setting_jsonrpc(item, value):
+                logging.log("{0} skipped (empty value, nothing to restore)".format(item))
+                continue
             logging.log("{0} restored to {1}".format(item, value))
 
 
@@ -122,23 +138,19 @@ def swap_us():
     response = xbmc.executeJSONRPC(query)
     logging.log("Unknown Sources Get Settings: {0}".format(str(response)))
     if 'false' in response:
-        value = 'true'
         threading.Thread(target=_dialog_watch).start()
         xbmc.sleep(200)
-        query = '{{"jsonrpc":"2.0", "method":"Settings.SetSettingValue","params":{{"setting":{0},"value":{1}}}, "id":1}}'.format(new, value)
-        response = xbmc.executeJSONRPC(query)
+        sent = _set_setting_jsonrpc('addons.unknownsources', True)
         logging.log_notify(CONFIG.ADDONTITLE,
                            '[COLOR {0}]Unknown Sources:[/COLOR] [COLOR {1}]Enabled[/COLOR]'.format(CONFIG.COLOR1, CONFIG.COLOR2))
-        logging.log("Unknown Sources Set Settings: {0}".format(str(response)))
+        logging.log("Unknown Sources Set Settings sent: {0}".format(sent))
     elif 'true' in response:
-        value = 'false'
         threading.Thread(target=_dialog_watch).start()
         xbmc.sleep(200)
-        query = '{{"jsonrpc":"2.0", "method":"Settings.SetSettingValue","params":{{"setting":{0},"value":{1}}}, "id":1}}'.format(new, value)
-        response = xbmc.executeJSONRPC(query)
+        sent = _set_setting_jsonrpc('addons.unknownsources', False)
         logging.log_notify(CONFIG.ADDONTITLE,
                            '[COLOR {0}]Unknown Sources:[/COLOR] [COLOR {1}]Disabled[/COLOR]'.format(CONFIG.COLOR1, CONFIG.COLOR2))
-        logging.log("Unknown Sources Set Settings: {0}".format(str(response)))
+        logging.log("Unknown Sources Set Settings sent: {0}".format(sent))
 
 
 def _dialog_watch():

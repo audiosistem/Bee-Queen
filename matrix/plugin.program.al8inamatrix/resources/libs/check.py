@@ -21,9 +21,11 @@ import xbmc
 import xbmcgui
 
 import glob
+import json
 import os
 import re
 import sys
+import time
 
 from urllib.request import urlopen
 from urllib.request import Request
@@ -45,6 +47,45 @@ _BUILD_FIELDS = ('name', 'version', 'url', 'minor', 'gui', 'kodi', 'theme', 'ico
 _BUILDS = None          # name -> dict of fields
 _WIZARDS = None         # addon id -> (version, zip)
 _THEMES = {}            # theme list url -> {theme name: dict}
+
+# The in-memory caches above do not survive between plugin invocations
+# (each is a fresh interpreter), so every menu opening re-downloaded the
+# build list from a slow host (~4s stall). Persist successful parses on
+# disk for _DISK_CACHE_TTL seconds; failures are never cached.
+_DISK_CACHE_TTL = 6 * 60 * 60
+_DISK_CACHE_NAME = 'build_list_cache.json'
+
+
+def _disk_cache_path():
+    return os.path.join(CONFIG.PLUGIN_DATA, _DISK_CACHE_NAME)
+
+
+def _disk_cache_load():
+    try:
+        with open(_disk_cache_path(), 'r', encoding='utf-8') as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _disk_cache_store(section, key, value):
+    try:
+        cache = _disk_cache_load()
+        cache.setdefault(section, {})[key] = [time.time(), value]
+        if not os.path.exists(CONFIG.PLUGIN_DATA):
+            os.makedirs(CONFIG.PLUGIN_DATA)
+        with open(_disk_cache_path(), 'w', encoding='utf-8') as handle:
+            json.dump(cache, handle)
+    except Exception:
+        pass
+
+
+def _disk_cache_fresh(section, key):
+    entry = _disk_cache_load().get(section, {}).get(key)
+    if entry and time.time() - entry[0] < _DISK_CACHE_TTL:
+        return entry[1]
+    return None
 
 _ATTR_RE = re.compile(r'([A-Za-z_]\w*)="([^"]*)"')
 
@@ -80,6 +121,11 @@ def _build_list():
     if _BUILDS is not None:
         return _BUILDS
 
+    cached = _disk_cache_fresh('builds', 'list')
+    if cached is not None:
+        _BUILDS = cached
+        return _BUILDS
+
     from resources.libs.common import tools
 
     _BUILDS = {}
@@ -88,6 +134,8 @@ def _build_list():
         for attrs in _parse_blocks(tools.clean_text(response.text)):
             if 'version' in attrs and 'url' in attrs:
                 _BUILDS[attrs['name']] = attrs
+    if _BUILDS:
+        _disk_cache_store('builds', 'list', _BUILDS)
     return _BUILDS
 
 
@@ -95,6 +143,19 @@ def _theme_list(url):
     """Return {theme name: {...}} for a themes file."""
     if url in _THEMES:
         return _THEMES[url]
+
+    entry = _disk_cache_load().get('themes', {}).get(url)
+    if entry:
+        age = time.time() - entry[0]
+        # positive results live for the full TTL; empty results are only
+        # negative-cached for 10 minutes so a transient failure cannot
+        # hide real themes for hours (and does not re-download either)
+        if entry[1] and age < _DISK_CACHE_TTL:
+            _THEMES[url] = entry[1]
+            return entry[1]
+        if not entry[1] and age < 600:
+            _THEMES[url] = {}
+            return {}
 
     from resources.libs.common import tools
 
@@ -104,6 +165,7 @@ def _theme_list(url):
         for attrs in _parse_blocks(tools.clean_text(response.text)):
             parsed[attrs['name']] = attrs
     _THEMES[url] = parsed
+    _disk_cache_store('themes', url, parsed)
     return parsed
 
 
@@ -113,6 +175,11 @@ def reset_cache():
     _BUILDS = None
     _WIZARDS = None
     _THEMES.clear()
+    try:
+        if os.path.exists(_disk_cache_path()):
+            os.remove(_disk_cache_path())
+    except Exception:
+        pass
 
 
 def check_paths():
@@ -159,6 +226,11 @@ def theme_list(name):
     """{theme name: attrs} for a build's theme file (cached by URL)."""
     url = check_build(name, 'theme')
     if not url:
+        return {}
+    # Some builds point 'theme' at a preview image instead of a themes
+    # file: never download an image as if it were a theme list.
+    clean_url = url.lower().split('?')[0]
+    if clean_url.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp')):
         return {}
     return _theme_list(url)
 

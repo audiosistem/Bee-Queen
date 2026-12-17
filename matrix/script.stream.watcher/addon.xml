@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addon id="script.stream.watcher"
        name="Stream Auto-Reconnect Service"
-       version="1.3.6"
+       version="1.4.0"
        provider-name="bee">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
@@ -14,7 +14,7 @@
     </assets>
     <summary lang="en">Monitor and auto-reconnect live streams in Kodi</summary>
     <summary lang="ro">Monitorizează și reconectează automat fluxurile live în Kodi</summary>
-    <description lang="en">Monitors playback state and automatically reconnects live streams if unexpectedly dropped or disconnected due to network errors.</description>
-    <description lang="ro">Monitorizează starea redării și reconectează automat fluxurile live în caz de deconectare neașteptată sau erori de rețea.</description>
+    <description lang="en">Monitors playback state and automatically reconnects live streams if unexpectedly dropped or disconnected due to network errors. What gets reconnected is selectable in settings: all streams, only the plugins listed in the plugin rubrics, everything except the listed plugins, direct streams only, or PVR only; LIVE and movies/series can also be toggled independently.</description>
+    <description lang="ro">Monitorizează starea redării și reconectează automat fluxurile live în caz de deconectare neașteptată sau erori de rețea. În setări poți selecta ce se reconectează: toate fluxurile, numai pluginurile din rubrici, tot mai puțin pluginurile din rubrici, numai fluxuri directe sau numai PVR; LIVE și filmele/serialele se pot activa/dezactiva separat.</description>
   </extension>
 </addon>

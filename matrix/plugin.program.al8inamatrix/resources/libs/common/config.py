@@ -310,6 +310,12 @@ class Config:
         return self._settings[key]
 
     def set_setting(self, key, value, id=None):
+        # Kodi's setSetting requires unicode/str: coerce None/bool/int values
+        # instead of raising "must be unicode or str" (seen in build installs).
+        if value is None:
+            value = ''
+        elif not isinstance(value, str):
+            value = str(value).lower() if isinstance(value, bool) else str(value)
         if id is not None and id != self.ADDON_ID:
             try:
                 return xbmcaddon.Addon(id).setSetting(key, value)

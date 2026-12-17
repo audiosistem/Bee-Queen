@@ -186,4 +186,11 @@
         <setting id="wizlogcleanlines" type="enum" subsetting="true" label="Keep how many lines of the Al8inA Matrix Wizard log?" enable="!eq(-4,false)" visible="eq(-3,2)+!eq(-4,false)+!eq(-5,false)" values="100|200|300|400|500" default="2"/>
         <setting id="nextwizcleandate" type="text" label="Next Time Wizard Log Cleaned:" visible="false" default="2019-01-01 00:00:00"/>
     </category>
+
+    <category label="Performanta pornire">
+        <setting id="startup_mode" type="enum" label="Mod pornire wizard: Complet / Rapid (fara verificari retea la pornire) / Minimal" values="Complet|Rapid|Minimal" default="0"/>
+        <setting id="startup_skip_1" type="text" label="Sari peste la pornire 1 (clean, thumbs, pvr, repo, buildcheck, buildprompt, temp, binaries):" default=""/>
+        <setting id="startup_skip_2" type="text" label="Sari peste la pornire 2:" default=""/>
+        <setting id="startup_skip_3" type="text" label="Sari peste la pornire 3:" default=""/>
+    </category>
 </settings>
