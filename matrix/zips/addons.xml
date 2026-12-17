@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.7" provider-name="AudioSistem">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.7" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -397,7 +397,7 @@ Added support for Kodi v19 (Matrix)
     <extension point="xbmc.service" library="startup.py" start="startup" />
 
     <extension point="xbmc.addon.metadata">
-        <summary lang="en">[COLOR chocolate]Al8inA Matrix Wizard[/COLOR] - builds and add-on manager</summary>
+        <summary lang="en">[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR] - builds and add-on manager</summary>
         <description lang="en">Al8inA Matrix Wizard -- All Credit To drinfernoo &amp; slamious for the Matrix Mods</description>
         <platform>all</platform>
         <reuselanguageinvoker>false</reuselanguageinvoker>
