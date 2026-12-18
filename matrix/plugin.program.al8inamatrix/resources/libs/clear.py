@@ -65,6 +65,12 @@ PLUGINS = {
 # settings.xml (add-on configuration and logins), RomyLive password, downloaded media, Elementum binaries/config.
 PROTECTED = ('settings.xml', 'password.txt', 'downloads', 'bin', 'libtorrent.config', '.lockfile')
 
+# Known disposable files seen in many video add-ons' addon_data folders.
+GENERIC_JUNK_FILES = ('cache.db', 'providers.db', 'providers.13.db',
+                      'maincache.db', 'bookmarks.db', 'bookmarks.3.db', 'views.db')
+GENERIC_JUNK_DIRS = {'plugin.video.themoviedb.helper': ('database_07', 'pickle')}
+GENERIC_FULL_ADDONS = ('service.subtitles.subsro',)
+
 
 def _addon_data_dir(addon_id):
     """Folder of an add-on in addon_data (matched case-insensitively), or None."""
@@ -164,6 +170,38 @@ def clear_plugin_caches():
         delfiles += _clean_entry(base, name)
     logging.log("[Clear Cache] plugin caches: {0} removed".format(delfiles))
     return delfiles
+
+
+def clear_known_plugin_junk():
+    """Remove the known disposable files from every addon_data folder.
+
+    The names are caches/bookmarks databases recreated by their add-ons
+    (bookmarks, views, providers, main cache), plus TMDbHelper's database_07 /
+    pickle folders and service.subtitles.subsro. Settings and logins are
+    protected. Runs with every cache clean (manual and start-up).
+    """
+    if not os.path.isdir(CONFIG.ADDON_DATA):
+        return 0
+    excludes = [item.lower() for item in CONFIG.EXCLUDES]
+    cleaned = 0
+    for folder in sorted(os.listdir(CONFIG.ADDON_DATA)):
+        base = os.path.join(CONFIG.ADDON_DATA, folder)
+        if not os.path.isdir(base):
+            continue
+        low = folder.lower()
+        if low == CONFIG.ADDON_ID.lower() or low in excludes:
+            continue
+        for name in GENERIC_JUNK_FILES:
+            cleaned += _clean_entry(base, name)
+        for name in GENERIC_JUNK_DIRS.get(low, ()):
+            cleaned += _clean_entry(base, name)
+        if low in GENERIC_FULL_ADDONS:
+            for name in os.listdir(base):
+                if name.lower() in PROTECTED:
+                    continue
+                cleaned += _clean_entry(base, name)
+    logging.log("[Clean] known plugin junk: {0} removed".format(cleaned))
+    return cleaned
 
 
 def startup_plugin_cleanup():
@@ -660,12 +698,26 @@ def clear_cache(over=None, startup=False):
                 dirs[:] = [d for d in dirs if d not in excludes]
                 if root == item and item == os.path.join(CONFIG.HOME, 'cache') and 'tmdbhelper' in dirs:
                     # TMDb Helper keeps its SQLite lock databases in special://temp.
-                    # Never delete those: removing them while Kodi runs causes
-                    # "database is locked" errors and slow widgets.
+                    # At startup only stale locks (older than one hour) are
+                    # removed: deleting the active ones causes "database is
+                    # locked" errors and slow widgets. A manual Clean Cache
+                    # clears them all.
                     dirs.remove('tmdbhelper')
-                    if not startup:
-                        tmdb = os.path.join(root, 'tmdbhelper')
-                        keep = {'locks'}
+                    tmdb = os.path.join(root, 'tmdbhelper')
+                    if startup:
+                        locks = os.path.join(tmdb, 'locks')
+                        if os.path.isdir(locks):
+                            now = time.time()
+                            for name in os.listdir(locks):
+                                path = os.path.join(locks, name)
+                                try:
+                                    if os.path.isfile(path) and now - os.path.getmtime(path) > 3600:
+                                        os.unlink(path)
+                                        delfiles += 1
+                                except Exception:
+                                    failed += 1
+                    else:
+                        keep = set()
                         if CONFIG.KEEPTMDBIMG == 'true':
                             keep.add('images')  # keep blur images (old behaviour)
                         for name in os.listdir(tmdb):
@@ -714,6 +766,7 @@ def clear_cache(over=None, startup=False):
     # every time, respecting the Include... settings, so the caches are really
     # removed both on start-up and from Cleaning Tools.
     delfiles += clear_plugin_caches()
+    delfiles += clear_known_plugin_junk()
     if not startup:
         logging.log_notify(CONFIG.ADDONTITLE,
                            '[COLOR {0}]Clear Cache: Removed {1} Files[/COLOR]'.format(CONFIG.COLOR2, delfiles))

@@ -731,9 +731,9 @@ class StreamWatcher(xbmc.Player):
         # Kodi's idle timer too), so skip both manual-stop heuristics below for a short window.
         just_reconnected = (time.time() - self.last_reconnect_trigger) < 10
 
-        # 1. Verificare oprire manuală explicită: utilizatorul a apăsat Stop/Back/tastatură în ultima secundă
+        # 1. Verificare oprire manuală explicită: utilizatorul a apăsat Stop/Back/tastatură în ultimele secunde
         if self.smart_idle_check and not just_reconnected:
-            user_interacted_recently = not xbmc.getCondVisibility("System.IdleTime(1)")
+            user_interacted_recently = not xbmc.getCondVisibility("System.IdleTime(5)")
             if user_interacted_recently:
                 xbmc.log(
                     "[StreamWatcher] Activitate recentă a utilizatorului detectată (Stop/Back). Nu se reconectează.",
@@ -896,7 +896,7 @@ class StreamWatcher(xbmc.Player):
                     return
 
                 # Dacă utilizatorul apasă o tastă pe telecomandă/tastatură în timpul numărătorii (anulare imediată)
-                if i > 2 and self.smart_idle_check and not xbmc.getCondVisibility("System.IdleTime(1)"):
+                if i > 2 and self.smart_idle_check and not xbmc.getCondVisibility("System.IdleTime(5)"):
                     xbmc.log("[StreamWatcher] Interacțiune utilizator în timpul numărătorii inverse. Anulare reconectare.", xbmc.LOGINFO)
                     self.manual_stop = True
                     self.cancel_reconnect = True

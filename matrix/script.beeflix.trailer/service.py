@@ -82,8 +82,75 @@ def _resolve_video_id(tmdb_id, dbtype):
     return results[0].get('key') or ''
 
 
+def _preload_home_widgets(monitor):
+    """Preload the Home widgets once, right after startup.
+
+    Kodi fills a widget container only when it becomes visible, so the first
+    visit to each main menu entry showed an empty row. Focusing each entry at
+    startup loads them in advance; the loop is skipped while the user is
+    interacting and focus is put back afterwards.
+    """
+    try:
+        for _ in range(120):
+            if monitor.abortRequested():
+                return
+            if xbmc.getCondVisibility('Player.HasVideo'):
+                return
+            if xbmc.getInfoLabel('Container(9000).NumItems') not in ('', '0'):
+                break
+            monitor.waitForAbort(1)
+        else:
+            return
+        try:
+            count = int(xbmc.getInfoLabel('Container(9000).NumItems') or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if count < 2:
+            return
+        count = min(count, 5)
+        try:
+            original = int(xbmc.getInfoLabel('Container(9000).Position') or 0)
+        except (TypeError, ValueError):
+            original = 0
+        busy = xbmc.getCondVisibility('Window.IsVisible(DialogBusy.xml)')
+        if not busy:
+            for _ in range(10):
+                if xbmc.getCondVisibility('System.IdleTime(5)'):
+                    break
+                if monitor.waitForAbort(1):
+                    return
+            else:
+                return
+        _log('preload widgeturi: {} meniuri'.format(count))
+        for index in range(count):
+            if monitor.abortRequested():
+                break
+            if not busy and not xbmc.getCondVisibility('System.IdleTime(1)'):
+                _log('preload intrerupt de utilizator')
+                break
+            xbmc.executebuiltin('SetFocus(9000,{},absolute)'.format(index))
+            if monitor.waitForAbort(0.9):
+                break
+        xbmc.executebuiltin('SetFocus(9000,{},absolute)'.format(original))
+        _log('preload terminat, focus restaurat la {}'.format(original))
+    except Exception as exc:
+        _log('preload widgeturi esuat: {}'.format(exc), xbmc.LOGWARNING)
+
+
 def main():
+    try:
+        import tmdbm_patch
+        # sincron, la start="startup": patch-ul trebuie sa fie pe disc inainte
+        # ca serviciul tmdbm.trailers sa isi importe player.py
+        tmdbm_patch.ensure_patched()
+    except Exception as exc:
+        _log('patch tmdbm indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     monitor = xbmc.Monitor()
+    try:
+        threading.Thread(target=_preload_home_widgets, args=(monitor,),
+                         daemon=True).start()
+    except Exception as exc:
+        _log('preload thread indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     home_win = xbmcgui.Window(10000)
     current_key = ''
     since = 0

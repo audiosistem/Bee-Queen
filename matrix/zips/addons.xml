@@ -3919,12 +3919,12 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 				<icon>icon.png</icon>
 		</assets>
     </extension>
-</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Bee Bridge[/COLOR]" version="1.0.7" provider-name="AS">
+</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.1.0" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
     </requires>
     <extension point="xbmc.python.script" library="default.py" />
-    <extension point="xbmc.service" library="service.py" start="login" />
+    <extension point="xbmc.service" library="service.py" start="startup" />
     <extension point="xbmc.addon.metadata">
         <description lang="en">Routes skin trailer playback through TMDbM Trailers (tmdbm.trailers) when installed: extracts the YouTube video_id from the TMDbHelper trailer URL and plays plugin://tmdbm.trailers/play/ with TMDb context. Falls back to the original URL when TMDbM Trailers is missing. Used by skin.beeflix timers and the trailer button.</description>
         <assets>
@@ -4767,7 +4767,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		<screenshot>resources/media/pic2.jpg</screenshot>				
 	</assets>
     </extension>
-</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.4.0" provider-name="bee">
+</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.4.1" provider-name="bee">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
   </requires>
@@ -5012,7 +5012,7 @@ v5.3.2 (2020-09-30)
 	        <fanart>fanart.png</fanart>			
         </assets>
     </extension>
-</addon><addon id="tmdbm.trailers" version="1.0.47" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="tmdbm.trailers" version="99.0.0" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />
@@ -5028,7 +5028,7 @@ v5.3.2 (2020-09-30)
         <description lang="en">[B][COLOR FF00CED1]YouTube browser and player[/COLOR][/B]
 [COLOR FFFFFFFF]Search, Home, Shorts, Subscriptions, Library and YouTube topics (Sports, Music, Podcasts, News, Gaming, Movies &amp; TV, Live) directly in the main menu, with twelve shelf folders per page, ten videos per shelf page and all YouTube shelf pages, plus Trending, Trailers, charts, random music with autoplay and My YouTube (QR login). Pure-Python playback - no third-party binaries, original audio, up to 4K. The TV interface opens the same YouTube shelves, search, channels and playback in a full-screen TV layout with a sidebar and two rows of tiles.[/COLOR]</description>
         <summary lang="en">Full YouTube browser with Home, Shorts, Subscriptions, Library, topic folders and all their shelf pages, search, music queue, account sync and pure-Python playback. Includes the full-screen TV interface with YouTube's sidebar and shelves.</summary>
-        <reuselanguageinvoker>false</reuselanguageinvoker>
+        <reuselanguageinvoker>true</reuselanguageinvoker>
         <language />
         <license>MIT</license>
         <platform>all</platform>
