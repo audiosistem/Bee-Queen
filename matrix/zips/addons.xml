@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.7" provider-name="AS">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.8" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -398,7 +398,7 @@ Added support for Kodi v19 (Matrix)
 
     <extension point="xbmc.addon.metadata">
         <summary lang="en">[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR] - builds and add-on manager</summary>
-        <description lang="en">Al8inA Matrix Wizard -- All Credit To drinfernoo &amp; slamious for the Matrix Mods</description>
+        <description lang="en">Al8inA Matrix Wizard -- "Forget the sky. There are no limits."</description>
         <platform>all</platform>
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source />
@@ -1793,7 +1793,7 @@ In addition to what livestreams allowed you to do, you can now,
             <fanart>fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.video.tvzonehd" name="TVZoneHD" version="0.9.15" provider-name="Digitainer">
+</addon><addon id="plugin.video.tvzonehd" name="TVZoneHD" version="0.9.28" provider-name="Digitainer">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
     </requires>
@@ -1801,6 +1801,7 @@ In addition to what livestreams allowed you to do, you can now,
     <extension point="xbmc.python.pluginsource" library="default.py">
         <provides>video</provides>
     </extension>
+    <extension point="xbmc.service" library="service.py" start="startup" />
 
     <extension point="xbmc.addon.metadata">
         <summary lang="ro_RO">TVZoneHD pentru Kodi</summary>
@@ -5012,7 +5013,7 @@ v5.3.2 (2020-09-30)
 	        <fanart>fanart.png</fanart>			
         </assets>
     </extension>
-</addon><addon id="tmdbm.trailers" version="99.0.0" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="tmdbm.trailers" version="1.0.51" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />

@@ -30,6 +30,11 @@ ACTION_RESUME_PLAYER = (79, 229)
 PLOT_SCROLL = 'plot.scroll'  # set while the description may scroll
 PLOT_SETTLE = 0.3           # seconds the scroll condition stays off after a move
 
+# Rail entries whose first page can be warmed on the cache without opening a
+# window; moving the highlight over one of them fetches it before the click.
+_PREFETCH_TYPES = ('source', 'trending', 'random_music', 'trailers', 'charts',
+                   'browse', 'shorts')
+
 
 def _channel_of(item):
     target = item.get('target') or {}
@@ -40,6 +45,26 @@ def _channel_of(item):
         if value.startswith('UC'):
             return value
     return ''
+
+
+class PlayerWatcher(xbmc.Player):
+    """Tells the window when playback starts or stops, so the rail's Now playing entry follows it."""
+
+    def __init__(self, changed):
+        xbmc.Player.__init__(self)
+        self.changed = changed
+
+    def onAVStarted(self):  # noqa: N802 (Kodi API)
+        self.changed()
+
+    def onPlayBackStopped(self):  # noqa: N802
+        self.changed()
+
+    def onPlayBackEnded(self):  # noqa: N802
+        self.changed()
+
+    def onPlayBackError(self):  # noqa: N802
+        self.changed()
 
 
 class TVWindow(xbmcgui.WindowXML):
@@ -61,6 +86,13 @@ class TVWindow(xbmcgui.WindowXML):
         self._focus_key = None
         self._plot_timer = None
         self._owners = set()
+        self.now_playing = False
+        self._rail_ids = []
+        self._prefetch_seen = None
+        self._prefetch_seen_ticks = 0
+        self._prefetching = set()
+        self._watching = False
+        self.watcher = PlayerWatcher(self._show_now_playing)
 
     def onInit(self):  # noqa: N802
         self._alive = True
@@ -70,8 +102,10 @@ class TVWindow(xbmcgui.WindowXML):
             config.log('TV UI failed to open: ' + traceback.format_exc(),
                        xbmc.LOGERROR)
             raise
-        threading.Thread(target=self._watch_hero,
-                         name='tmdbm-tv-hero-watch', daemon=True).start()
+        if not self._watching:
+            self._watching = True
+            threading.Thread(target=self._watch_hero,
+                             name='tmdbm-tv-hero-watch', daemon=True).start()
 
     def close(self):
         # Threads still in flight (metadata, hero, progress) must not touch
@@ -103,6 +137,7 @@ class TVWindow(xbmcgui.WindowXML):
                 self._hero_soon(0)
             ticks += 1
             self._sync_rail()
+            self._prefetch_rail_tick()
             if ticks % 4 == 0:
                 # Focus colour changed in Settings while this window is open
                 # applies without closing it (cheap: the file is mtime-cached).
@@ -121,14 +156,23 @@ class TVWindow(xbmcgui.WindowXML):
 
     def _init(self):
         self._apply_focus_color()
+        self._show_now_playing()
         if self.stack:
+            try:
+                focus = self.getFocusId()
+            except Exception:
+                focus = 0
             for screen in self.stack:
                 for row in screen.rows:
                     row.listitems = None
-            self._fill_rail()
+            self._fill_rail(force=True)
             self._show_rows()
             if not self.screen.rows:
                 self.setFocusId(RAIL)
+            elif focus in (RAIL, RAIL_OPEN):
+                self.setFocusId(RAIL)
+            elif focus in (0, ROWS[0], ROWS[1]):
+                self.setFocusId(ROWS[0])
             return
         self._guarded(self._load_rail)
         first = self._first_entry()
@@ -140,11 +184,15 @@ class TVWindow(xbmcgui.WindowXML):
     def onAction(self, action):  # noqa: N802
         action_id = action.getId()
         focus = self.getFocusId()
+        if focus in (RAIL, RAIL_OPEN):
+            # The visible open rail (101) mirrors the focused one (100); Kodi
+            # moves the selection only after this callback, so copy it a moment
+            # later instead of waiting for the 300 ms watcher tick. That tick
+            # made the rail lag behind and skip entries on held keys.
+            timer = threading.Timer(0.015, self._sync_rail)
+            timer.daemon = True
+            timer.start()
         if action_id in ACTION_RESUME_PLAYER and self._playing():
-            self._resume_player()
-            return
-        if action_id in ACTION_BACK and len(self.stack) <= 1 and \
-                self._playing():
             self._resume_player()
             return
         if action_id in ACTION_BACK:
@@ -164,8 +212,9 @@ class TVWindow(xbmcgui.WindowXML):
     def onClick(self, control_id):  # noqa: N802
         if control_id in (RAIL, RAIL_OPEN):
             position = self.getControl(control_id).getSelectedPosition()
-            if 0 <= position < len(self.entries):
-                self._guarded(self._open_entry, self.entries[position])
+            entries = self._rail_entries()
+            if 0 <= position < len(entries):
+                self._guarded(self._open_entry, entries[position])
         elif control_id == ROWS[0]:
             row = self._row(0)
             position = self.getControl(ROWS[0]).getSelectedPosition()
@@ -175,23 +224,124 @@ class TVWindow(xbmcgui.WindowXML):
 
     def _load_rail(self):
         self.entries = model.rail_entries()
-        self._fill_rail()
+        self._fill_rail(force=True)
 
-    def _fill_rail(self):
+    def _fill_rail(self, force=False):
+        entries = self._rail_entries()
+        ids = [entry['id'] for entry in entries]
+        # Both rail lists are only rebuilt when their contents change (first
+        # paint, a Settings change, Now playing appearing). A category switch
+        # just moves the open marker through a window property: resetting and
+        # refilling 30+ ListItems on every click made the rail stutter.
+        rebuild = force or ids != self._rail_ids
+        keep = None
+        try:
+            focus = self.getFocusId()
+        except Exception:
+            focus = 0
+        if self._rail_ids and focus in (RAIL, RAIL_OPEN):
+            try:
+                pos = self.getControl(focus).getSelectedPosition()
+            except Exception:
+                pos = -1
+            if 0 <= pos < len(self._rail_ids):
+                keep = self._rail_ids[pos]
         current = 0
-        for index, entry in enumerate(self.entries):
-            if self.current_entry and entry['id'] == self.current_entry:
+        for index, entry in enumerate(entries):
+            if keep is not None:
+                if entry['id'] == keep:
+                    current = index
+            elif self.current_entry and entry['id'] == self.current_entry:
                 current = index
                 break
         for control_id in (RAIL, RAIL_OPEN):
             control = self.getControl(control_id)
-            control.reset()
-            for entry in self.entries:
-                item = tiles.rail_item(entry)
-                if self.current_entry and entry['id'] == self.current_entry:
-                    item.setProperty('current', '1')
-                control.addItem(item)
-            control.selectItem(current)
+            if rebuild:
+                control.reset()
+                for entry in entries:
+                    control.addItem(tiles.rail_item(entry))
+                if 0 <= current < len(entries):
+                    control.selectItem(current)
+            else:
+                try:
+                    if control.getSelectedPosition() != current:
+                        control.selectItem(current)
+                except Exception:
+                    control.selectItem(current)
+        if rebuild:
+            self._rail_ids = ids
+        self.setProperty('rail.current', str(self.current_entry or ''))
+
+    def _prefetch_rail_tick(self):
+        """Warm the category under the highlight after it stays there a tick.
+
+        Runs on the existing watcher thread and only fills the listing cache
+        (no Kodi controls are touched): a click on an already seen category
+        then opens from disk instead of waiting for YouTube.
+        """
+        try:
+            focus = self.getFocusId()
+            if focus not in (RAIL, RAIL_OPEN):
+                self._prefetch_seen = None
+                self._prefetch_seen_ticks = 0
+                return
+            pos = self.getControl(focus).getSelectedPosition()
+            entries = self._rail_entries()
+            if not 0 <= pos < len(entries):
+                return
+            entry = entries[pos]
+        except Exception:
+            return
+        entry_id = entry.get('id') or ''
+        target = entry.get('target') or {}
+        if entry_id == self.current_entry or \
+                target.get('type') not in _PREFETCH_TYPES:
+            self._prefetch_seen = None
+            self._prefetch_seen_ticks = 0
+            return
+        if entry_id != self._prefetch_seen:
+            self._prefetch_seen = entry_id
+            self._prefetch_seen_ticks = 1
+            return
+        self._prefetch_seen_ticks += 1
+        if self._prefetch_seen_ticks != 2:
+            return
+        if entry_id in self._prefetching:
+            return
+        try:
+            from browse import constants
+            if not constants.cache_duration(1):
+                return  # Debug logging bypasses the cache on purpose.
+        except Exception:
+            return
+        self._prefetching.add(entry_id)
+        threading.Thread(target=self._prefetch_entry, args=(entry,),
+                         name='tmdbm-tv-prefetch', daemon=True).start()
+
+    def _prefetch_entry(self, entry):
+        entry_id = entry.get('id') or ''
+        try:
+            try:
+                import guard
+                guard.check()
+                if xbmc.Player().isPlaying():
+                    return
+            except Exception:
+                pass
+            screen = self._screen_for_entry(entry)
+            if screen is not None:
+                screen.open()
+        except Exception as exc:
+            try:
+                import guard
+                if guard.is_abort(exc):
+                    return
+            except Exception:
+                pass
+            config.log('TV UI prefetch {} failed: {}'.format(
+                entry_id, str(exc)[:120]))
+        finally:
+            self._prefetching.discard(entry_id)
 
     def _sync_rail(self):
         """Keep the two rail lists on the same entry: they are one menu."""
@@ -209,11 +359,17 @@ class TVWindow(xbmcgui.WindowXML):
     def _apply_focus_color(self):
         # The tile frame is drawn once per colour and the matching one is
         # shown through this property, so the setting applies without a
-        # re-render of the TV window XML.
+        # re-render of the TV window XML. The same colour also tints the
+        # Now playing bars through focus.hex.
         try:
             key = skin.focus_color_key()
         except Exception:
             key = 'white'
+        try:
+            self.setProperty('focus.hex',
+                             skin.FOCUS_COLORS.get(key, 'FFFFFFFF'))
+        except Exception:
+            pass
         if key == self._focus_key:
             return
         self._focus_key = key
@@ -266,6 +422,9 @@ class TVWindow(xbmcgui.WindowXML):
 
     def _open_entry(self, entry):
         target = entry.get('target') or {}
+        if target.get('type') == 'now_playing':
+            self._resume_player()
+            return
         if target.get('type') == 'settings':
             was_tv_only = self.tv_only
             config.ADDON.openSettings()
@@ -538,7 +697,18 @@ class TVWindow(xbmcgui.WindowXML):
         elif kind == 'video':
             self._play(item)
         elif kind == 'comment':
-            self._comment_dialog(item)
+            screen = self.screen
+            comment = item.get('payload') or {}
+            if (isinstance(screen, model.CommentsScreen)
+                    and not item.get('heading')
+                    and comment.get('replies_token')):
+                self._push(model.CommentsScreen(
+                    model.replies_label(comment.get('replies') or 0),
+                    screen.video_id, thumb=screen.thumb,
+                    token=comment['replies_token'],
+                    parent_id=comment.get('id') or ''))
+            else:
+                self._comment_dialog(item)
         elif kind == 'sort':
             screen = self.screen
             if isinstance(screen, model.CommentsScreen):
@@ -697,8 +867,32 @@ class TVWindow(xbmcgui.WindowXML):
         except RuntimeError:
             return False
 
+    def _rail_entries(self):
+        return ([model.now_playing_entry()] if self.now_playing
+                else []) + self.entries
+
+    def _show_now_playing(self):
+        """Put Now playing first in the rail while one of the add-on's clips
+        plays, in the background too, and take it off when playback stops."""
+        try:
+            playing = self._playing()
+        except Exception:
+            playing = False
+        if playing == self.now_playing:
+            return
+        self.now_playing = playing
+        if self.entries and self._alive:
+            try:
+                self._fill_rail()
+            except RuntimeError:
+                pass
+
     def _resume_player(self):
-        xbmc.executebuiltin('ActivateWindow(FullscreenVideo)')
+        try:
+            if self._playing():
+                xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
+        except Exception:
+            pass
 
     def _play(self, item, audio_only=None, choose=False):
         payload = dict(item.get('payload') or {})
@@ -810,6 +1004,17 @@ class TVWindow(xbmcgui.WindowXML):
                          args=(gen, video_id, before, bring_front),
                          name='tmdbm-tv-play-busy', daemon=True).start()
 
+    def _close_kodi_busy(self):
+        """Dismiss Kodi's own resolve spinner: the TV pill is the indicator."""
+        try:
+            if xbmc.getCondVisibility('Window.IsActive(busydialognocancel)'):
+                xbmc.executebuiltin(
+                    'Dialog.Close(busydialognocancel,true)', True)
+            if xbmc.getCondVisibility('Window.IsActive(busydialog)'):
+                xbmc.executebuiltin('Dialog.Close(busydialog,true)', True)
+        except Exception:
+            pass
+
     def _play_loading(self, gen, video_id, before, bring_front):
         mon = xbmc.Monitor()
 
@@ -817,33 +1022,29 @@ class TVWindow(xbmcgui.WindowXML):
             return gen == self._play_gen and \
                 self._requested_playing(video_id, before)
 
-        if mon.waitForAbort(0.7) or gen != self._play_gen:
-            return
+        started_at = time.time()
         shown = False
+        saw_busy = False
         try:
-            if started():
-                if bring_front:
-                    self._to_front()
-                return
-            if not self._kodi_busy():
-                self._busy(True)
-                shown = True
-            for _ in range(48):  # 12 s ceiling for a resolve that fails
-                if mon.waitForAbort(0.25) or gen != self._play_gen:
+            while not mon.waitForAbort(0.05):
+                if gen != self._play_gen:
                     return
                 if started():
                     if bring_front:
                         self._to_front()
                     return
-                busy = self._kodi_busy()
-                if busy and shown:
-                    self._busy(False)
-                    shown = False
-                elif not busy and not shown:
+                if self._kodi_busy():
+                    saw_busy = True
+                    self._close_kodi_busy()
+                if not shown and (saw_busy
+                                  or time.time() - started_at >= 0.7):
                     self._busy(True)
                     shown = True
+                if time.time() - started_at > 12.0:
+                    return
         finally:
-            self._busy(False)
+            if gen == self._play_gen:
+                self._busy(False)
 
     def _to_front(self):
         try:
@@ -991,6 +1192,8 @@ class TVWindow(xbmcgui.WindowXML):
     def _context_menu(self):
         screen = self.screen
         if isinstance(screen, model.CommentsScreen):
+            if screen.is_replies:
+                return
             choice = xbmcgui.Dialog().contextmenu([
                 config.T(32647) or 'Top comments',
                 config.T(32648) or 'Newest first'])
@@ -1090,7 +1293,7 @@ class TVWindow(xbmcgui.WindowXML):
         if not self._alive:
             return
         try:
-            self.setProperty('busy', '...' if on else '')
+            self.setProperty('busy', 'loading' if on else '')
         except Exception:
             pass
 

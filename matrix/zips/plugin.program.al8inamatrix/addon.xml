@@ -1,4 +1,4 @@
-<addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.7" provider-name="AS">
+<addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.8" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -15,7 +15,7 @@
 
     <extension point="xbmc.addon.metadata">
         <summary lang="en">[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR] - builds and add-on manager</summary>
-        <description lang="en">Al8inA Matrix Wizard -- All Credit To drinfernoo &amp; slamious for the Matrix Mods</description>
+        <description lang="en">Al8inA Matrix Wizard -- "Forget the sky. There are no limits."</description>
         <platform>all</platform>
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source></source>

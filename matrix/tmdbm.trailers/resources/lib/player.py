@@ -198,6 +198,104 @@ def _rewrite_hls(text, base, port):
     return '\n'.join(out) + '\n'
 
 
+_VTT_CENTER_SETTINGS = 'align:center'
+_VTT_TIMING_RE = __import__('re').compile(
+    r'^((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})\s*-->\s*((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})')
+
+
+def _clean_caption_line(text):
+    """Drop SDH annotations like [music], (laughs), {SFX} and music notes,
+    keeping only the spoken text. Returns '' when nothing is left."""
+    import re as _re
+    from html import unescape
+    s = unescape(str(text or ''))
+    s = _re.sub(r'<[^>]+>', '', s)
+    for _ in range(3):
+        cleaned = _re.sub(r'\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}', ' ', s)
+        if cleaned == s:
+            break
+        s = cleaned
+    s = _re.sub(r'[\u266a\u266b\u2669\u266c][^\u266a\u266b\u2669\u266c]*'
+                r'[\u266a\u266b\u2669\u266c]', ' ', s)
+    s = _re.sub(r'[\u266a\u266b\u2669\u266c\u266d\u266f]+', ' ', s)
+    s = _re.sub(r'>{2,}', ' ', s)
+    s = _re.sub(r'(^|\s)>+\s*', ' ', s)
+    s = _re.sub(r'\s+', ' ', s).strip().strip(' -\u2013\u2014,;:')
+    s = _re.sub(r'\s+', ' ', s).strip()
+    if not s or not _re.search(r'[^\W_]', s, _re.UNICODE):
+        return ''
+    return s
+
+
+def _vtt_seconds(stamp):
+    try:
+        parts = [float(p) for p in str(stamp or '').split(':')]
+        if len(parts) == 3:
+            return parts[0] * 3600 + parts[1] * 60 + parts[2]
+        if len(parts) == 2:
+            return parts[0] * 60 + parts[1]
+    except (TypeError, ValueError):
+        pass
+    return 0.0
+
+
+def _vtt_timing(line):
+    m = _VTT_TIMING_RE.match(str(line or '').strip())
+    if not m:
+        return '', 0.0
+    timing = '{} --> {} {}'.format(m.group(1), m.group(2), _VTT_CENTER_SETTINGS)
+    duration = _vtt_seconds(m.group(2)) - _vtt_seconds(m.group(1))
+    return timing, duration
+
+
+def _sanitize_vtt_text(text):
+    """Clean SDH cue text and pin every cue to the bottom centre."""
+    import re as _re
+    raw = str(text or '').lstrip('\ufeff')
+    blocks = _re.split(r'(?:\r?\n){2,}', raw.strip('\r\n '))
+    out = []
+    header_done = False
+    prev_last = ''
+    for block in blocks:
+        lines = block.splitlines()
+        timing = next((i for i, line in enumerate(lines) if '-->' in line), None)
+        if timing is None:
+            head = [ln for ln in lines if ln.strip()]
+            if head and not header_done:
+                header_done = True
+                out.append('\n'.join(head) if head[0].strip().upper().startswith('WEBVTT')
+                           else 'WEBVTT')
+            continue
+        timing_line, duration = _vtt_timing(lines[timing])
+        if not timing_line or duration <= 0.05:
+            continue
+        cleaned = []
+        for line in lines[timing + 1:]:
+            if not line.strip():
+                continue
+            value = _clean_caption_line(line)
+            if value and (not cleaned or cleaned[-1] != value):
+                cleaned.append(value)
+        if prev_last and cleaned and cleaned[0] == prev_last:
+            cleaned = cleaned[1:]
+        if not cleaned:
+            continue
+        prev_last = cleaned[-1]
+        out.append(timing_line + '\n' + '\n'.join(cleaned))
+    if not out:
+        return text
+    if not out[0].upper().startswith('WEBVTT'):
+        out.insert(0, 'WEBVTT')
+    return '\n\n'.join(out) + '\n'
+
+
+def _sanitize_vtt_bytes(payload):
+    try:
+        return _sanitize_vtt_text(payload.decode('utf-8', 'replace')).encode('utf-8')
+    except Exception:
+        return payload
+
+
 class _ProxyHandler(BaseHTTPRequestHandler):
     _mpd_content = None
     _mpd_headers = None
@@ -231,8 +329,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 os.makedirs(cls._subs_cache_dir, exist_ok=True)
             except OSError:
                 pass
+            version = '_v3' if (query.get('tlang') or 'tlang=' in url) else ''
             return os.path.join(cls._subs_cache_dir,
-                                '{}_{}.{}'.format(vid, lang, fmt))
+                                '{}_{}{}.{}'.format(vid, lang, version, fmt))
         except Exception:
             return ''
 
@@ -246,6 +345,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 payload = handle.read()
             if not payload:
                 return False
+            if not path.endswith('.ttml'):
+                payload = _sanitize_vtt_bytes(payload)
             self.send_response(200)
             self.send_header(
                 'Content-Type',
@@ -349,6 +450,29 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.wfile.write(b'ok')
             return
 
+        if raw.startswith('__tmdbm_subs_warm'):
+            try:
+                from urllib.parse import urlsplit, parse_qs
+                target = (parse_qs(urlsplit(self.path).query).get('url')
+                          or [''])[0]
+                if (target.startswith('https://') and '/api/timedtext' in target
+                        and 'tlang=' in target):
+                    _start_subtitle_translation(target, 429)
+                    body = b'ok'
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'text/plain')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_error(400)
+            except Exception:
+                try:
+                    self.send_error(400)
+                except Exception:
+                    pass
+            return
+
         if self._mpd_path(raw):
             self._serve_mpd(raw)
             return
@@ -395,6 +519,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             subs_path = _ProxyHandler._subs_cache_path(url)
             if subs_path and self._serve_cached_subs(subs_path):
                 return
+            if 'tlang=' in url and subs_path:
+                job = _SUBS_TRANSLATE_JOBS.get(subs_path)
+                if job is None:
+                    job = _start_subtitle_translation(url, 429)
+                if job is not None and not job['event'].is_set():
+                    job['event'].wait(2.5)
+                if self._serve_cached_subs(subs_path):
+                    return
 
         max_attempts = 5
         backoff = (0.3, 0.6, 1.2, 2.4)
@@ -466,11 +598,12 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     except Exception:
                         payload = b''
                     ttml = subs_path.endswith('.ttml')
+                    if not ttml:
+                        payload = _sanitize_vtt_bytes(payload)
                     body = payload.lstrip()
                     good = (body.startswith((b'<?xml', b'<tt')) if ttml
                             else body.startswith(b'WEBVTT'))
                     if good:
-                        payload = _clean_vtt_payload(payload)
                         self._store_cached_subs(subs_path, payload)
                     try:
                         self.send_response(200)
@@ -700,7 +833,8 @@ def _stop_proxy():
         _proxy_port = None
 
 
-def _true_fps(url, declared=None, headers=None, timeout=15):
+def _true_fps(url, declared=None, headers=None, timeout=15,
+              init_range=None, after_index=None):
     """Measure the real frame rate from tfhd default sample duration.
 
     YouTube reports integer fps (24 for 23.976 content), and our MPD repeats
@@ -741,69 +875,115 @@ def _true_fps(url, declared=None, headers=None, timeout=15):
                 yield typ, off + head, off + size
                 off += size
 
-        buf = b''
-        pos = 0
-        chunk = 65536
+        def parse_timescale(data):
+            for _typ, _ps, _pe in _kids(data, 0, len(data)):
+                if _typ != 'moov':
+                    continue
+                for _t, tps, tpe in _kids(data, _ps, _pe):
+                    if _t != 'trak':
+                        continue
+                    _handler = ''
+                    _ts = 0
+                    for _m, mps, mpe in _kids(data, tps, tpe):
+                        if _m != 'mdia':
+                            continue
+                        for _d, dps, dpe in _kids(data, mps, mpe):
+                            if _d == 'mdhd':
+                                ver = data[dps]
+                                tpos = dps + 20 if ver == 1 else dps + 12
+                                if tpos + 4 <= dpe:
+                                    _ts = _u32(data, tpos)
+                            elif _d == 'hdlr' and dps + 12 <= dpe:
+                                _handler = data[dps + 8:dps + 12].decode(
+                                    'latin1', 'replace')
+                        if _handler == 'vide' and _ts:
+                            return _ts
+                        if _handler == 'vide':
+                            break
+            return 0
+
+        def parse_tfhd_duration(data):
+            for _typ, _ps, _pe in _kids(data, 0, len(data)):
+                if _typ != 'moof':
+                    continue
+                for _t, tps, tpe in _kids(data, _ps, _pe):
+                    if _t != 'traf':
+                        continue
+                    for _u, ups, upe in _kids(data, tps, tpe):
+                        if _u != 'tfhd':
+                            continue
+                        flags = (data[ups + 1] << 16) | (data[ups + 2] << 8) | data[ups + 3]
+                        if not flags & 8:
+                            continue
+                        _p = ups + 8
+                        if flags & 2:
+                            _p += 4
+                        if _p + 4 <= upe:
+                            return _u32(data, _p)
+            return 0
+
         timescale = 0
         duration = 0
-        while (not timescale or not duration) and len(buf) < 262144:
-            h['Range'] = 'bytes={}-{}'.format(pos, pos + chunk - 1)
-            resp = session.get(url, headers=h, timeout=timeout, stream=True)
-            if resp.status_code not in (200, 206):
+        if init_range is not None and after_index is not None:
+            try:
+                if int(init_range.get('start', 0)) != 0:
+                    raise ValueError('init range not at start')
+                start = int(after_index) + 1
+                ranges = (
+                    'bytes={}-{}'.format(int(init_range.get('start', 0)),
+                                         int(init_range['end'])),
+                    'bytes={}-{}'.format(start, start + 65535),
+                )
+
+                def fetch_range(value):
+                    hh = dict(h)
+                    hh['Range'] = value
+                    try:
+                        resp = session.get(url, headers=hh, timeout=timeout,
+                                           stream=True)
+                        try:
+                            return (resp.content
+                                    if resp.status_code in (200, 206) else b'')
+                        finally:
+                            resp.close()
+                    except Exception:
+                        return b''
+
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    init_buf, moof_buf = list(pool.map(fetch_range, ranges))
+                timescale = parse_timescale(init_buf)
+                duration = parse_tfhd_duration(moof_buf)
+            except Exception:
+                timescale = 0
+                duration = 0
+        if not timescale or not duration:
+            timescale = 0
+            duration = 0
+            buf = b''
+            pos = 0
+            chunk = 65536
+            while (not timescale or not duration) and len(buf) < 262144:
+                h['Range'] = 'bytes={}-{}'.format(pos, pos + chunk - 1)
+                resp = session.get(url, headers=h, timeout=timeout, stream=True)
+                if resp.status_code not in (200, 206):
+                    resp.close()
+                    break
+                got = resp.raw.read(chunk + 1)
                 resp.close()
-                break
-            got = resp.raw.read(chunk + 1)
-            resp.close()
-            if not got:
-                break
-            buf += got
-            pos += len(got)
-            n = len(buf)
-            for _typ, _ps, _pe in _kids(buf, 0, n):
-                if _typ == 'moov' and not timescale:
-                    for _t, tps, tpe in _kids(buf, _ps, _pe):
-                        if _t != 'trak':
-                            continue
-                        _handler = ''
-                        _ts = 0
-                        for _m, mps, mpe in _kids(buf, tps, tpe):
-                            if _m != 'mdia':
-                                continue
-                            for _d, dps, dpe in _kids(buf, mps, mpe):
-                                if _d == 'mdhd':
-                                    ver = buf[dps]
-                                    tpos = dps + 20 if ver == 1 else dps + 12
-                                    if tpos + 4 <= dpe:
-                                        _ts = _u32(buf, tpos)
-                                elif _d == 'hdlr' and dps + 12 <= dpe:
-                                    _handler = buf[dps + 8:dps + 12].decode(
-                                        'latin1', 'replace')
-                            if _handler == 'vide' and _ts:
-                                timescale = _ts
-                                break
-                            if _handler == 'vide':
-                                break
-                        if timescale:
-                            break
-                elif _typ == 'moof' and not duration:
-                    for _t, tps, tpe in _kids(buf, _ps, _pe):
-                        if _t != 'traf':
-                            continue
-                        for _u, ups, upe in _kids(buf, tps, tpe):
-                            if _u != 'tfhd':
-                                continue
-                            flags = (buf[ups + 1] << 16) | (buf[ups + 2] << 8) | buf[ups + 3]
-                            if not flags & 8:
-                                continue
-                            _p = ups + 8
-                            if flags & 2:
-                                _p += 4
-                            if _p + 4 <= upe:
-                                duration = _u32(buf, _p)
-                        if duration:
-                            break
-            if len(got) < chunk:
-                break
+                if not got:
+                    break
+                buf += got
+                pos += len(got)
+                for _typ, _ps, _pe in _kids(buf, 0, len(buf)):
+                    if _typ == 'moov' and not timescale:
+                        timescale = parse_timescale(buf)
+                    elif _typ == 'moof' and not duration:
+                        duration = parse_tfhd_duration(buf)
+                    if timescale and duration:
+                        break
+                if len(got) < chunk:
+                    break
         if not timescale or not duration:
             return None
         try:
@@ -1070,9 +1250,27 @@ def _visitor_data():
 
 _INNERTUBE_PLAYER_CLIENTS = (
     {
+        'key': 'visionos',
+        'name': '101',
+        'version': '1.02',
+        'context': {
+            'clientName': 'VISIONOS',
+            'clientVersion': '1.02',
+            'deviceMake': 'Apple',
+            'deviceModel': 'RealityDevice17,1',
+            'osName': 'visionOS',
+            'osVersion': '26.5.23O471',
+        },
+        'ua': ('Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) '
+               'AppleWebKit/605.1.15 (KHTML, like Gecko) '
+               'Version/26.0 Safari/605.1.15'),
+        'origin': 'https://www.youtube.com',
+    },
+    {
         'key': 'ios',
         'name': '5',
         'version': '20.20.7',
+        'params': '2AMB',
         'context': {
             'clientName': 'IOS',
             'clientVersion': '20.20.7',
@@ -1088,6 +1286,7 @@ _INNERTUBE_PLAYER_CLIENTS = (
         'key': 'android',
         'name': '3',
         'version': '20.10.38',
+        'params': '2AMB',
         'context': {
             'clientName': 'ANDROID',
             'clientVersion': '20.10.38',
@@ -1104,9 +1303,10 @@ _INNERTUBE_PLAYER_CLIENTS = (
 def _extract_innertube_ios(video_id):
     """Pure-innertube extraction matching plugin.video.youtube's player clients.
 
-    Uses the stored visitor id and tries the iOS and ANDROID app clients in
-    order; YouTube's anti-bot gate rejects requests without a visitor id and
-    can gate one client while the other still returns clean direct URLs.
+    Uses the stored visitor id and tries the visionOS, iOS and ANDROID app
+    clients in order; YouTube's anti-bot gate rejects requests without a
+    visitor id and can gate one client while another still returns clean
+    direct URLs.
     """
     import re as _re
     visitor = _visitor_data()
@@ -1126,7 +1326,6 @@ def _extract_innertube_ios(video_id):
                 'request': {'useSsl': True},
             },
             'cpn': cpn,
-            'params': '2AMB',
             'videoId': video_id,
             'contentCheckOk': True,
             'racyCheckOk': True,
@@ -1134,6 +1333,8 @@ def _extract_innertube_ios(video_id):
                 'contentPlaybackContext': {'html5Preference': 'HTML5_PREF_WANTS'},
             },
         }
+        if client.get('params'):
+            payload['params'] = client['params']
         headers = {
             'Origin': client['origin'],
             'User-Agent': client['ua'],
@@ -1501,64 +1702,10 @@ def _allow_hdr():
     return raw in ('true', '1', 'on', 'yes')
 
 
-_LANG_NAME_TO_CODE = {
-    'romanian': 'ro', 'english': 'en', 'german': 'de', 'french': 'fr',
-    'spanish': 'es', 'castilian': 'es', 'italian': 'it', 'portuguese': 'pt',
-    'portuguese (brazil)': 'pt-BR', 'portuguese (portugal)': 'pt-PT',
-    'hungarian': 'hu', 'bulgarian': 'bg', 'russian': 'ru', 'ukrainian': 'uk',
-    'czech': 'cs', 'polish': 'pl', 'dutch': 'nl', 'flemish': 'nl',
-    'swedish': 'sv', 'norwegian': 'no', 'danish': 'da', 'finnish': 'fi',
-    'greek': 'el', 'turkish': 'tr', 'arabic': 'ar', 'persian': 'fa',
-    'hebrew': 'he', 'hindi': 'hi', 'chinese': 'zh',
-    'chinese (simplified)': 'zh', 'chinese (traditional)': 'zh-TW',
-    'japanese': 'ja', 'korean': 'ko', 'croatian': 'hr', 'serbian': 'sr',
-    'slovenian': 'sl', 'slovak': 'sk', 'estonian': 'et', 'latvian': 'lv',
-    'lithuanian': 'lt', 'icelandic': 'is', 'indonesian': 'id',
-    'vietnamese': 'vi', 'thai': 'th', 'malay': 'ms', 'filipino': 'fil',
-    'tagalog': 'tl', 'urdu': 'ur', 'bengali': 'bn', 'tamil': 'ta',
-    'telugu': 'te', 'marathi': 'mr', 'gujarati': 'gu', 'kannada': 'kn',
-}
-
-
-def _kodi_subtitle_lang():
-    """Language selected for subtitles in Kodi itself
-    (locale.subtitlelanguage in guisettings.xml), as an ISO code.
-    This - not the add-on setting - is the reference language."""
-    try:
-        import re as _re
-        import xbmcvfs as _vfs
-        import xml.etree.ElementTree as _ET
-        _p = _vfs.translatePath('special://profile/guisettings.xml')
-        for _el in _ET.parse(_p).getroot().iter('setting'):
-            if _el.get('id') == 'locale.subtitlelanguage':
-                _val = (_el.text or '').strip()
-                if not _val:
-                    return ''
-                _low = _val.replace('_', '-').lower()
-                if _low in _LANG_NAME_TO_CODE:
-                    return _LANG_NAME_TO_CODE[_low]
-                if _re.fullmatch(r'[A-Za-z]{2,3}(-[A-Za-z]{2})?', _val):
-                    return _low
-                return ''
-    except Exception:
-        pass
-    return ''
-
-
 def _preferred_subtitle_lang():
-    """Language the trailer translations are made for.
-
-    An explicit override in the add-on settings wins; otherwise this is the
-    subtitle language chosen in Kodi itself (Settings > Player > Language >
-    Preferred subtitle language), then the content language as a fallback.
-    """
     custom = str(_subtitle_setting('subtitle_language', '') or '').strip().replace('_', '-')
-    if custom:
-        return custom
-    kodi = _kodi_subtitle_lang()
-    if kodi:
-        return kodi
-    custom = str(_subtitle_setting('content_language_custom', '') or '').strip().replace('_', '-')
+    if not custom:
+        custom = str(_subtitle_setting('content_language_custom', '') or '').strip().replace('_', '-')
     if not custom:
         raw = str(_subtitle_setting('content_language', '') or '').strip()
         if raw in _CONTENT_LANGUAGES:
@@ -1602,6 +1749,69 @@ def _subtitle_url(track, translate_to='', fmt=None):
 
 _SUBS_PROBE_TIMEOUT = 2.5
 _SUBS_PROBE_SEEN = {}
+_SUBS_TRANSLATE_JOBS = {}
+_SUBS_TRANSLATE_LOCK = threading.Lock()
+
+
+def _start_subtitle_translation(url, status=429):
+    """Build a translated caption track in the background.
+
+    Runs in the shared proxy process: a thread started by the plugin
+    invocation would keep Kodi waiting on that interpreter to finish.
+    """
+    try:
+        path = _ProxyHandler._subs_cache_path(url)
+        if not path:
+            return None
+    except Exception:
+        return None
+    with _SUBS_TRANSLATE_LOCK:
+        job = _SUBS_TRANSLATE_JOBS.get(path)
+        if job is not None and not job['event'].is_set():
+            return job
+        try:
+            if (os.path.isfile(path) and os.path.getsize(path)
+                    and time.time() - os.path.getmtime(path)
+                    <= _ProxyHandler._SUBS_CACHE_TTL):
+                job = {'event': threading.Event(), 'ok': True}
+                job['event'].set()
+                return job
+        except OSError:
+            pass
+        event = threading.Event()
+        job = {'event': event, 'ok': False}
+        _SUBS_TRANSLATE_JOBS[path] = job
+        if len(_SUBS_TRANSLATE_JOBS) > 32:
+            for key in [k for k, v in _SUBS_TRANSLATE_JOBS.items()
+                        if v['event'].is_set() and k != path][:16]:
+                _SUBS_TRANSLATE_JOBS.pop(key, None)
+
+    def worker():
+        try:
+            job['ok'] = bool(_translate_subtitle_fallback(url, status))
+        except Exception:
+            job['ok'] = False
+        finally:
+            event.set()
+
+    threading.Thread(target=worker, name='tmdbm-sub-translate',
+                     daemon=True).start()
+    return job
+
+
+def _warm_subtitle_translation(url, status=429):
+    """Hand the translation to the shared proxy without waiting for it."""
+    try:
+        port = shared_proxy_port()
+        if not port:
+            return False
+        from urllib.parse import quote
+        target = 'http://127.0.0.1:{}/__tmdbm_subs_warm?url={}'.format(
+            port, quote(url, safe=''))
+        resp = _direct_session().get(target, timeout=1.5)
+        return resp.status_code == 200
+    except Exception:
+        return False
 
 
 def _store_probed_subs(url, payload):
@@ -1610,6 +1820,8 @@ def _store_probed_subs(url, payload):
         path = _ProxyHandler._subs_cache_path(url)
         if not path:
             return
+        if not path.endswith('.ttml'):
+            payload = _sanitize_vtt_bytes(payload)
         tmp_path = path + '.tmp'
         with open(tmp_path, 'wb') as handle:
             handle.write(payload)
@@ -1628,627 +1840,8 @@ def _strip_url_param(url, name):
                        urlencode(query), parts.fragment))
 
 
-def _vtt_timing(line):
-    import re
-    m = re.match(r'\s*(\S+)\s+-->\s+(\S+)', line or '')
-    return '{} --> {}'.format(m.group(1), m.group(2)) if m else None
-
-
-def _strip_bracketed(text):
-    """Remove bracketed annotations ([...], (...), {...}), >> / << speaker
-    markers, musical notes and symbols such as « » \\ / | # @ from a cue,
-    keeping only letters, digits and normal dialogue punctuation."""
-    import re
-    cur = text or ''
-    while True:
-        cleaned = re.sub(r'\[[^\[\]]*\]|\([^()]*\)|\{[^{}]*\}', ' ', cur)
-        if cleaned == cur:
-            break
-        cur = cleaned
-    cur = re.sub(r'>>+|<<+', ' ', cur)
-    cur = re.sub(r"[^\w\s,.:;?!'’‘\"“”%\-–—]", ' ', cur)
-    cur = cur.replace('_', ' ')
-    return ' '.join(cur.split())
-
-
-_SPEAKER_STOP = {'yes', 'no', 'well', 'oh', 'hey', 'wait', 'why', 'what',
-                 'when', 'where', 'who', 'how', 'now', 'so', 'but', 'and',
-                 'if', 'look', 'listen', 'note', 'time', 'da', 'nu'}
-
-
-def _speaker_label(label):
-    """True for a leading speaker tag such as 'Hunter' or 'MR. SMITH'."""
-    import re
-    label = (label or '').strip()
-    if not label or len(label) > 30 or any(ch.isdigit() for ch in label):
-        return False
-    words = label.split()
-    if not words or words[0].lower().strip('.,') in _SPEAKER_STOP:
-        return False
-    return bool(re.fullmatch(r"[A-Z][\w.'\-]*(?:\s+[A-Z][\w.'\-]*){0,2}",
-                             label))
-
-
-def _cue_parts(raw):
-    """Return (display_text, tokens) for a raw WebVTT cue text.
-
-    tokens = [(timestamp_seconds or None, word), ...]: YouTube's inline word
-    timings are kept when present, so a split lands exactly on the word that
-    is spoken at that moment instead of being estimated from text length.
-    """
-    import re
-    cur = raw or ''
-    while True:
-        cleaned = re.sub(r'\[[^\[\]]*\]|\([^()]*\)|\{[^{}]*\}', ' ', cur)
-        if cleaned == cur:
-            break
-        cur = cleaned
-    tokens = []
-    current = None
-    pos = 0
-    for match in re.finditer(r'<([^>]+)>', cur):
-        for word in cur[pos:match.start()].split():
-            tokens.append((current, word))
-        tag = match.group(1).strip()
-        stamp = re.fullmatch(r'(\d{1,2}):(\d{2}):(\d{2})[.,](\d{3})', tag)
-        if stamp:
-            current = (int(stamp.group(1)) * 3600
-                       + int(stamp.group(2)) * 60
-                       + int(stamp.group(3))
-                       + int(stamp.group(4)) / 1000.0)
-        pos = match.end()
-    for word in cur[pos:].split():
-        tokens.append((current, word))
-    clean = []
-    from html import unescape
-    for stamp, word in tokens:
-        word = _strip_bracketed(unescape(word))
-        if word:
-            clean.append((stamp, word))
-    # Drop a leading speaker tag ("Hunter:", "- MR. SMITH:").
-    lead = 0
-    while lead < len(clean) and clean[lead][1] in ('-', '\u2013', '\u2014'):
-        lead += 1
-    for upto in range(lead, min(lead + 3, len(clean))):
-        if not clean[upto][1].endswith(':'):
-            continue
-        label = ' '.join(w for _, w in clean[lead:upto + 1])[:-1]
-        if _speaker_label(label):
-            clean = clean[upto + 1:]
-        break
-    return ' '.join(word for _, word in clean), clean
-
-
-def _tsec(ts):
-    try:
-        hour, minute, rest = ts.split(':')
-        return int(hour) * 3600 + int(minute) * 60 + float(rest)
-    except Exception:
-        return None
-
-
-def _fmt_ts(sec):
-    sec = max(0.0, sec)
-    return '{:02d}:{:02d}:{:06.3f}'.format(
-        int(sec // 3600), int((sec % 3600) // 60), sec % 60)
-
-
-def _drop_micro_cues(cues):
-    """Drop ASR micro-fragments (<=0.12s) that touch the next cue: they only
-    flash a duplicate of the line that follows."""
-    out = []
-    for index, cue in enumerate(cues):
-        parts = cue[0].split(' --> ')
-        if len(parts) == 2 and index + 1 < len(cues):
-            start, end = _tsec(parts[0]), _tsec(parts[1])
-            nxt = _tsec(cues[index + 1][0].split(' --> ')[0])
-            if (start is not None and end is not None and nxt is not None
-                    and end - start <= 0.12 and abs(nxt - end) < 0.05):
-                continue
-        out.append(cue)
-    return out
-
-
-def _deroll_cues(cues):
-    """Merge rolling ASR cues into final sentence cues, keeping the inline
-    word timings of the merged run so later splits stay on the dialogue."""
-    def _merged(a_text, b_text):
-        wa, wb = a_text.split(), b_text.split()
-        for k in range(min(len(wa), len(wb)), 2, -1):
-            suffix = wa[-k:]
-            for i in range(0, len(wb) - k + 1):
-                if wb[i:i + k] == suffix:
-                    return ' '.join(wa + wb[i + k:]), i + k
-        return None, 0
-
-    out = []
-    for cue in cues:
-        timing, text = cue[0], cue[1]
-        tokens = cue[2] if len(cue) > 2 else []
-        if out:
-            p_timing, p_text = out[-1][0], out[-1][1]
-            p_tokens = out[-1][2] if len(out[-1]) > 2 else []
-            p_parts = p_timing.split(' --> ')
-            c_parts = timing.split(' --> ')
-            if len(p_parts) == 2 and len(c_parts) == 2:
-                p_end = _tsec(p_parts[1])
-                c_start = _tsec(c_parts[0])
-                merged, drop = _merged(p_text, text)
-                if (merged is not None and p_end is not None
-                        and c_start is not None and c_start - p_end <= 1.0):
-                    if p_tokens and tokens and drop <= len(tokens):
-                        new_tokens = p_tokens + tokens[drop:]
-                    else:
-                        new_tokens = p_tokens or []
-                    out[-1] = ('{} --> {}'.format(p_parts[0], c_parts[1]),
-                               merged, new_tokens)
-                    continue
-        out.append((timing, text, tokens))
-    return out
-
-
-def _split_long_cues(cues, max_chars=118, max_sent=2):
-    """Split over-long cues into readable chunks of at most `max_sent`
-    sentences / `max_chars` characters. When a cue carries inline word
-    timings, each chunk gets the exact time of its first spoken word;
-    otherwise the original span is apportioned by text length."""
-    out = []
-    for cue in cues:
-        timing, text = cue[0], cue[1]
-        tokens = cue[2] if len(cue) > 2 else []
-        parts = timing.split(' --> ')
-        if len(parts) != 2:
-            out.append((timing, text, tokens))
-            continue
-        start, end = _tsec(parts[0]), _tsec(parts[1])
-        if start is None or end is None or end <= start:
-            out.append((timing, text, tokens))
-            continue
-        units = tokens or [(None, word) for word in text.split()]
-        sentences = []
-        cur = []
-        for stamp, word in units:
-            cur.append((stamp, word))
-            if word.endswith(('.', '!', '?', '\u2026')):
-                sentences.append(cur)
-                cur = []
-        if cur:
-            sentences.append(cur)
-        chunks = []
-        cur = []
-        cur_len = 0
-        cur_sent = 0
-        for sentence in sentences:
-            sentence_text = ' '.join(word for _, word in sentence)
-            complete = bool(sentence) and sentence[-1][1].endswith(
-                ('.', '!', '?', '…'))
-            if cur and (cur_len + 1 + len(sentence_text) > max_chars
-                        or cur_sent >= max_sent or not complete):
-                chunks.append(cur)
-                cur = []
-                cur_len = 0
-                cur_sent = 0
-            if len(sentence_text) > max_chars and not cur:
-                piece = []
-                piece_len = 0
-                for stamp, word in sentence:
-                    add = len(word) + (1 if piece else 0)
-                    if piece and piece_len + add > max_chars:
-                        chunks.append(piece)
-                        piece = []
-                        piece_len = 0
-                        add = len(word)
-                    piece.append((stamp, word))
-                    piece_len += add
-                if piece:
-                    chunks.append(piece)
-                continue
-            if cur:
-                cur.extend(sentence)
-                cur_len += 1 + len(sentence_text)
-            else:
-                cur = list(sentence)
-                cur_len = len(sentence_text)
-            cur_sent += 1
-        if cur:
-            chunks.append(cur)
-        if len(chunks) <= 1:
-            out.append((timing, text, tokens))
-            continue
-        texts = [' '.join(word for _, word in chunk) for chunk in chunks]
-        total = sum(len(chunk_text) for chunk_text in texts) or 1
-        acc = 0
-        previous = start
-        for index, chunk in enumerate(chunks):
-            if index == 0:
-                chunk_start = start
-            else:
-                stamp = next((t for t, _ in chunk if t is not None), None)
-                if stamp is not None:
-                    chunk_start = max(previous, min(stamp, end))
-                else:
-                    chunk_start = start + (end - start) * acc / total
-            acc += len(texts[index])
-            if index == len(chunks) - 1:
-                chunk_end = end
-            else:
-                stamp = next((t for t, _ in chunks[index + 1]
-                              if t is not None), None)
-                if stamp is not None:
-                    chunk_end = max(chunk_start, min(stamp, end))
-                else:
-                    chunk_end = start + (end - start) * acc / total
-            out.append(('{} --> {}'.format(_fmt_ts(chunk_start),
-                                           _fmt_ts(chunk_end)),
-                        texts[index], []))
-            previous = chunk_end
-    return out
-
-
-def _carry_fragments(cues):
-    """End every cue at the sentence-closing period when there is one.
-
-    Rolling captions repeat the tail of one line at the start of the next, so
-    a merged cue can end with words that belong to the following sentence.
-    Without punctuation a caption would run into the next line forever, so a
-    real pause (>=1s of silence) or a carry longer than 6s also closes it: the
-    carried words become their own cue instead of being glued on. Repeats are
-    dropped and times follow the spoken words.
-    """
-    out = []
-    carry = []
-    carry_start = None
-    carry_end = None
-
-    def _emit_carry():
-        nonlocal carry, carry_start, carry_end
-        if not carry:
-            return
-        begin = carry_start
-        if begin is None:
-            begin = next((stamp for stamp, _ in carry if stamp is not None),
-                         0.0)
-        finish = carry_end
-        if finish is None or finish <= begin:
-            finish = begin + max(1.0, len(carry) * _SUB_WORD)
-        out.append(('{} --> {}'.format(_fmt_ts(begin), _fmt_ts(finish)),
-                    ' '.join(word for _, word in carry), list(carry)))
-        carry = []
-        carry_start = None
-        carry_end = None
-
-    for pos, cue in enumerate(cues):
-        last_cue = pos == len(cues) - 1
-        timing, text = cue[0], cue[1]
-        tokens = list(cue[2]) if len(cue) > 2 else []
-        parts = timing.split(' --> ')
-        start = _tsec(parts[0]) if parts else None
-        end = _tsec(parts[1]) if len(parts) == 2 else None
-        if carry:
-            reference = carry_end if carry_end is not None else carry_start
-            gap = ((start - reference)
-                   if start is not None and reference is not None else None)
-            long_carry = (start is not None and carry_start is not None
-                          and start - carry_start > 6.0)
-            if (gap is not None and gap > 1.0) or long_carry:
-                _emit_carry()
-        if carry:
-            words = [word for _, word in tokens]
-            carry_words = [word for _, word in carry]
-            overlap = 0
-            for k in range(min(len(carry_words), len(words)), 0, -1):
-                if carry_words[-k:] == words[:k]:
-                    overlap = k
-                    break
-            carry = carry[:len(carry) - overlap]
-            if carry:
-                tokens = carry + tokens
-                first = next((stamp for stamp, _ in carry
-                              if stamp is not None), None)
-                if carry_start is not None:
-                    start = (carry_start if start is None
-                             else min(start, carry_start))
-                if first is not None:
-                    start = first if start is None else min(start, first)
-                timing = '{} --> {}'.format(
-                    _fmt_ts(start if start is not None else (first or 0.0)),
-                    parts[1] if len(parts) == 2 else _fmt_ts(end or 0.0))
-                text = ' '.join(word for _, word in tokens)
-            carry = []
-            carry_start = None
-            carry_end = None
-        last = None
-        for index, (_, word) in enumerate(tokens):
-            if word.endswith(('.', '!', '?', '\u2026')):
-                last = index
-        if last is None:
-            if last_cue:
-                out.append((timing, text, tokens))
-            else:
-                carry = tokens
-                first = next((stamp for stamp, _ in tokens
-                              if stamp is not None), None)
-                origin = first if first is not None else start
-                carry_start = origin
-                carry_end = end if end is not None else origin
-            continue
-        if last < len(tokens) - 1:
-            tail = tokens[last + 1:]
-            keep = tokens[:last + 1]
-            tail_start = next((stamp for stamp, _ in tail
-                               if stamp is not None), None)
-            new_end = tail_start if tail_start is not None else end
-            if start is not None and new_end is not None and new_end > start:
-                new_timing = '{} --> {}'.format(_fmt_ts(start), _fmt_ts(new_end))
-            else:
-                new_timing = timing
-            out.append((new_timing, ' '.join(word for _, word in keep), keep))
-            if last_cue and tail_start is not None and end is not None and end > tail_start:
-                out.append(('{} --> {}'.format(_fmt_ts(tail_start), _fmt_ts(end)),
-                            ' '.join(word for _, word in tail), tail))
-            else:
-                carry = tail
-                carry_start = tail_start if tail_start is not None else new_end
-                last_stamp = None
-                words_after = 0
-                for stamp, _word in tail:
-                    if stamp is not None:
-                        last_stamp = stamp
-                        words_after = 0
-                    elif last_stamp is not None:
-                        words_after += 1
-                carry_end = ((last_stamp + words_after * _SUB_WORD)
-                             if last_stamp is not None else new_end)
-        else:
-            out.append((timing, text, tokens))
-    _emit_carry()
-    return out
-
-
-_SUB_HOLD = 1.0
-_SUB_MIN = 1.2
-_SUB_WORD = 0.4
-
-
-def _trim_cue_ends(cues):
-    """End a cue shortly after its last spoken word.
-
-    YouTube often keeps a caption until the first word of the next line, so a
-    three-word sentence stays on screen for ten seconds of silence. With inline
-    word timings the end is the last word + 1s. Cues without word timings are
-    left untouched: their words may sit anywhere in the span, so cutting them
-    could hide speech that is still being spoken. Never shorter than 1.2s and
-    never longer than the original cue.
-    """
-    out = []
-    for cue in cues:
-        timing, text = cue[0], cue[1]
-        tokens = cue[2] if len(cue) > 2 else []
-        parts = timing.split(' --> ')
-        if len(parts) != 2:
-            out.append(cue)
-            continue
-        start, end = _tsec(parts[0]), _tsec(parts[1])
-        if start is None or end is None or end - start <= _SUB_MIN:
-            out.append(cue)
-            continue
-        last_stamp = None
-        words_after = 0
-        for stamp, _word in tokens:
-            if stamp is not None:
-                last_stamp = stamp
-                words_after = 0
-            elif last_stamp is not None:
-                words_after += 1
-        if last_stamp is None:
-            out.append(cue)
-            continue
-        spoken_end = last_stamp + words_after * _SUB_WORD
-        new_end = min(end, max(spoken_end + _SUB_HOLD, start + _SUB_MIN))
-        if new_end < end - 0.05:
-            out.append(('{} --> {}'.format(parts[0], _fmt_ts(new_end)),
-                        text, tokens))
-        else:
-            out.append(cue)
-    return out
-
-
-def _parse_vtt_cues(text):
-    """Parse WebVTT into (header_lines, [(timing, raw_text), ...]).
-
-    A line containing only spaces does not end a cue: YouTube puts one
-    between the timing line and the caption text, and splitting on it used to
-    throw the whole cue away (missing subtitles, everything after them
-    shifted). A cue ends only at a truly empty line after it has text.
-    """
-    text = (text or '').replace('\r\n', '\n').replace('\r', '\n')
-    header = []
-    cues = []
-    timing = None
-    body = []
-    for line in text.split('\n'):
-        stamp = _vtt_timing(line) if '-->' in line else None
-        if stamp:
-            if timing is not None:
-                cues.append((timing, body))
-            timing = stamp
-            body = []
-        elif timing is not None:
-            if not line.strip() and any(part.strip() for part in body):
-                cues.append((timing, body))
-                timing = None
-                body = []
-            else:
-                body.append(line)
-        else:
-            header.append(line)
-    if timing is not None:
-        cues.append((timing, body))
-    header = [line for line in header if line.strip()]
-    return header, [(timing, ' '.join(part.strip()
-                                      for part in body if part.strip()))
-                    for timing, body in cues]
-
-
-def _line_cues(parsed, soft_chars=84, hard_chars=100, max_words=18, max_gap=1.0,
-               max_span=5.0):
-    """Rebuild short, correctly timed cues from rolling captions.
-
-    Rolling captions repeat the previous line and add words, so they are
-    flattened into one word stream (repeats dropped only when the timestamps
-    confirm the repetition), then cut at sentence ends, real pauses, clause
-    punctuation and finally at a length limit. The soft limit keeps a cue to
-    two lines; the hard limit lets a long sentence finish instead of being cut
-    in the middle. Each cue starts at its first spoken word and ends after its
-    last one, never past the next cue.
-    """
-    stream = []
-    stream_ends = []
-    for timing, raw_text in parsed:
-        parts = timing.split(' --> ')
-        start = _tsec(parts[0]) if parts else None
-        end = _tsec(parts[1]) if len(parts) == 2 else None
-        _text, tokens = _cue_parts(raw_text)
-        if not tokens:
-            continue
-        words = [word for _, word in tokens]
-        tail = [word for _, word in stream]
-        overlap = 0
-        for k in range(min(len(tail), len(words)), 1, -1):
-            if tail[-k:] != words[:k]:
-                continue
-            close = True
-            for j in range(k):
-                stamp = tokens[j][0]
-                if stamp is not None and abs(stamp - stream[-k + j][0]) > 0.75:
-                    close = False
-                    break
-            if close:
-                overlap = k
-                break
-        # Words without an inline timestamp are spread between the known ones
-        # (or between the cue start and end), so a cue without word timings is
-        # not collapsed onto its first second.
-        known = [idx for idx, (stamp, _) in enumerate(tokens)
-                 if stamp is not None]
-        filled = []
-        for idx, (stamp, word) in enumerate(tokens):
-            if stamp is None:
-                prev_i = max((k for k in known if k < idx), default=None)
-                next_i = min((k for k in known if k > idx), default=None)
-                if prev_i is not None:
-                    stamp = tokens[prev_i][0] + 0.4 * (idx - prev_i)
-                    if next_i is not None:
-                        stamp = min(stamp, tokens[next_i][0] - 0.05)
-                elif next_i is not None:
-                    stamp = tokens[next_i][0] - 0.4 * (next_i - idx)
-                else:
-                    stamp = (start or 0.0) + 0.4 * idx
-                if start is not None:
-                    stamp = max(stamp, start)
-                if end is not None:
-                    stamp = min(stamp, end)
-            filled.append((stamp, word))
-        for stamp, word in filled[overlap:]:
-            if stream and stamp <= stream[-1][0]:
-                stamp = stream[-1][0] + 0.001
-            stream.append((stamp, word))
-            stream_ends.append(end)
-    if not stream:
-        return []
-    groups = []
-    pos = 0
-    total = len(stream)
-    clause_end = (',', ';', ':', '-', '\u2013', '\u2014')
-    while pos < total:
-        end = pos
-        length = 0
-        last_clause = None
-        cut = None
-        while end < total:
-            word = stream[end][1]
-            add = len(word) + (1 if end > pos else 0)
-            if end > pos:
-                gap = stream[end][0] - stream[end - 1][0]
-                limit_gap = max_gap + (1.5 if end - pos <= 2 else 0)
-                if gap > limit_gap:
-                    cut = end
-                    break
-                if stream[end - 1][1].endswith(('.', '!', '?', '\u2026')):
-                    cut = end
-                    break
-                if stream[end][0] - stream[pos][0] > max_span:
-                    cut = end
-                    break
-            if length + add > hard_chars or end - pos >= max_words:
-                break
-            length += add
-            if end > pos and stream[end][1].endswith(clause_end):
-                last_clause = end + 1
-            end += 1
-        if cut is None:
-            if length <= soft_chars:
-                cut = end
-            elif last_clause is not None and last_clause > pos:
-                cut = last_clause
-            else:
-                cut = end
-        if cut <= pos:
-            cut = pos + 1
-        groups.append(stream[pos:cut])
-        pos = cut
-    merged = []
-    for group in groups:
-        if merged:
-            previous = merged[-1]
-            combined = ' '.join(word for _, word in previous + group)
-            if (group[0][0] - previous[-1][0] < 0.1
-                    and len(combined) <= hard_chars):
-                merged[-1] = previous + group
-                continue
-        merged.append(group)
-    groups = merged
-    out = []
-    for index, group in enumerate(groups):
-        start = group[0][0]
-        last_stamp, last_word = group[-1]
-        word_end = last_stamp + min(1.0, 0.22 + 0.045 * len(last_word))
-        text = ' '.join(word for _, word in group)
-        hold = min(1.2, 0.3 + 0.012 * len(text))
-        end = max(word_end + 0.35, start + 0.8, last_stamp + hold)
-        if index + 1 < len(groups):
-            next_start = groups[index + 1][0][0]
-            end = min(end, next_start - 0.02)
-        source_end = stream_ends[cut - 1] if cut - 1 < len(stream_ends) else None
-        if source_end is not None:
-            end = min(end, source_end)
-        end = max(end, start + 0.05)
-        out.append(('{} --> {}'.format(_fmt_ts(start), _fmt_ts(end)), text, group))
-    return out
-
-
-def _clean_vtt_text(text):
-    """Center cues like normal subtitles (drop align/position settings from
-    the timing lines), remove annotation text, symbols and musical notes and
-    rebuild short cues that show exactly while each line is heard."""
-    header, parsed = _parse_vtt_cues(text)
-    cues = _line_cues(parsed)
-    out = ['\n'.join(header)] + ['{} align:center\n{}'.format(t, x) for t, x, _ in cues]
-    return '\n\n'.join(out) + '\n'
-
-
-def _clean_vtt_payload(payload):
-    """Clean a WebVTT payload; non-VTT payloads (TTML/XML) pass untouched."""
-    try:
-        if payload and payload.lstrip().startswith(b'WEBVTT'):
-            return _clean_vtt_text(payload.decode('utf-8', 'replace')).encode('utf-8')
-    except Exception as exc:
-        _log('subtitle clean failed: {}'.format(str(exc)[:100]), xbmc.LOGWARNING)
-    return payload
-
-
-def _translate_subtitle_cues(texts, source_lang, target_lang):
-    """Translate caption lines with Google Translate's free web endpoint."""
+def _translate_texts_individual(texts, source_lang, target_lang):
+    """Translate texts one by one; fallback when a block loses line breaks."""
     from urllib.parse import quote, urlencode
     src = str(source_lang or '').split('-')[0].lower() or 'auto'
     dst = str(target_lang or '').split('-')[0].lower() or 'en'
@@ -2297,87 +1890,218 @@ def _translate_subtitle_cues(texts, source_lang, target_lang):
     return translated
 
 
-def _distribute_words(words, sources):
-    """Split translated words over the source cues, by source text length.
+def _translate_subtitle_cues(texts, source_lang, target_lang):
+    """Translate caption units with surrounding context.
 
-    Every word is kept: the pieces concatenated give the whole translation.
-    A split point that lands near punctuation snaps to it, so a cue does not
-    end in the middle of a phrase. Falls back to the source strings when the
-    translation is shorter than the number of cues.
+    Units are sent as newline separated blocks so Google sees the whole
+    sentence and keeps each unit on its own line; separate blocks run in
+    parallel. A block whose answer loses the line split is retried unit by
+    unit, so the mapping back to cues is never guessed.
     """
-    import re
-    if len(words) < len(sources):
-        return list(sources)
-    total = sum(len(source) for source in sources) or 1
-    out = []
-    pos = 0
-    acc = 0
-    remaining = len(sources)
-    for source in sources:
-        remaining -= 1
-        acc += len(source)
-        if remaining == 0:
-            target = len(words)
+    from urllib.parse import quote, urlencode
+    src = str(source_lang or '').split('-')[0].lower() or 'auto'
+    dst = str(target_lang or '').split('-')[0].lower() or 'en'
+    if not texts:
+        return []
+    endpoint = ('https://translate.googleapis.com/translate_a/single'
+                '?client=gtx&sl={}&tl={}&dt=t'.format(quote(src), quote(dst)))
+    headers = {
+        'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                       'AppleWebKit/537.36 (KHTML, like Gecko) '
+                       'Chrome/131.0.0.0 Safari/537.36'),
+        'Content-Type': 'application/x-www-form-urlencoded',
+    }
+    blocks = []
+    current = []
+    size = 0
+    for text in texts:
+        if current and (size + len(text) > 700 or len(current) >= 12):
+            blocks.append(current)
+            current = []
+            size = 0
+        current.append(text)
+        size += len(text) + 1
+    if current:
+        blocks.append(current)
+
+    session = _api_session()
+
+    def run(block):
+        try:
+            body = urlencode({'q': '\n'.join(block)}).encode('utf-8')
+            resp = session.post(endpoint, data=body, headers=headers, timeout=15)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            if not isinstance(data, list) or not data:
+                return None
+            out = ''.join(str(seg[0] or '') for seg in (data[0] or [])
+                          if isinstance(seg, list) and seg)
+            lines = out.replace('\r', '').split('\n')
+            if len(lines) == len(block):
+                return lines
+        except Exception as exc:
+            _log('subtitle translate block failed: {}'.format(str(exc)[:100]),
+                 xbmc.LOGWARNING)
+        return None
+
+    if len(blocks) == 1:
+        results = [run(blocks[0])]
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        try:
+            with ThreadPoolExecutor(max_workers=min(4, len(blocks))) as pool:
+                results = list(pool.map(run, blocks))
+        except Exception:
+            results = [None] * len(blocks)
+    translated = []
+    for block, lines in zip(blocks, results):
+        if lines is None:
+            translated.extend(_translate_texts_individual(block, source_lang, target_lang))
         else:
-            target = int(round(len(words) * acc / total))
-        max_end = len(words) - remaining
-        target = max(pos + 1, min(target, max_end))
-        if remaining:
-            best = None
-            for candidate in range(max(pos + 1, target - 2),
-                                   min(max_end - 1, target + 2) + 1):
-                if re.search(r'(\.\.\.|[.!?\u2026,;:])["\u201d\u2019\']?$',
-                             words[candidate - 1]):
-                    if best is None or abs(candidate - target) < abs(best - target):
-                        best = candidate
-            if best is not None:
-                target = best
-        out.append(' '.join(words[pos:target]))
-        pos = target
-    return out
+            translated.extend(lines)
+    return translated
 
 
 def _translate_vtt_text(text, source_lang, target_lang):
+    import re as _re
     from html import unescape
-    header, parsed = _parse_vtt_cues(text)
-    cues = _line_cues(parsed)
-    if not cues:
-        return text
-    groups = []
-    current = []
-    current_len = 0
+    raw = str(text or '').lstrip('\ufeff')
+    blocks = _re.split(r'(?:\r?\n){2,}', raw.strip('\r\n '))
+    cues = []
+    header = []
+    prev_last = ''
+    for block in blocks:
+        lines = block.splitlines()
+        timing = next((i for i, line in enumerate(lines) if '-->' in line), None)
+        if timing is None:
+            if not cues and not header:
+                head = [ln for ln in lines if ln.strip()]
+                if head:
+                    header = head
+            continue
+        timing_line, duration = _vtt_timing(lines[timing])
+        if not timing_line or duration <= 0.05:
+            continue
+        parts = []
+        for line in lines[timing + 1:]:
+            if not line.strip():
+                continue
+            value = _clean_caption_line(line)
+            if value and (not parts or parts[-1] != value):
+                parts.append(value)
+        if prev_last and parts and parts[0] == prev_last:
+            parts = parts[1:]
+        if not parts:
+            continue
+        prev_last = parts[-1]
+        try:
+            start = _vtt_seconds(timing_line.split('-->', 1)[0].strip())
+        except Exception:
+            start = 0.0
+        cues.append({'timing': timing_line, 'start': start,
+                     'end': start + duration, 'lines': parts})
+
+    def starts_lower(value):
+        return bool(_re.match(r'[a-z\u00df-\u00ff\u0100-\u024f]', value or ''))
+
+    def ends_terminal(value):
+        return bool(_re.search(r'[.!?]["\u201d\u2019\']?\s*$', value or ''))
+
+    units = []
+    for cue_index, cue in enumerate(cues):
+        joined = False
+        if units:
+            previous = units[-1]
+            last_cue = cues[previous['cue_indices'][-1]]
+            last_line = last_cue['lines'][-1]
+            gap = cue['start'] - last_cue['end']
+            starts_lower_now = starts_lower(cue['lines'][0])
+            previous_open = ((not ends_terminal(last_line))
+                             or last_line.endswith('...'))
+            previous_continues = (bool(_re.search(r'[,;:\-\u2013\u2014]$', last_line))
+                                  or last_line.endswith('...'))
+            if (gap <= 6.0
+                    and (starts_lower_now
+                         or (gap <= 1.5 and previous_open and previous_continues))):
+                previous['cue_indices'].append(cue_index)
+                joined = True
+        if not joined:
+            units.append({'cue_indices': [cue_index]})
+
+    unit_texts = []
+    for unit in units:
+        pieces = []
+        mapping = []
+        for cue_index in unit['cue_indices']:
+            for line_index, line in enumerate(cues[cue_index]['lines']):
+                pieces.append(line)
+                mapping.append((cue_index, line_index,
+                                max(1, len(line.split()))))
+        unit['text'] = ' '.join(pieces)
+        unit['mapping'] = mapping
+        unit_texts.append(unit['text'])
+
+    translated_units = _translate_subtitle_cues(unit_texts, source_lang, target_lang)
+
+    def split_by_weights(value, weights):
+        words = str(value or '').split()
+        count = len(weights)
+        if count <= 1:
+            return [' '.join(words)]
+        total = sum(weights) or count
+        if len(words) <= count:
+            return [' '.join(words)] + [''] * (count - 1)
+        pieces = []
+        start = 0
+        acc = 0
+        for index, weight in enumerate(weights):
+            acc += weight
+            if index == count - 1:
+                end = len(words)
+            else:
+                target = int(round(len(words) * acc / float(total)))
+                max_end = len(words) - (count - index - 1)
+                target = max(start + 1, min(target, max_end))
+                best = None
+                for candidate in range(max(start + 1, target - 2),
+                                       min(max_end - 1, target + 2) + 1):
+                    if _re.search(r'(\.\.\.|[.!?\u2026,;:])["\u201d\u2019\']?$',
+                                  words[candidate - 1]):
+                        if best is None or abs(candidate - target) < abs(best - target):
+                            best = candidate
+                end = best if best is not None else target
+                end = max(start + 1, min(end, max_end))
+            pieces.append(' '.join(words[start:end]))
+            start = end
+        return pieces
+
+    per_cue = [{} for _ in cues]
+    for unit, translated in zip(units, translated_units):
+        weights = [weight for _, _, weight in unit['mapping']]
+        pieces = split_by_weights(translated, weights)
+        for (cue_index, line_index, _), piece in zip(unit['mapping'], pieces):
+            cleaned = _clean_caption_line(unescape(str(piece or '').strip()))
+            if cleaned:
+                per_cue[cue_index][line_index] = cleaned
+
+    out = []
+    if header and any('WEBVTT' in ln.upper() for ln in header):
+        out.append('\n'.join(header))
+    else:
+        out.append('WEBVTT')
     for index, cue in enumerate(cues):
-        current.append(cue)
-        current_len += len(cue[1]) + 1
-        parts = cue[0].split(' --> ')
-        end = _tsec(parts[1]) if len(parts) == 2 else None
-        next_start = None
-        if index + 1 < len(cues):
-            nparts = cues[index + 1][0].split(' --> ')
-            next_start = _tsec(nparts[0]) if nparts else None
-        pause = ((next_start - end)
-                 if next_start is not None and end is not None else 0)
-        closed = cue[1].endswith(('.', '!', '?', '\u2026'))
-        if (closed or pause > 1.5 or current_len > 240
-                or index == len(cues) - 1):
-            groups.append(current)
-            current = []
-            current_len = 0
-    group_texts = [' '.join(cue[1] for cue in group) for group in groups]
-    translated = _translate_subtitle_cues(group_texts, source_lang, target_lang)
-    done = []
-    for group, source_text, result in zip(groups, group_texts, translated):
-        value = _strip_bracketed(unescape(str(result or '')))
-        words = value.split()
-        if not words or ' '.join(words) == source_text:
-            pieces = [cue[1] for cue in group]
+        mapped = per_cue[index]
+        if mapped:
+            lines_out = [mapped[li] for li in range(len(cue['lines']))
+                         if mapped.get(li)]
         else:
-            pieces = _distribute_words(words, [cue[1] for cue in group])
-        for cue, piece in zip(group, pieces):
-            done.append((cue[0], piece, []))
-    done = _split_long_cues(done, max_chars=100)
-    out = ['\n'.join(header) or 'WEBVTT'] + [
-        '{} align:center\n{}'.format(stamp, value) for stamp, value, _ in done]
+            lines_out = list(cue['lines'])
+        lines_out = [value for i, value in enumerate(lines_out)
+                     if value and (i == 0 or lines_out[i - 1] != value)]
+        if not lines_out:
+            continue
+        out.append(cue['timing'] + '\n' + '\n'.join(lines_out))
     return '\n\n'.join(out) + '\n'
 
 
@@ -2470,10 +2194,12 @@ def _probe_subtitle_track(url):
         else:
             ok = body.startswith(b'WEBVTT')
         if ok:
-            _store_probed_subs(url, _clean_vtt_payload(payload))
-        elif 'tlang=' in url and _translate_subtitle_fallback(url, status):
-            ok = True
-        else:
+            _store_probed_subs(url, payload)
+        elif 'tlang=' in url and 'fmt=ttml' not in url:
+            if (_warm_subtitle_translation(url, status)
+                    or _translate_subtitle_fallback(url, status)):
+                ok = True
+        if not ok:
             _log('subtitle probe: translated track unavailable (HTTP {}), '
                  'not listed'.format(status), xbmc.LOGWARNING,
                  always=True)
@@ -3055,79 +2781,6 @@ def _try_alt_trailer(video_id, title, year, tmdb_id, dbtype, season=None, exclud
     return data
 
 
-def _has_caption_tracks(data):
-    if not data:
-        return False
-    raw = data.get('caption_tracks')
-    if raw is not None:
-        return bool(raw)
-    return bool(data.get('captions'))
-
-
-def _has_included_pref(data):
-    """True when the video already includes a manual caption track in the
-    preferred subtitle language (nothing needs generating for it)."""
-    if not data:
-        return False
-    pref = (_preferred_subtitle_lang() or '').lower()
-    if not pref:
-        return False
-    raw = data.get('caption_tracks')
-    if raw is not None:
-        for track in raw:
-            if track.get('kind') == 'asr':
-                continue
-            lang = str(track.get('languageCode') or '').lower()
-            if lang == pref or lang.split('-')[0] == pref.split('-')[0]:
-                return True
-        return False
-    for cap in data.get('captions') or []:
-        lang = str(cap.get('lang') or '').lower()
-        if lang == pref or lang.split('-')[0] == pref.split('-')[0]:
-            return True
-    return False
-
-
-def _try_captioned_alt(current_vid, tmdb_id, dbtype, season=None):
-    """Bring only alternate trailers whose translation can be generated.
-
-    A candidate is accepted only when it has caption tracks and does NOT
-    already include a track in the preferred language (that one would be
-    shown as-is, with nothing to generate). >=1080p wins first. Returns
-    (video_id, data) or None.
-    """
-    try:
-        cands = _tmdb_alt_videos(tmdb_id, dbtype, season=season,
-                                 excluded={current_vid})
-    except Exception:
-        return None
-    evaluated = []
-    for vid in (cands or [])[:4]:
-        try:
-            alt = _extract_innertube_ios(vid)
-        except Exception:
-            continue
-        if not alt or not _has_caption_tracks(alt):
-            continue
-        if _has_included_pref(alt):
-            _log('Captioned alt {} skipped: preferred track already included'.format(vid))
-            continue
-        try:
-            ok, _bad = _check_urls_servable(alt)
-        except Exception:
-            ok = False
-        if not ok:
-            continue
-        evaluated.append((vid, alt, _max_video_height(alt)))
-    for min_height, tag in ((1080, '>=1080p'), (0, 'sub-1080p')):
-        for vid, alt, height in evaluated:
-            if height >= min_height:
-                _log('Captioned alt trailer selected ({}, generatable): {}'.format(
-                    tag, vid), xbmc.LOGWARNING, always=True)
-                return vid, alt
-    return None
-
-
 def _title_similar(show_low, result_low):
     """Return True when a YouTube result title plausibly belongs to the show we
     are looking for. The show's base name must appear in the result; this stops
@@ -3402,7 +3055,7 @@ def _fps_cache_store(video_id, format_id, fps):
         pass
 
 
-def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
+def _build_mpd(data, proxy_base='', video_id='', subs_base=None, captions=None):
     from collections import defaultdict
 
     if subs_base is None:
@@ -3468,6 +3121,17 @@ def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
     cap_height = int(picked.get('height') or 0) if picked else _max_res_height()
     target_height = cap_height
 
+    _all_formats = data.get('formats', []) or []
+
+    def _mp4_at_height(height):
+        """True when an H.264 or AV1 mp4 stream exists at this height."""
+        return any(
+            o.get('container') == 'mp4_dash'
+            and str(o.get('vcodec') or '').startswith(('avc', 'h264', 'av01'))
+            and o.get('height') == height
+            and (allow_hdr or not o.get('hdr'))
+            for o in _all_formats)
+
     def _is_video_codec(fmt):
         vc = fmt.get('vcodec', 'none')
         if vc == 'none':
@@ -3479,14 +3143,25 @@ def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
             return False
         if codec_pref == 'h264':
             return vc.startswith(('avc', 'h264'))
-        if codec_pref == 'vp9':
-            return vc.startswith('vp')
         if codec_pref == 'av1':
             return vc.startswith('av01')
+        if codec_pref == 'vp9':
+            if vc.startswith('vp'):
+                # VP9 is the heavy codec and stays last: at 4K, when the
+                # same height also has an mp4 (H.264/AV1) stream, use
+                # that and leave VP9 out.
+                if (fmt.get('height', 0) >= 2160
+                        and _mp4_at_height(fmt.get('height', 0))):
+                    return False
+                return True
+            # A chosen VP9 still yields to H.264/AV1 at 4K.
+            return (fmt.get('height', 0) >= 2160
+                    and vc.startswith(('avc', 'h264', 'av01')))
+        # Auto: H.264 first, then AV1, then VP9 last. AV1 is offered only
+        # above 1080p, where H.264 does not exist; at 4K it is preferred
+        # over VP9.
         if vc.startswith('av01'):
-            # Auto never picks AV1 (software decode on Windows is too slow);
-            # it is available through the codec setting or a manual pick.
-            return False
+            return fmt.get('height', 0) > 1080
         if not allow_vp9 and vc.startswith('vp') and not fmt.get('hdr'):
             return False
         return True
@@ -3522,7 +3197,11 @@ def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
             if hit:
                 exact = hit.get('fps')
         if not exact:
-            exact = _true_fps(probe['url'], declared=probe['fps'])
+            probe_index = probe.get('indexRange') or {}
+            exact = _true_fps(
+                probe['url'], declared=probe['fps'],
+                init_range=probe.get('initRange'),
+                after_index=probe_index.get('end'))
             if exact and video_id:
                 _fps_cache_store(video_id, probe.get('format_id'), exact)
         if exact and exact != probe['fps']:
@@ -3614,22 +3293,22 @@ def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
     # already covers, is a trap. The stream adapter takes the representation
     # with the lowest bandwidth, so a box that reports a VP9 decoder silently
     # switches to VP9 - and software VP9 on a weak 32 bit ARM box needs
-    # seconds for the first frame (measured: 8.8s instead of 0.25s). The
-    # webm group only earns its place above 1080p, where YouTube offers no
-    # H.264 at all.
+    # seconds for the first frame (measured: 8.8s instead of 0.25s). VP9 is
+    # the last choice: the mp4 group (H.264, then AV1) keeps the heights it
+    # covers, and at 4K AV1 beats VP9.
     mp4_video_heights = set()
     for fmt in groups.get('video/mp4', []):
         if (fmt.get('indexRange') and fmt.get('initRange')) \
                 or disc_results.get(id(fmt)):
             mp4_video_heights.add(fmt.get('height', 0))
-    if (codec_pref == 'auto' and not picked and mp4_video_heights
+    if (codec_pref in ('auto', 'vp9') and not picked and mp4_video_heights
             and groups.get('video/webm')):
         kept = [fmt for fmt in groups['video/webm']
                 if fmt.get('height', 0) not in mp4_video_heights]
         if len(kept) != len(groups['video/webm']):
             dropped = sorted({fmt.get('height', 0) for fmt in groups['video/webm']
                               if fmt.get('height', 0) in mp4_video_heights})
-            _log('VP9 dropped at {} - H.264 covers it'.format(dropped), always=True)
+            _log('VP9 dropped at {} - H.264/AV1 covers it'.format(dropped), always=True)
             groups['video/webm'] = kept
     _log('MPD video groups: {}'.format(', '.join(
         '{}={}'.format(g, sorted({f.get('height', 0) for f in fs}))
@@ -3683,7 +3362,8 @@ def _build_mpd(data, proxy_base='', video_id='', subs_base=None):
     if not written_sets:
         return None, {}
 
-    captions = _playback_captions(data)
+    if captions is None:
+        captions = _playback_captions(data)
     for index, track in enumerate(captions):
         url = fix_url(subs_base + track['url'])
         flag = 'yes' if track.get('default') else 'no'
@@ -3743,13 +3423,13 @@ def _check_urls_servable(data):
         audios = [fmt for fmt in formats
                   if fmt.get('container') == 'm4a_dash']
         picks = []
-        if videos:
-            picks.append(max(videos, key=lambda f: f.get('height', 0) or 0))
         if audios:
             picks.append(max(audios, key=lambda f: f.get('bitrate', 0) or 0))
+        if not picks and videos:
+            picks.append(max(videos, key=lambda f: f.get('height', 0) or 0))
         if not picks:
             return True, None
-        for fmt in picks:
+        def probe(fmt):
             url = fmt.get('url', '')
             size = fmt.get('filesize') or fmt.get('filesize_approx')
             if not size:
@@ -3757,18 +3437,28 @@ def _check_urls_servable(data):
                 if m:
                     size = int(m.group(1))
             if not size:
-                continue
+                return True, 206, fmt, 0, 0
             pos = int(size * 0.8)
-            h['Range'] = 'bytes={}-{}'.format(pos, pos)
+            headers = dict(_YT_HEADERS)
+            headers['Range'] = 'bytes={}-{}'.format(pos, pos)
             status = 0
             session = _upstream_session(url)
             for _ in range(2):
-                resp = session.get(url, headers=h, timeout=10)
+                resp = session.get(url, headers=headers, timeout=10)
                 status = resp.status_code
                 resp.close()
                 if status == 206:
                     break
-            if status != 206:
+            return status == 206, status, fmt, pos, size
+
+        if len(picks) == 1:
+            results = [probe(picks[0])]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(picks)) as pool:
+                results = list(pool.map(probe, picks))
+        for ok, status, fmt, pos, size in results:
+            if not ok:
                 _log('Format {} NOT fully servable (HTTP {} at byte {}/{})'.format(
                     fmt.get('format_id'), status, pos, size), xbmc.LOGWARNING)
                 return False, fmt.get('format_id')
@@ -4471,20 +4161,6 @@ def play_youtube(video_id, title=None, genre=None, year=None,
                 _log(err_msg, xbmc.LOGERROR)
                 raise Exception(err_msg)
 
-    # Trailer rule: bring only trailers whose translation can be generated.
-    # A clip with no caption tracks has nothing to translate from, so try the
-    # next TMDb trailer for the same title that has generatable captions.
-    if (data and tmdb_id and _subtitle_mode() != SUBTITLE_OFF
-            and not _detect_live_stream(data)
-            and not _has_caption_tracks(data)):
-        _cap_alt = _try_captioned_alt(video_id, tmdb_id, dbtype, season=season)
-        if _cap_alt:
-            _log('Trailer {} has no captions; switching to generatable '
-                 'captioned alternate {}'.format(video_id, _cap_alt[0]),
-                 xbmc.LOGWARNING, always=True)
-            video_id, data = _cap_alt
-            fresh = True
-
     if data and fresh and family_switched:
         # A fresh extraction succeeded only after the family switch: that is
         # evidence, so auto mode keeps using it from now on.
@@ -4671,7 +4347,8 @@ def play_youtube(video_id, title=None, genre=None, year=None,
         mpd, headers = None, {}
     else:
         mpd, headers = _build_mpd(
-            data, _stream_base, video_id, subs_base=proxy_base
+            data, _stream_base, video_id, subs_base=proxy_base,
+            captions=_subs
         ) if data else (None, {})
     _log('Startup: {:.2f}s from the play request to the stream, {} formats'.format(
         time.time() - _t_start, len((data or {}).get('formats', []))), always=True)
