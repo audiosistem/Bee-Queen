@@ -28,7 +28,8 @@ def _extract_video_id(url):
     if not url:
         return ''
     url = url.strip()
-    for pattern in (r'[?&]video_id=([\w-]{6,20})', r'[?&]v=([\w-]{6,20})',
+    for pattern in (r'[?&]video_id=([\w-]{6,20})', r'[?&]videoid=([\w-]{6,20})',
+                    r'[?&]v=([\w-]{6,20})',
                     r'youtu\.be/([\w-]{6,20})', r'watch/([\w-]{6,20})'):
         m = re.search(pattern, url)
         if m:
@@ -160,7 +161,8 @@ def _play(target_url, background):
             # window, otherwise Kodi opens VideoFullScreen (start-up race).
             for _ in range(30):
                 try:
-                    if xbmc.getCondVisibility('Window.IsVisible(Home.xml)'):
+                    if (xbmc.getCondVisibility('Window.IsVisible(Home.xml)') or
+                            xbmc.getCondVisibility('Window.IsVisible(MyVideoNav.xml)')):
                         break
                 except Exception:
                     break
@@ -184,6 +186,22 @@ def _read_tmdb_api_key():
         return m.group(1) if m else ''
     except Exception:
         return ''
+
+
+def _youtube_has_captions(video_id):
+    """True daca YouTube are subtitrari (orice limba) pentru video."""
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            'https://www.youtube.com/watch?v=' + video_id,
+            headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                                   'AppleWebKit/537.36 (KHTML, like Gecko) '
+                                   'Chrome/120 Safari/537.36',
+                     'Accept-Language': 'en-US,en;q=0.9'})
+        html = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', 'replace')
+        return '"captionTracks":[' in html
+    except Exception:
+        return False
 
 
 def _tmdb_trailer_video_id(tmdb_id, dbtype):
@@ -211,24 +229,34 @@ def _tmdb_trailer_video_id(tmdb_id, dbtype):
                 0 if v.get('official') else 1)
 
     results.sort(key=_rank)
-    return results[0].get('key') or ''
+    best = results[0].get('key') or ''
+    # regula: prefera un trailer care are subtitrari, ca sa poata fi tradus
+    for candidate in results[:3]:
+        video = candidate.get('key') or ''
+        if video and _youtube_has_captions(video):
+            return video
+    return best
 
 
 def main():
+    _main()
+
+
+def _main():
     params, positional = _parse_args(sys.argv[1:])
     url = params.get('url') or params.get('src') or (positional[0] if positional else '')
     url = (url or '').strip()
     if url == 'probe' or params.get('probe'):
         _probe(params)
         return
-    if not url:
-        _log('no url received, nothing to play', xbmc.LOGWARNING)
-        return
     tmdbquery = params.get('tmdbquery') or ''
     dbtype = (params.get('dbtype') or '').strip().lower()
     background = (params.get('bg') or '').strip().lower() in ('1', 'true', 'yes')
     m = re.search(r'tmdb_id=(\d+)', tmdbquery)
     tmdb_id = m.group(1) if m else (params.get('tmdbid') or params.get('tmdb_id') or '').strip()
+    tvshow_id = (params.get('tvshowid') or params.get('tvshow_id') or '').strip()
+    season = (params.get('season') or '').strip()
+    episode = (params.get('episode') or '').strip()
     if not tmdb_id:
         m = re.search(r'tmdb_id=(\d+)', url)
         if m:
@@ -237,6 +265,25 @@ def main():
         m = re.search(r'(?:dbtype|tmdb_type)=(\w+)', url)
         if m:
             dbtype = m.group(1).lower()
+    # Pentru episod/sezon, tmdbm vrea id-ul serialului, nu al episodului.
+    if dbtype in ('episode', 'season') and tvshow_id.isdigit():
+        tmdb_id = tvshow_id
+    if not url and not tmdb_id.isdigit():
+        # apel din meniul contextual global (orice addon video): citim itemul focusat
+        if params.get('ctx'):
+            url = (xbmc.getInfoLabel('ListItem.Trailer') or '').strip()
+            dbtype = (xbmc.getInfoLabel('ListItem.DBType') or '').strip().lower()
+            tmdb_id = (xbmc.getInfoLabel('ListItem.UniqueId(tmdb)') or '').strip()
+            tvshow_id = (xbmc.getInfoLabel('ListItem.UniqueId(tvshow.tmdb)') or '').strip()
+            season = (xbmc.getInfoLabel('ListItem.Season') or '').strip()
+            episode = (xbmc.getInfoLabel('ListItem.Episode') or '').strip()
+            if dbtype in ('episode', 'season') and tvshow_id.isdigit():
+                tmdb_id = tvshow_id
+            _log('ctx: url={!r} tmdb={} dbtype={} s{}e{}'.format(
+                url[:80], tmdb_id, dbtype, season, episode))
+        if not url and not tmdb_id.isdigit():
+            _log('no url received, nothing to play', xbmc.LOGWARNING)
+            return
 
     if url.startswith('plugin://tmdbm.trailers/'):
         _set_home_props(url, url, _extract_video_id(url))
@@ -247,10 +294,19 @@ def main():
 
     if not _has_addon('tmdbm.trailers'):
         _log('tmdbm.trailers missing, playing original url')
-        _set_home_props(url, url, _extract_video_id(url))
+        if url:
+            _set_home_props(url, url, _extract_video_id(url))
+            _play(url, background)
+        return
+
+    # Fisier local: subtitrarea vine din fisier, nu are ce traduce tmdbm.
+    if url and not url.startswith(('plugin://', 'http://', 'https://')):
+        _log('local trailer, playing as-is: {}'.format(url))
+        _set_home_props(url, url, '')
         _play(url, background)
         return
 
+    # cat timp se cauta trailerul: art-urile sunt gestionate de serviciu
     video_id = _extract_video_id(url)
     if not video_id and tmdb_id:
         video_id = _tmdb_trailer_video_id(tmdb_id, dbtype)
@@ -270,6 +326,10 @@ def main():
         built += '&tmdb_id={}'.format(tmdb_id)
     if dbtype in ('movie', 'tvshow', 'tv', 'season', 'episode'):
         built += '&dbtype={}'.format(dbtype)
+    if season.isdigit():
+        built += '&season={}'.format(season)
+    if episode.isdigit():
+        built += '&episode={}'.format(episode)
     _set_home_props(built, url, video_id)
     _log('playing via tmdbm.trailers: {}'.format(built))
     _prewarm_mpd(video_id)

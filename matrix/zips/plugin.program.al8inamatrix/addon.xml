@@ -1,4 +1,5 @@
-<addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.8" provider-name="AS">
+<?xml version='1.0' encoding='utf-8'?>
+<addon id="plugin.program.al8inamatrix" name="[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]" version="4.5.9" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -18,7 +19,7 @@
         <description lang="en">Al8inA Matrix Wizard -- "Forget the sky. There are no limits."</description>
         <platform>all</platform>
         <reuselanguageinvoker>false</reuselanguageinvoker>
-        <source></source>
+        <source />
         <news>
             4.5.1: Clear per-plugin caches (EPG index, video add-on caches) on startup and in Total Clean Up.
         </news>

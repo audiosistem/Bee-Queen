@@ -252,10 +252,9 @@ if CONFIG.get_setting('installed') == 'true':
         _safe('installed build check', installed_build_check)
     else:
         _skipped('installedcheck')
-    if _should_run('pvr'):
-        _safe('pvr install', install_pvr_simple)
-    else:
-        _skipped('pvr')
+    # PVR IPTV obligatoriu la prima deschidere dupa instalare (idempotent:
+    # iese imediat daca e deja instalat)
+    _safe('pvr install', install_pvr_simple)
 
 # 6. Build update check - delayed so it does not compete with Kodi's startup I/O
 if CONFIG.get_setting('buildname') and build_update_due():
