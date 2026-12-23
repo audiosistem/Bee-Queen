@@ -25,6 +25,7 @@ class Episodes:
 		self.items = []
 		self.append = self.items.append
 		self.current_date = get_datetime()
+		self.date_str = str(self.current_date)
 		self.adjust_hours = settings.date_offset()
 		self.meta_user_info = settings.metadata_user_info()
 		self.watched_indicators = settings.watched_indicators()
@@ -192,7 +193,7 @@ class Episodes:
 		return ''.join([title_string.upper(), seas_ep, ep_name])
 
 class Menu(Episodes):
-	def worker(self):
+	def build_episode_results(self):
 		with ThreadPoolExecutor(int(kodi_utils.get_setting('max_threads', '10'))) as tpe:
 			for i in enumerate(self.list, 1): tpe.submit(self.build_episode_content, *i)
 		if self.list_type.startswith('next_episode'): self._sort_next_episode()
@@ -203,7 +204,7 @@ class Menu(Episodes):
 	def run(self):
 		handle = int(kodi_utils.argv1())
 		params_get = self.params.get
-		view_type, content_type = 'view.episodes_lists', 'episodes'
+		worker, view_type, content_type = self.build_episode_results, 'view.episodes_lists', 'episodes'
 		sort_type, category = 'unsorted', ls(params_get('name'))
 		mode = params_get('mode')
 		func = next((i for key, i in {
@@ -215,16 +216,15 @@ class Menu(Episodes):
 			'anime_calendar': self._setup_anime_calendar
 		}.items() if key in mode), None)
 		if callable(func): func(params_get)
-		if self.list: kodi_utils.add_items(handle, self.worker())
+		if self.list: kodi_utils.add_items(handle, worker())
 		kodi_utils.set_category(handle, category)
 		kodi_utils.set_sort_method(handle, sort_type)
 		kodi_utils.set_content(handle, content_type)
 		kodi_utils.end_directory(handle, False)
 		kodi_utils.set_view_mode(view_type, content_type, self.is_widget)
 		if not self.is_widget and self.list_type == 'trakt_calendar' and self.calendar_focus_today:
-			current_date = str(self.current_date)
 			labels = enumerate((i[1].getProperty('pov_first_aired') for i in self.items), 1)
-			index = next((i for i, x in labels if x in current_date), None)
+			index = next((i for i, x in labels if x in self.date_str), None)
 		else: index = False
 		if index: kodi_utils.focus_index(index)
 
@@ -289,7 +289,7 @@ class Menu(Episodes):
 			if sort_key == 'pov_name': return title_key_function(function, self.ignore_articles)
 			return function
 		def aired_today(item):
-			return str(item.getProperty('pov_first_aired')) == str(self.current_date)
+			return item.getProperty('pov_first_aired') == self.date_str
 		sort_key, sort_direction = self.nextep_settings['sort_key'], self.nextep_settings['sort_direction']
 		sort_airing_today_to_top = self.nextep_settings['sort_airing_today_to_top']
 		self.items.sort(key=lambda k: func(k[1].getProperty(sort_key)), reverse=sort_direction)

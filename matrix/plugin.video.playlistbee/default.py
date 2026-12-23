@@ -71,6 +71,12 @@ def _migrate_old_data():
 _migrate_old_data()
 
 playlistsFile = os.path.join(addon_data_dir, "playLists.txt")
+if not os.path.isfile(playlistsFile):
+    try:
+        with open(playlistsFile, 'w') as _f:
+            _f.write("[]")
+    except Exception:
+        pass
 vDirectoriesFile = os.path.join(addon_data_dir, "virtual_directoriesLists.txt")
 tmpListFile = os.path.join(addon_data_dir, 'tempList.txt')
 # Favorites and Recently watched stay in userdata/addon_data (not removed by cleanups),
@@ -318,8 +324,8 @@ def Categories():
     # Meniu Recently watched
     AddDir("[COLOR deepskyblue][B]Recently watched[/B][/COLOR]", "recent", 80, RECENT_ICON)
 
-    # Manual EPG update
-    AddDir("[COLOR deepskyblue][B]Update EPG now[/B][/COLOR]", "epg", 91, os.path.join(iconsDir, "setting.png"), isFolder=False)
+    # Manual EPG update / EPG on-off (Yes/No)
+    AddDir("[COLOR deepskyblue][B]Update EPG now: {0}[/B][/COLOR]".format("Yes" if _epg_enabled() else "No"), "epg", 91, os.path.join(iconsDir, "setting.png"), isFolder=False)
 
 
     # Search menu
@@ -401,7 +407,7 @@ def Search():
                             found_items += 1
                 else:
                     subList = LoadM3u(url, cache)
-                    for channel in subList:
+                    for channel in _dedupe_channels(subList):
                         ch_name = channel.get("display_name", "")
                         if search_string.lower() in ch_name.lower():
                             chUrl = common.GetEncodeString(channel["url"])
@@ -515,6 +521,14 @@ def PlxCategory(url, cache):
 # - the first build runs in the background: the list shows immediately and
 #   the EPG appears by itself when ready; later it refreshes in the background
 # ---------------------------------------------------------------------------
+# EPG on/off setting ("Update EPG now" -> Yes/No). Missing value = Yes (old behavior).
+def _epg_enabled():
+    try:
+        return Addon.getSetting("epgEnabled").strip().lower() != "false"
+    except Exception:
+        return True
+
+
 # Default EPG: used automatically for any list that has no other EPG set
 DEFAULT_EPG_URL = "https://epgshare01.online/epgshare01/epg_ripper_ALL_SOURCES1.xml.gz"
 
@@ -706,7 +720,21 @@ def M3uHeaderEpg(m3u_url):
 
 
 def BuildFastEpg(epg_url, force=False):
+    if not _epg_enabled():
+        xbmc.log("[{0}] Fast EPG: disabled in settings, skipping".format(AddonID), 2)
+        return
     base, names_file, meta_file, lock = _epg_paths(epg_url)
+    if not force:
+        # index proaspat: nu are rost sa descarcam din nou 200+ MB
+        try:
+            with open(meta_file, 'r', encoding='utf-8') as f:
+                _m = json.load(f)
+            if (_m.get('v', 1) == EPG_INDEX_VERSION
+                    and time.time() - _m.get('built', 0) < EPG_REFRESH_HOURS * 3600):
+                xbmc.log("[{0}] Fast EPG: index is fresh, skipping the download".format(AddonID), 2)
+                return
+        except Exception:
+            pass
     if _epg_is_building(epg_url) and not force:
         xbmc.log("[{0}] Fast EPG: already downloading, not starting another download".format(AddonID), 2)
         return
@@ -730,7 +758,25 @@ def BuildFastEpg(epg_url, force=False):
     try:
         xbmc.log("[{0}] Fast EPG: starting download {1}".format(AddonID, epg_url), 2)
         if epg_url.startswith('http'):
-            resp = requests.get(epg_url, stream=True, timeout=(15, 60), headers=EPG_HEADERS)
+            # download only if the upstream file changed (ETag / Last-Modified)
+            hdrs = dict(EPG_HEADERS)
+            try:
+                with open(meta_file, 'r', encoding='utf-8') as f:
+                    _old = json.load(f)
+                if _old.get('etag'):
+                    hdrs['If-None-Match'] = _old['etag']
+                if _old.get('lastmod'):
+                    hdrs['If-Modified-Since'] = _old['lastmod']
+            except Exception:
+                pass
+            resp = requests.get(epg_url, stream=True, timeout=(15, 60), headers=hdrs)
+            if resp.status_code == 304:
+                xbmc.log("[{0}] Fast EPG: unchanged upstream (304), keeping the existing index".format(AddonID), 2)
+                with open(meta_file, 'w', encoding='utf-8') as f:
+                    json.dump({"built": now, "url": epg_url, "v": EPG_INDEX_VERSION,
+                               "etag": hdrs.get('If-None-Match', ''),
+                               "lastmod": hdrs.get('If-Modified-Since', '')}, f)
+                return
             xbmc.log("[{0}] Fast EPG: HTTP {1}, {2}, {3} bytes".format(
                 AddonID, resp.status_code, resp.headers.get('Content-Type', '?'), resp.headers.get('Content-Length', '?')), 2)
             resp.raise_for_status()
@@ -817,7 +863,9 @@ def BuildFastEpg(epg_url, force=False):
         os.replace(tmp, names_file)
 
         with open(meta_file, 'w', encoding='utf-8') as f:
-            json.dump({"built": now, "url": epg_url, "v": EPG_INDEX_VERSION}, f)
+            json.dump({"built": now, "url": epg_url, "v": EPG_INDEX_VERSION,
+                       "etag": (resp.headers.get('ETag', '') if resp is not None else ''),
+                       "lastmod": (resp.headers.get('Last-Modified', '') if resp is not None else '')}, f)
 
         # list of all channels in the EPG (ID + name), for checking / tvg-id
         try:
@@ -859,6 +907,8 @@ def BuildFastEpg(epg_url, force=False):
 
 
 def _epg_start_background(epg_url):
+    if not _epg_enabled():
+        return
     if _epg_is_building(epg_url):
         return
     xbmc.executebuiltin('RunPlugin({0}?mode=90&epg={1})'.format(sys.argv[0], urllib.parse.quote_plus(epg_url)))
@@ -916,7 +966,7 @@ class FastEpg(object):
         self.ok = False
         self.match = {}
         self.progs = {}
-        if not epg_url:
+        if not _epg_enabled() or not epg_url:
             return
 
         meta = _epg_meta(epg_url)
@@ -1103,9 +1153,19 @@ def _tmdb_list_kind(url, list_name=''):
     return None
 
 
-def _tmdb_list_lang(list_name=''):
-    """Search language from the list suffix (Movies DE -> de-DE ...)."""
-    m = re.search(r'\b(de|es|fr|it)\b\s*$', _tmdb_core_name(list_name))
+def _tmdb_list_lang(list_name='', url=''):
+    """Search language from the list suffix (Movies DE -> de-DE ...) or the URL.
+
+    La deschiderea unui grup, numele primit e grupul (ex. 'ES-ACTION'), nu
+    lista - de aceea se verifica si adresa (Movies_ES.m3u) si prefixul.
+    """
+    core = _tmdb_core_name(list_name)
+    m = re.search(r'\b(de|es|fr|it)\b\s*$', core)
+    if not m:
+        m = re.match(r'(de|es|fr|it)[\s\-_\.]', core)
+    if not m:
+        base = os.path.basename((url or '').split('?')[0]).lower()
+        m = re.search(r'(?:^|[_\-\s\.])(de|es|fr|it)(?:[_\-\s\.]|$)', base)
     if m:
         return {'de': 'de-DE', 'es': 'es-ES', 'fr': 'fr-FR', 'it': 'it-IT'}[m.group(1)]
     return 'en-US'
@@ -1204,7 +1264,7 @@ def _tmdb_helper_index():
                         "SELECT id, title, originaltitle, plot, rating, year, premiered, duration, tagline FROM %s" % table):
                     if not plot:
                         continue
-                    rec = {'plot': plot, 'rating': rating, 'year': year}
+                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': _id}
                     if premiered:
                         rec['premiered'] = premiered
                     if duration:
@@ -1223,7 +1283,7 @@ def _tmdb_helper_index():
                 show_t = shows.get(tid)
                 snum = seasons.get(sid)
                 if show_t and snum is not None and ep is not None and plot:
-                    rec = {'plot': plot, 'rating': rating, 'year': year}
+                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': tid}
                     if premiered:
                         rec['premiered'] = premiered
                     if duration:
@@ -1497,7 +1557,7 @@ def _tmdb_fetch_episode(show, season, episode, search_lang, cache):
             cache[skey] = srec
     rec = {'tvshowtitle': srec.get('tvshowtitle') or show, 'rating': srec.get('rating'),
            'year': srec.get('year'), 'backdrop': srec.get('backdrop'),
-           'genre': srec.get('genre'), 'studio': srec.get('studio')}
+           'genre': srec.get('genre'), 'studio': srec.get('studio'), 'tmdb_id': tid}
     if season is not None and episode is not None and tid:
         plot = ''
         epd = None
@@ -1547,6 +1607,9 @@ def _tmdb_background(kind, url, lang, group=-1):
     try:
         chList = LoadM3u(url, 0) or []
         if group is not None and group >= 0:
+            # doar grupul deschis: se termina repede si sinopsesele apar exact
+            # acolo unde se uita utilizatorul (restul grupurilor se completeaza
+            # cand sunt deschise)
             grouped = []
             gpos = {}
             if makeGroups:
@@ -1560,8 +1623,7 @@ def _tmdb_background(kind, url, lang, group=-1):
                     grouped.append([ch])
             else:
                 grouped = [[c] for c in chList]
-            if 0 <= group < len(grouped):
-                chList = grouped[group] + [c for i, g in enumerate(grouped) if i != group for c in g]
+            chList = grouped[group] if 0 <= group < len(grouped) else []
         for channel in chList:
             if not IsVodChannel(channel):
                 continue
@@ -1645,6 +1707,22 @@ def _tmdb_background(kind, url, lang, group=-1):
                 time.sleep(0.3)
         _tmdb_cache_save(cache)
         xbmc.log('[{0}] TMDB pairing: {1} new entries cached (kind={2})'.format(AddonID, n, kind), 2)
+        # daca utilizatorul e tot in lista, reincarca sa apara sinopsesele -
+        # doar cand s-a adaugat ceva nou si nu am reincarcat recent aceeasi lista
+        # (altfel reincarcarea reporneste completarea la infinit)
+        try:
+            folder = xbmc.getInfoLabel('Container.FolderPath') or ''
+            if n and folder.startswith('plugin://{0}'.format(AddonID)) \
+                    and xbmc.getCondVisibility('System.IdleTime(5)'):
+                home = xbmcgui.Window(10000)
+                key = 'playlistbee.autorefresh.{0}'.format(
+                    hashlib.md5(folder.encode('utf-8')).hexdigest()[:12])
+                last = home.getProperty(key) or ''
+                if not last or time.time() - float(last) > 60:
+                    home.setProperty(key, str(time.time()))
+                    xbmc.executebuiltin('Container.Refresh()')
+        except Exception:
+            pass
     except Exception as ex:
         xbmc.log('[{0}] TMDB pairing background failed: {1}'.format(AddonID, ex), 3)
     finally:
@@ -1675,12 +1753,34 @@ def IsVodChannel(channel):
     return bool(_SE_RE.search(dn) or re.search(r'[\s\-\(\.](?:19|20)\d{2}\)?(?:[\s\.\-].*)?$', dn))
 
 
+def _dedupe_channels(chList):
+    """Un singur rand per post TV.
+
+    Lista IPTV are mai multe locatii pentru acelasi canal (acelasi nume, grup
+    diferit doar prin URL). Pastram prima intrare pentru afisare; failover-ul
+    le gaseste in continuare pe toate in lista bruta (LoadM3u).
+    """
+    seen = set()
+    out = []
+    for channel in chList or []:
+        if IsVodChannel(channel):
+            out.append(channel)
+            continue
+        key = (_norm_channel_name(channel.get("display_name", "")),
+               (channel.get("group_title") or "").strip().lower())
+        if key[0] and key in seen:
+            continue
+        seen.add(key)
+        out.append(channel)
+    return out
+
+
 def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
     meta = None
 
-    chList = LoadM3u(url, cache)
+    chList = _dedupe_channels(LoadM3u(url, cache))
     tmdb_kind = _tmdb_list_kind(url, globals().get('name') or '') if (mode == 2 or mode == 10) else None
-    tmdb_lang = _tmdb_list_lang(globals().get('name') or '') if tmdb_kind else ''
+    tmdb_lang = _tmdb_list_lang(globals().get('name') or '', url) if tmdb_kind else ''
     if tmdb_kind:
         # Movies/TV containers unlock the content-gated views (e.g. the
         # TriPanel, view 55, whose list is only visible for
@@ -1695,17 +1795,21 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
         except Exception:
             pass
     fastEpg = None
-    if (mode == 2 or mode == 10) and not epg:
+    _use_epg = _epg_enabled()
+    if not _use_epg:
+        epg = ''
+    # EPG doar pentru canale IPTV: listele pur VOD (filme/seriale) nu il ating deloc
+    _live_only = [c for c in chList if not IsVodChannel(c)] if (mode == 2 or mode == 10) else []
+    if _use_epg and (mode == 2 or mode == 10) and not epg and _live_only:
         # order: the list's EPG -> #EXTM3U url-tvg="..." -> default EPG (epgshare01 ALL_SOURCES1)
         epg = M3uHeaderEpg(url) or DEFAULT_EPG_URL
-    if (mode == 2 or mode == 10) and epg is not None and epg != '':
+    if _use_epg and (mode == 2 or mode == 10) and epg is not None and epg != '':
         # the EPG is not needed at group level; it is loaded only when channels are shown
         if not makeGroups or mode == 10:
             list_name = globals().get('name') or ''  # list name from the plugin parameters
             list_label = CleanName(list_name).strip('[]') if mode == 2 else ''
-            live_only = [c for c in chList if not IsVodChannel(c)]  # movies/series have no EPG
-            if live_only:
-                fastEpg = FastEpg(epg, live_only, list_key=url, list_label=list_label)
+            if _live_only:
+                fastEpg = FastEpg(epg, _live_only, list_key=url, list_label=list_label)
 
 
     groupChannels = []
@@ -1775,17 +1879,34 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
                 if logos is not None and logos != '' and image != "" and not image.startswith('http'):
                     image = logos + image
                 tmdb_info = None
+                tmdb_id = ''
+                tmdb_dbtype = ''
+                tmdb_season = ''
+                tmdb_episode = ''
                 if tmdb_kind and IsVodChannel(channel):
                     rec = _tmdb_lookup(channel, tmdb_kind)
                     if rec:
                         tmdb_info = _tmdb_info_labels(rec, tmdb_kind, channel)
+                        tmdb_id = str(rec.get('tmdb_id') or '')
+                        if tmdb_kind == 'movie':
+                            tmdb_dbtype = 'movie'
+                        else:
+                            _show, _season, _episode = _tmdb_parse_episode(channel.get('display_name') or '')
+                            if _season is not None and _episode is not None:
+                                tmdb_dbtype = 'episode'
+                                tmdb_season = str(_season)
+                                tmdb_episode = str(_episode)
+                            else:
+                                tmdb_dbtype = 'tvshow'
                         if tmdb_info.get('plot') and not now_next:
                             plot = tmdb_info['plot']
                         if not fanart and rec.get('backdrop'):
                             fanart = rec['backdrop']
                         if tmdb_info.get('rating') and not epg_label2:
                             epg_label2 = 'TMDB %.1f' % tmdb_info['rating']
-                AddDir(name, chUrl, 3, image, epg=epg, index=-1, isFolder=False, IsPlayable=True, plot=plot, fanart=fanart, listurl=url, label2=epg_label2, info=tmdb_info)
+                AddDir(name, chUrl, 3, image, epg=epg, index=-1, isFolder=False, IsPlayable=True, plot=plot, fanart=fanart, listurl=url, label2=epg_label2, info=tmdb_info,
+                       tmdbid=tmdb_id, tmdbquery=(channel.get('display_name') or '') if tmdb_kind else '',
+                       dbtype=tmdb_dbtype, season=tmdb_season, episode=tmdb_episode)
 
 
     if tmdb_kind:
@@ -1831,21 +1952,94 @@ def DismissPlaybackError(seconds=12):
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _stream_watcher_active():
+    """StreamWatcher preia reconectarea doar daca merita: e instalat impreuna cu
+    TMDbHelper (cerinta build-ului) si e configurat sa monitorizeze playlistbee."""
+    try:
+        if not xbmc.getCondVisibility('System.AddonIsEnabled(script.stream.watcher)'):
+            return False
+        if not xbmc.getCondVisibility('System.AddonIsEnabled(plugin.video.themoviedb.helper)'):
+            return False
+        watcher = xbmcaddon.Addon('script.stream.watcher')
+        if (watcher.getSetting('enabled') or 'true').strip().lower() != 'true':
+            return False
+        mode = (watcher.getSetting('monitor_mode') or '0').strip()
+        listed = []
+        for i in range(0, 11):
+            raw = watcher.getSetting(
+                'monitored_plugins' if i == 0 else 'monitored_plugin_{0}'.format(i)) or ''
+            listed += [t.strip('"\' ').lower() for t in re.split(r'[\s,;|]+', raw) if t.strip()]
+        matched = any(entry in ('plugin.video.playlistbee', 'playlistbee') for entry in listed)
+        if mode == '0':
+            return True
+        if mode == '1':
+            return matched
+        if mode == '2':
+            return not matched
+        if mode in ('3', '4'):
+            return False   # doar fluxuri directe / doar PVR
+        low = mode.lower()  # valoarea poate veni ca text, nu ca indice
+        if 'pvr' in low or 'direct' in low:
+            return False
+        if 'mai pu' in low or 'except' in low:
+            return not matched
+        if 'numai plugin' in low or 'doar plugin' in low or 'din lista' in low:
+            return matched
+        return True
+    except Exception:
+        return True
+
+
+def _plugin_replay_url(plugin_url, skipurl='', addr_try=0, moves=0):
+    """URL-ul pluginului cu starea reconectarii in parametri (persista intre procese)."""
+    try:
+        parts = urllib.parse.urlsplit(plugin_url)
+        query = dict(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
+        query.pop('skipurl', None)
+        if skipurl:
+            query['skipurl'] = skipurl
+        query['addr_try'] = str(int(addr_try))
+        query['moves'] = str(int(moves))
+        query['reconn'] = '1'
+        return urllib.parse.urlunsplit(
+            (parts.scheme, parts.netloc, parts.path,
+             urllib.parse.urlencode(query), parts.fragment))
+    except Exception:
+        return ''
+
+
+def _self_plugin_url():
+    """URL-ul cu care a fost pornit pluginul acum (pentru replay)."""
+    try:
+        return sys.argv[0] + (sys.argv[2] or '')
+    except Exception:
+        return ''
+
 
 class StreamMonitor(xbmc.Player):
     """Restarts the stream when it drops (error / unexpected end).
     A manual Stop never triggers a reconnect, and a finished movie is not replayed."""
 
     STABLE_SECONDS = 60      # after this much stable playback the retry counter is reset
+    FAILOVER_MOVES = 2       # cate mutari pe alta locatie se fac (lista are de obicei 3 locatii)
 
-    def __init__(self, url, name, iconimage):
+    def __init__(self, url, name, iconimage, candidates=None, plugin_url='',
+                 origin_url='', addr_try=0, moves=0):
         super(StreamMonitor, self).__init__()
         self.stream_url = url
         self.stream_name = name
         self.stream_icon = iconimage
+        # In lista acelasi canal TV are mai multe locatii: dupa maxim 3
+        # incercari pe aceeasi adresa trecem la urmatoarea.
+        self.candidates = [u for u in (candidates or []) if u and u != url]
+        self.tried = set([url])
+        self.plugin_url = plugin_url      # invocarea pluginului, pentru replay
+        self.origin_url = origin_url or url  # adresa din lista (fara redirect)
+        self.addr_try = addr_try          # incercari pe adresa curenta (din URL)
+        self.moves = moves               # mutari pe alta locatie (din URL)
         self.is_running = True
         self.retry_count = 0
-        self.max_retries = 5
+        self.max_retries = 3
         self.vod_done = False     # set when a movie/episode was watched to the end
         self.last_pos = 0         # last known position (VOD), used to resume after a drop
         self.last_total = 0       # last known duration (VOD)
@@ -1894,22 +2088,74 @@ class StreamMonitor(xbmc.Player):
             return
         self.handle_reconnect()
 
+    def _next_address(self):
+        """Urmatoarea locatie a aceluiasi canal care raspunde, sau '' daca nu mai e niciuna."""
+        for candidate in self.candidates:
+            if candidate in self.tried:
+                continue
+            self.tried.add(candidate)
+            if _probe_stream(candidate):
+                return candidate
+        return ''
+
+    def _connection_lost(self):
+        try:
+            xbmcgui.Dialog().notification(AddonName, "Connection lost: {0}".format(self.stream_name),
+                                           xbmcgui.NOTIFICATION_ERROR, 6000)
+        except Exception:
+            pass
+        self.is_running = False
+
+    def _reconnect_via_plugin(self):
+        """Reia redarea prin URL-ul pluginului: re-rezolvare si token proaspat.
+
+        Dupa 3 incercari pe aceeasi adresa se trece la urmatoarea locatie din
+        lista. Starea se transmite prin URL, deci continua si in procesul nou
+        pornit de Kodi la replay.
+        """
+        if not self.plugin_url or self.is_vod:
+            return False
+        if self.av_started > 0 and time.time() - self.av_started > self.STABLE_SECONDS:
+            self.addr_try = 0   # a mers bine o vreme: o noua cadere incepe de la zero
+            self.moves = 0
+        addr_try = self.addr_try + 1
+        moves = self.moves
+        skip = ''
+        if addr_try > self.max_retries:
+            if moves >= self.FAILOVER_MOVES:
+                self._connection_lost()
+                return True
+            moves += 1
+            addr_try = 1
+            skip = self.origin_url
+        replay = _plugin_replay_url(self.plugin_url, skipurl=skip,
+                                    addr_try=addr_try, moves=moves)
+        if not replay:
+            return False
+        xbmc.log("[{0}] Reconectare prin plugin (incercare {1}, mutare {2}): {3}".format(
+            AddonID, addr_try, moves, replay), 2)
+        xbmc.Monitor().waitForAbort(2)
+        if self.user_stopped or not self.is_running or not self.is_current() or self.isPlaying():
+            return True
+        self.dropped = True
+        self.is_running = False   # procesul nou pornit de Kodi preia controlul
+        xbmc.executebuiltin('PlayMedia("{0}")'.format(replay.replace('"', '\\"')))
+        return True
+
     def handle_reconnect(self):
         if not self.is_running or self.user_stopped or not self.is_current():
+            return
+        if self.reconnecting:
             return
         # A drop/error just happened: Kodi may pop "Playback failed" - close it
         # automatically (short burst) so the user never has to press OK, whichever
         # side (this monitor or Stream Watcher) performs the reconnect.
         DismissPlaybackError(seconds=15)
-        # Stream Watcher (global service) owns reconnects when installed: it re-resolves
-        # the plugin URL (fresh token) instead of replaying this captured URL, and two
-        # reconnectors racing made the server refuse both. Delegate and retire this
-        # monitor; the PlayUrl loop notices dropped + not running and ends cleanly.
-        try:
-            _watcher_on = xbmc.getCondVisibility('System.AddonIsEnabled(script.stream.watcher)')
-        except Exception:
-            _watcher_on = False
-        if _watcher_on:
+        # Stream Watcher (global service) owns reconnects when it is installed
+        # together with TMDbHelper and monitors playlistbee: it re-resolves the
+        # plugin URL (fresh token) and two reconnectors racing made the server
+        # refuse both. Otherwise this monitor is independent and does the job.
+        if _stream_watcher_active():
             self.dropped = True
             self.is_running = False
             return
@@ -1917,17 +2163,29 @@ class StreamMonitor(xbmc.Player):
         xbmc.Monitor().waitForAbort(1)
         if self.isPlaying():
             return
+        # Independent reconnect through the plugin URL (fresh resolve, next
+        # location after 3 tries) - state is carried in the URL between processes.
+        if self._reconnect_via_plugin():
+            return
         self.dropped = True
         # reset the counter only if the picture really started after the last attempt and played a while
         if self.av_started > self.attempt_started and time.time() - self.av_started > self.STABLE_SECONDS:
             self.retry_count = 0   # it played fine for a while, so this is a new drop
         if self.retry_count >= self.max_retries:
-            try:
-                xbmcgui.Dialog().notification(AddonName, "Connection lost: {0}".format(self.stream_name),
-                                               xbmcgui.NOTIFICATION_ERROR, 6000)
-            except Exception:
-                pass
-            return
+            # adresa nu mai raspunde dupa 3 incercari: trec la alta locatie
+            # identica din lista pentru acelasi canal TV
+            next_url = self._next_address()
+            if not next_url:
+                try:
+                    xbmcgui.Dialog().notification(AddonName, "Connection lost: {0}".format(self.stream_name),
+                                                   xbmcgui.NOTIFICATION_ERROR, 6000)
+                except Exception:
+                    pass
+                return
+            xbmc.log("[{0}] Alta adresa pentru {1} dupa {2} incercari: {3}".format(
+                AddonID, self.stream_name, self.max_retries, next_url), 2)
+            self.stream_url = next_url
+            self.retry_count = 0
         self.retry_count += 1
         self.reconnecting = True
         self.last_attempt = time.time()
@@ -2225,14 +2483,52 @@ def _failover_candidates(name, url, listurl=''):
     return cands[:12]
 
 
-def PlayUrl(name, url, iconimage=None, resume=0, listurl=''):
+def PlayTrailer(params):
+    """Trailer prin bridge: script.beeflix.trailer -> tmdbm.trailers (subtitrari traduse)."""
+    tmdbid = (params.get('tmdbid') or '').strip()
+    dbtype = (params.get('dbtype') or 'movie').strip() or 'movie'
+    season = (params.get('season') or '').strip()
+    episode = (params.get('episode') or '').strip()
+    query = (params.get('tmdbquery') or '').strip()
+    if not tmdbid.isdigit() and query:
+        # fara id in cache: cauta in TMDb dupa numele din lista
+        if dbtype == 'movie':
+            title, year = _tmdb_parse_movie(query)
+            data = _tmdb_get('/search/movie', {'query': title, 'year': year, 'language': 'en-US'})
+            hit = _tmdb_best((data or {}).get('results'), title, year)
+        else:
+            show, s, e = _tmdb_parse_episode(query)
+            data = _tmdb_get('/search/tv', {'query': show, 'language': 'en-US'})
+            hit = _tmdb_best((data or {}).get('results'), show, None)
+            if hit and not season and s is not None:
+                season = str(s)
+                episode = '' if e is None else str(e)
+        if hit:
+            tmdbid = str(hit.get('id') or '')
+            xbmc.log("[{0}] trailer: TMDb {1} -> {2} ({3})".format(AddonID, query, tmdbid, dbtype), xbmc.LOGINFO)
+    if not tmdbid.isdigit():
+        xbmcgui.Dialog().notification(AddonName, "Trailer: nu am gasit id-ul TMDb", xbmcgui.NOTIFICATION_WARNING, 4000)
+        return
+    if not xbmc.getCondVisibility('System.HasAddon(script.beeflix.trailer)'):
+        xbmcgui.Dialog().notification(AddonName, "Lipseste script.beeflix.trailer", xbmcgui.NOTIFICATION_WARNING, 4000)
+        return
+    cmd = ('RunScript(script.beeflix.trailer,url=,tmdbid={0},dbtype={1},season={2},episode={3},bg=0)'
+           .format(tmdbid, dbtype, season, episode))
+    xbmc.log("[{0}] trailer: {1}".format(AddonID, cmd), xbmc.LOGINFO)
+    xbmc.executebuiltin(cmd)
+
+
+def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_try=0, moves=0):
     # Failover: probe this address and same-channel alternatives before
     # resolving, so a dead address never reaches Kodi's player (which
-    # would show its "Playback failed" dialog).
+    # would show its "Playback failed" dialog). skipurl is the address
+    # StreamWatcher gave up on after its retries: try the next location.
     try:
         _cands = _failover_candidates(name, url, listurl)
     except Exception:
         _cands = [url]
+    if skipurl:
+        _cands = [c for c in _cands if c != skipurl] or [url]
     _winner = None
     _t0 = time.time()
     for _cand in _cands:
@@ -2273,7 +2569,13 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl=''):
     xbmcplugin.setResolvedUrl(int(sys.argv[1]), True, listitem)
 
     # The reconnect monitor is created BEFORE tracking, so it stays active during the whole playback
-    monitor = StreamMonitor(url, name, iconimage)
+    # Alternative addresses of the same channel (the list has several locations per channel)
+    # are handed over: after 3 retries on one address the monitor switches to the next.
+    monitor = StreamMonitor(url, name, iconimage,
+                            candidates=[c for c in _cands if c != _winner],
+                            plugin_url=_self_plugin_url(),
+                            origin_url=_winner,
+                            addr_try=addr_try, moves=moves)
     monitor.token = '{0}'.format(time.time())
     try:
         xbmcgui.Window(10000).setProperty('playlistbee.monitor', monitor.token)   # older monitors retire themselves
@@ -2311,7 +2613,8 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl=''):
 
 
 def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uuid='0', isFolder=True, IsPlayable=False,
-           background=None, cacheMin='0', plot="", fanart="", addToVdir=True, listurl='', label2='', info=None):
+           background=None, cacheMin='0', plot="", fanart="", addToVdir=True, listurl='', label2='', info=None,
+           tmdbid='', tmdbquery='', dbtype='', season='', episode=''):
     urlParams = {'name': name, 'url': url, 'mode': mode, 'iconimage': iconimage, 'logos': logos, 'epg': epg, 'cache': cacheMin, 'uuid': uuid}
     if listurl:
         urlParams['listurl'] = listurl
@@ -2328,6 +2631,11 @@ def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uu
         if labels.get('plot'):
             labels['plotoutline'] = labels['plot'][:140]
     liz.setInfo(type="Video", infoLabels=labels)
+    if tmdbid:
+        try:
+            liz.setUniqueIDs({'tmdb': tmdbid}, 'tmdb')
+        except Exception:
+            pass
     liz.setProperty("fanart_image", fanart)
     items = []
 
@@ -2355,6 +2663,9 @@ def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uu
         items = [
             (getLocaleString(30009), 'RunPlugin({0}?url={1}&mode=31&iconimage={2}&name={3}&uuid={4})'.format(sys.argv[0], urllib.parse.quote_plus(url), iconimage, name, uuid))
         ]
+        if tmdbid or tmdbquery:
+            items.append(("Trailer", 'RunPlugin({0}?mode=93&tmdbid={1}&tmdbquery={2}&dbtype={3}&season={4}&episode={5})'.format(
+                sys.argv[0], tmdbid, urllib.parse.quote_plus(tmdbquery), dbtype or 'movie', season, episode)))
 
     elif mode == 32:
         items = [
@@ -2704,7 +3015,16 @@ try:
         m3uCategory(url, logos, epg, cache, mode, index)
 
     elif mode == 3 or mode == 32:
-        PlayUrl(name, url, iconimage, listurl=params.get('listurl', ''))
+        try:
+            _addr_try = int(params.get('addr_try') or 0)
+        except (TypeError, ValueError):
+            _addr_try = 0
+        try:
+            _moves = int(params.get('moves') or 0)
+        except (TypeError, ValueError):
+            _moves = 0
+        PlayUrl(name, url, iconimage, listurl=params.get('listurl', ''),
+                skipurl=params.get('skipurl', ''), addr_try=_addr_try, moves=_moves)
 
     elif mode == 20:
         AddNewList()
@@ -2804,13 +3124,29 @@ try:
         ClearRecent()
 
     elif mode == 90:
-        BuildFastEpg(epg or DEFAULT_EPG_URL)
+        if _epg_enabled():
+            BuildFastEpg(epg or DEFAULT_EPG_URL)
 
     elif mode == 91:
-        BuildFastEpg(DEFAULT_EPG_URL, force=True)
+        # "Update EPG now" -> Yes/No: Yes = install/update EPG, No = work without EPG
+        _epg_now = _epg_enabled()
+        _choice = xbmcgui.Dialog().yesno(
+            "Update EPG now",
+            "EPG is currently: {0}\n\nYes = install and use EPG (update now)\nNo = work without EPG".format("Yes" if _epg_now else "No"),
+            nolabel="No", yeslabel="Yes")
+        if _choice:
+            Addon.setSetting("epgEnabled", "true")
+            BuildFastEpg(DEFAULT_EPG_URL, force=True)
+        else:
+            Addon.setSetting("epgEnabled", "false")
+            xbmcgui.Dialog().notification(AddonName, "EPG disabled. The addon works without EPG.", icon, 4000, False)
+        xbmc.executebuiltin("Container.Refresh()")
 
     elif mode == 92:
         _tmdb_background(params.get('kind', 'movie'), params.get('url', ''), params.get('lang', 'en-US'), int(params.get('group') or -1))
+
+    elif mode == 93:
+        PlayTrailer(params)
 
 except Exception as e:
     xbmc.log("[{0}] Fatal error in default.py: {1}".format(AddonID, str(e)), 4)

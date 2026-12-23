@@ -29,10 +29,10 @@ def call_trakt(path, params=None, data=None, method=None, with_auth=True, pagina
 			headers=headers,
 			timeout=timeout
 		)
-		if 'json' in response.headers.get('Content-Type', ''):
+		if not response.ok: raise Exception(f"{response.reason}, {response.url}")
+		if 'json' in response.headers.get('Content-Type', '') and bool(response.content):
 			result = response.json()
 		else: result = response.text
-		if not response.ok: raise Exception(f"{response.reason}, {response.url}")
 		if (sort_by := response.headers.get('X-Sort-By')) and (sort_how := response.headers.get('X-Sort-How')):
 #			result = sort_list(sort_by, sort_how, result, settings.ignore_articles())
 			if sort_how in ('asc',) and sort_by in ('added', 'released'):
@@ -210,25 +210,25 @@ def trakt_recommendations(mediatype, page):
 	url = {'path': '/recommendations/%s' % mediatype, 'params': params}
 	return trakt_cache.cache_trakt_object(call_trakt, string, url), 1
 
-def trakt_droplist(mediatype, page_no):
-	def _process(dummy):
-		hidden_data = _get_trakt_paginated_list(url)
-		if not hidden_data: return []
-		results = []
-		for i in hidden_data:
-			show_ids = i['show']['ids']
-			tmdb_id = show_ids.get('tmdb')
-			if not tmdb_id: continue
-			results.append({'title': i['show']['title'], 'show': {'ids': show_ids}})
-		return results
-	string = 'trakt_hidden_items_dropped'
-	url = {'path': '/users/hidden/dropped', 'params': {'type': 'show'}}
-	data = trakt_cache.cache_trakt_object(_process, string, url)
-	if page_no == 'all': return data
-	original_list = sort_for_article(data, 'title', settings.ignore_articles())
-	return original_list, 1
+def trakt_get_my_calendar(recently_aired, current_date):
+	start, finish = trakt_calendar_days(recently_aired, current_date)
+	string = 'trakt_get_my_calendar_%s_%s' % (start, finish)
+	url = {'path': '/calendars/my/shows/%s/%s' % (start, finish), 'params': {'extended': 'full'}}
+	return trakt_cache.cache_trakt_object(trakt_fetch_calendar, string, [url, True])
 
-def trakt_calendar_data(url, exclude_anime=False):
+def trakt_get_my_anime_calendar(current_date):
+	start, finish = trakt_calendar_days(False, current_date)
+	string = 'trakt_get_my_calendar_anime_%s_%s' % (start, finish)
+	url = {'path': '/calendars/my/shows/%s/%s' % (start, finish), 'params': {'genres': 'anime'}}
+	return trakt_cache.cache_trakt_object(trakt_fetch_calendar, string, [url, False])
+
+def trakt_anime_calendar(current_date):
+	start, finish = trakt_calendar_days(False, current_date)
+	string = 'trakt_anime_calendar_%s_%s' % (start, finish)
+	url = {'path': '/calendars/all/shows/%s/%s' % (start, finish), 'params': {'genres': 'anime'}, 'with_auth': False}
+	return cache_object(trakt_fetch_calendar, string, [url, False])
+
+def trakt_fetch_calendar(url, exclude_anime=False):
 	calendar_data = call_trakt(url)
 	if not calendar_data: return []
 	seen = set()
@@ -237,34 +237,16 @@ def trakt_calendar_data(url, exclude_anime=False):
 		try:
 			if i['episode']['season'] <= 0: continue
 			if exclude_anime and 'anime' in i['show']['genres']: continue
-			sort_title = '%s s%02d e%02d' % (i['show']['title'], i['episode']['season'], i['episode']['number'])
+			sort_title = f"{i['show']['title']} s{i['episode']['season']:02d} e{i['episode']['number']:02d}"
 			if sort_title not in seen and not seen.add(sort_title): results.append({
+				'sort_title': sort_title,
 				'first_aired': i['first_aired'],
 				'season': i['episode']['season'],
 				'episode': i['episode']['number'],
-				'sort_title': sort_title,
 				'show': {'ids': i['show']['ids']}
 			})
 		except: pass
 	return results
-
-def trakt_get_my_calendar(recently_aired, current_date):
-	start, finish = trakt_calendar_days(recently_aired, current_date)
-	string = 'trakt_get_my_calendar_%s_%s' % (start, finish)
-	url = {'path': '/calendars/my/shows/%s/%s' % (start, finish), 'params': {'extended': 'full'}}
-	return trakt_cache.cache_trakt_object(trakt_calendar_data, string, [url, True])
-
-def trakt_get_my_anime_calendar(current_date):
-	start, finish = trakt_calendar_days(False, current_date)
-	string = 'trakt_get_my_calendar_anime_%s_%s' % (start, finish)
-	url = {'path': '/calendars/my/shows/%s/%s' % (start, finish), 'params': {'genres': 'anime'}}
-	return trakt_cache.cache_trakt_object(trakt_calendar_data, string, [url, False])
-
-def trakt_anime_calendar(current_date):
-	start, finish = trakt_calendar_days(False, current_date)
-	string = 'trakt_anime_calendar_%s_%s' % (start, finish)
-	url = {'path': '/calendars/all/shows/%s/%s' % (start, finish), 'params': {'genres': 'anime'}, 'with_auth': False}
-	return cache_object(trakt_calendar_data, string, [url, False])
 
 def trakt_collection_lists(mediatype, param1):
 	data = trakt_fetch_collection_watchlist('collection', mediatype)
@@ -335,6 +317,27 @@ def trakt_fetch_collection_watchlist(list_type, mediatype):
 	else: collected_at = 'listed_at'
 	string = 'trakt_%s_%s' % (list_type, string_insert)
 	url = {'path': '/users/me/%s/%s' % (list_type, path_insert), 'params': {'extended': 'full'}}
+	return trakt_cache.cache_trakt_object(_process, string, url)
+
+def trakt_droplist(mediatype, page_no):
+	original_list = trakt_fetch_droplist()
+	original_list = sort_for_article(original_list, 'title', settings.ignore_articles())
+	if settings.paginate(): return paginate_list(original_list, page_no, settings.page_limit())
+	return original_list, 1
+
+def trakt_fetch_droplist():
+	def _process(dummy):
+		hidden_data = _get_trakt_paginated_list(url)
+		if not hidden_data: return []
+		results = []
+		for i in hidden_data:
+			show_ids = i['show']['ids']
+			tmdb_id = show_ids.get('tmdb')
+			if not tmdb_id: continue
+			results.append({'title': i['show']['title'], 'show': {'ids': show_ids}})
+		return results
+	string = 'trakt_hidden_items_dropped'
+	url = {'path': '/users/hidden/dropped', 'params': {'type': 'show'}}
 	return trakt_cache.cache_trakt_object(_process, string, url)
 
 def get_trakt_list_contents(list_type, list_id, user, slug):
@@ -436,9 +439,8 @@ def trakt_watched_unwatched(action, media, media_id, tvdb_id=0, season=None, epi
 		else: data = {'shows': [{'ids': {key: media_id}, 'seasons': [{'number': int(season)}]}]}#season
 	result = call_trakt(url, data=data)
 	success = result[result_key][success_key] > 0
-	if not success:
-		if media != 'movies' and tvdb_id != 0:
-			return trakt_watched_unwatched(action, media, tvdb_id, 0, season, episode, 'tvdb')
+	if not success and media != 'movies' and tvdb_id != 0:
+		return trakt_watched_unwatched(action, media, tvdb_id, 0, season, episode, 'tvdb')
 	return success
 
 def trakt_progress(action, media, media_id, percent, season=None, episode=None, resume_id=None, refresh=False):
@@ -466,7 +468,7 @@ def hide_unhide_trakt_items(action, mediatype, media_id, list_type):
 	kodi_utils.container_refresh()
 
 def trakt_get_hidden_items(list_type):
-	results = trakt_droplist('shows', 'all')
+	results = trakt_fetch_droplist()
 	return [i['show']['ids']['tmdb'] for i in results]
 
 def get_trakt_movie_id(item, movie_external_id):
@@ -491,15 +493,11 @@ def trakt_indicators_movies():
 	for item in items:
 		tmdb_id = item['movie']['ids'].get('tmdb')
 		if tmdb_id: insert_list.append(_build_movie_row(item, tmdb_id))
-		else: lookup_list.append(item)
-	if lookup_list:
-		from indexers.tmdb_api import movie_external_id
-		def _process_lookup(item):
-			tmdb_id = get_trakt_movie_id(item['movie']['ids'], movie_external_id)
-			return _build_movie_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
-		insert_list.extend([i for i in results if i is not None])
+		else: lookup_list.append(_build_movie_row(item, item['movie']['ids']))
 	trakt_cache.TraktCache().set_bulk_movie_watched(insert_list)
+	if not lookup_list: return
+	lookup_list_str = '\n'.join(map(str, lookup_list))
+	logger('', f"trakt_indicators_movies_lookup_list\n{lookup_list_str}")
 
 def trakt_indicators_tv():
 	url = {'path': '/sync/watched/shows', 'params': {'extended': 'progress'}}
@@ -520,19 +518,14 @@ def trakt_indicators_tv():
 	for item in items:
 		tmdb_id = item['show']['ids'].get('tmdb')
 		if tmdb_id: insert_list.extend(_build_episode_rows(item, tmdb_id))
-		else: lookup_list.append(item)
-	if lookup_list:
-		from indexers.tmdb_api import tvshow_external_id
-		def _process_lookup(item):
-			tmdb_id = get_trakt_tvshow_id(item['show']['ids'], tvshow_external_id)
-			return _build_episode_rows(item, tmdb_id) if tmdb_id else []
-		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
-		for sublist in results:
-			if sublist: insert_list.extend(sublist)
+		else: lookup_list.extend(_build_episode_rows(item, item['show']['ids']))
 	trakt_cache.TraktCache().set_bulk_tvshow_watched(insert_list)
+	if not lookup_list: return
+	lookup_list_str = '\n'.join(map(str, lookup_list))
+	logger('', f"trakt_indicators_tv_lookup_list\n{lookup_list_str}")
 
 def trakt_progress_movies(progress_info):
-	def _build_movie_row(item, tmdb_id):
+	def _build_progress_row(item, tmdb_id):
 		movie = item['movie']
 		p_str = str(round(item['progress'], 1))
 		return ('movie', str(tmdb_id), '', '', p_str, 0, item['paused_at'], item['id'], movie['title'])
@@ -540,47 +533,29 @@ def trakt_progress_movies(progress_info):
 	for item in progress_info:
 		if item['type'] != 'movie' or item['progress'] <= 1: continue
 		tmdb_id = item['movie']['ids'].get('tmdb')
-		if tmdb_id: insert_list.append(_build_movie_row(item, tmdb_id))
-		else: lookup_list.append(item)
-	if lookup_list:
-		from indexers.tmdb_api import movie_external_id
-		def _process_lookup(item):
-			tmdb_id = get_trakt_movie_id(item['movie']['ids'], movie_external_id)
-			return _build_movie_row(item, tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list)
-		insert_list.extend([i for i in results if i is not None])
+		if tmdb_id: insert_list.append(_build_progress_row(item, tmdb_id))
+		else: lookup_list.append(_build_progress_row(item, item['movie']['ids']))
 	trakt_cache.TraktCache().set_bulk_movie_progress(insert_list)
+	if not lookup_list: return
+	lookup_list_str = '\n'.join(map(str, lookup_list))
+	logger('', f"trakt_progress_movies_lookup_list\n{lookup_list_str}")
 
 def trakt_progress_tv(progress_info):
-	id_lookup_map, lookup_list = {}, {}
-	progress_items, insert_list = [], []
-	for item in progress_info:
-		if item['type'] != 'episode' or item['progress'] <= 1: continue
-		progress_items.append(item)
-		show, slug = item['show'], item['show']['ids']['slug']
-		if slug in id_lookup_map: continue
-		tmdb_id = show['ids'].get('tmdb')
-		if tmdb_id: id_lookup_map[slug] = tmdb_id
-		else: lookup_list[slug] = show
-	if lookup_list:
-		from indexers.tmdb_api import tvshow_external_id
-		def _process_lookup(show):
-			tmdb_id = get_trakt_tvshow_id(show['ids'], tvshow_external_id)
-			return (show['ids']['slug'], tmdb_id) if tmdb_id else None
-		with ThreadPoolExecutor() as tpe: results = tpe.map(_process_lookup, lookup_list.values())
-		for res in results:
-			if not res: continue
-			slug, tmdb_id = res
-			id_lookup_map[slug] = tmdb_id
-	for item in progress_items:
+	def _build_progress_row(item, tmdb_id):
 		show = item['show']
-		tmdb_id = id_lookup_map.get(show['ids']['slug'])
-		if not tmdb_id: continue
 		season, episode = item['episode']['season'], item['episode']['number']
-		if season < 1: continue
 		p_str = str(round(item['progress'], 1))
-		insert_list.append(('episode', str(tmdb_id), season, episode, p_str, 0, item['paused_at'], item['id'], show['title']))
+		return ('episode', str(tmdb_id), season, episode, p_str, 0, item['paused_at'], item['id'], show['title'])
+	insert_list, lookup_list = [], []
+	for item in progress_info:
+		if item['type'] != 'episode' or item['episode']['season'] < 1 or item['progress'] <= 1: continue
+		tmdb_id = item['show']['ids'].get('tmdb')
+		if tmdb_id: insert_list.append(_build_progress_row(item, tmdb_id))
+		else: lookup_list.append(_build_progress_row(item, item['show']['ids']))
 	trakt_cache.TraktCache().set_bulk_tvshow_progress(insert_list)
+	if not lookup_list: return
+	lookup_list_str = '\n'.join(map(str, lookup_list))
+	logger('', f"trakt_progress_tv_lookup_list\n{lookup_list_str}")
 
 def trakt_playback_progress():
 	url = '/sync/playback'

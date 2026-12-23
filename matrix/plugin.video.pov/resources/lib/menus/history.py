@@ -101,23 +101,26 @@ def build_multi_search(params):
 	from indexers.tmdb_api import tmdb_multi_search
 	from menus.movies import Movies
 	from menus.tvshows import TVShows
+	from menus.people import People
 	handle, is_widget = int(kodi_utils.argv1()), kodi_utils.external_browse()
 	max_threads = int(kodi_utils.get_setting('max_threads', '10'))
-	page = int(params.get('new_page', '1'))
-	mode, query = 'build_multi_search', params['query']
+	mode = 'build_multi_search'
+	query, page = params['query'], int(params.get('new_page', '1'))
 	results = tmdb_multi_search(quote(query), page)
 	process_list, total_pages = results['results'], results['total_pages']
 	with ThreadPoolExecutor(max_threads) as tpe:
-		movies, tvshows = Movies({}), TVShows({})
-		media_groups = {'movies': movies, 'tvshows': tvshows}
+		movies, tvshows, actors = Movies({}), TVShows({}), People()
+		media_groups = {'movies': movies, 'tvshows': tvshows, 'actors': actors}
 		for idx, media_obj in enumerate(process_list, 1):
 			if media_obj['media_type'] == 'movie':
 				tpe.submit(movies.build_movie_content, idx, media_obj)
 			elif media_obj['media_type'] == 'tv':
 				tpe.submit(tvshows.build_tvshow_content, idx, media_obj)
+			elif media_obj['media_type'] == 'person':
+				actors.build_person_content(idx, media_obj)
 	items = [x for i in media_groups.values() for x in i.items]
 	items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
-	content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if media_groups else 'files'
+	content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if items else 'files'
 	kodi_utils.add_items(handle, items)
 	if total_pages > page:
 		kodi_utils.add_dir(handle, {'mode': mode, 'query': query, 'new_page': page + 1}, nextpage_str)

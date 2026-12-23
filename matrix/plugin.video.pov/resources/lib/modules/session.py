@@ -1,7 +1,7 @@
 import ssl
 import time
 from threading import Lock
-import requests, urllib3
+import urllib3, requests
 from requests.adapters import HTTPAdapter, Retry
 
 ctx = ssl.create_default_context()

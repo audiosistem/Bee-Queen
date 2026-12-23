@@ -1266,7 +1266,7 @@ In addition to what livestreams allowed you to do, you can now,
       <fanart>fanart.png</fanart>
     </assets>
   </extension>
-</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.1.5" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
+</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.1.8" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.requests" version="2.22.0" />
@@ -1288,7 +1288,7 @@ In addition to what livestreams allowed you to do, you can now,
             <fanart>fanart.jpg</fanart>
         </assets>
   </extension>
-</addon><addon id="plugin.video.pov" version="6.12.04" name="POV" provider-name="kodifitzwell">
+</addon><addon id="plugin.video.pov" version="6.12.12" name="POV" provider-name="kodifitzwell">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0" />
 		<import addon="script.module.requests" />
@@ -1296,7 +1296,7 @@ In addition to what livestreams allowed you to do, you can now,
 	<extension point="xbmc.python.pluginsource" library="resources/lib/router.py">
 		<provides>video</provides>
 	</extension>
-	<extension point="xbmc.service" library="resources/lib/service.py" />
+	
 	<extension point="xbmc.python.module" library="lib/" />
 	<extension point="xbmc.addon.metadata">
 		<reuselanguageinvoker>true</reuselanguageinvoker>

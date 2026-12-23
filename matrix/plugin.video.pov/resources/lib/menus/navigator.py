@@ -186,7 +186,7 @@ class Navigator:
 		self._end_directory()
 
 	def search(self):
-		search_str, people_str, multi_str = ls(32450), ls(32507), 'Combined Movies/TV Shows (TMDb)'
+		search_str, people_str, multi_str = ls(32450), ls(32507), 'Combined Movies/TV Shows/People (TMDb)'
 		coll_str, s_n_ins = '%s %s (TMDb)' % (mov_str, ls(32499)), _in_str % (search_str.upper(), '')
 		self._add_item({'mode': 'search_history', 'action': 'movie',               'name': mov_str         }, 'search_movie.png' , s_n_ins)
 		self._add_item({'mode': 'search_history', 'action': 'tvshow',              'name': tv_str          }, 'search_tv.png'    , s_n_ins)

@@ -106,7 +106,7 @@ class Downloader:
 		self.final_name = None
 
 	def get_url_and_headers(self):
-		url = self.params_get('url')
+		url = self.params_get('url_dl') or self.params_get('url')
 		if url in (None, 'None', ''):
 			if 'meta' in self.action and 'pack_files' in self.params:
 				link = self.params_get('pack_files')['link']

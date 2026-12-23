@@ -16,6 +16,9 @@ LOG_PREFIX = '[beeflix-trailer-auto]'
 # Dupa ce un dialog se inchide, las redarea pornita de utilizator sa intre
 # inainte de a ma gandi din nou la trailer.
 _COOLDOWN = 15
+# Preloaderul de pornire (parcurgerea meniurilor + incalzirea cache-ului) e
+# dezactivat: Home se incarca singur, iar la final meniul din stanga se retrage.
+PRELOAD_WIDGETS = False
 
 
 def _log(msg, level=xbmc.LOGINFO):
@@ -142,6 +145,19 @@ def _tmdb_search_video(title, year, dbtype, content=''):
     """
     key = _read_tmdb_api_key()
     title = (title or '').strip()
+    year = (year or '').strip()
+    # numele din lista poate include anul / calitatea: "12 Strong (2018)" nu
+    # returneaza nimic pe TMDb, in timp ce "12 Strong" gaseste filmul
+    m = re.search(r'[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]\s*$', title)
+    if m:
+        if not year.isdigit():
+            year = m.group(1)
+        title = title[:m.start()].strip()
+    else:
+        m = re.search(r'[\s\-\.]+((?:19|20)\d{2})\s*$', title)
+        if m and year.isdigit() and year == m.group(1):
+            title = title[:m.start()].strip()
+    title = re.sub(r'\s*[\[\(](?:HD|FHD|UHD|4K|SD|RO|EN)\)?\]?\s*$', '', title, flags=re.I).strip()
     if not key or not title:
         return '', ''
     media = 'tv' if (str(dbtype).lower() in ('tvshow', 'tv', 'season', 'episode')
@@ -169,13 +185,44 @@ def _tmdb_search_video(title, year, dbtype, content=''):
     return '', ''
 
 
-def _warm_widget_paths(monitor):
-    """Pre-incarca in cache-ul TMDbHelper continutul widgeturilor de postere.
+def _resolve_info_tokens(text):
+    """Inlocuieste $INFO[...] / $ESCINFO[...] (si variantele URL-encodate)."""
+    import urllib.parse
+    for pattern in (r'\$INFO\[(.*?)\]', r'\$ESCINFO\[(.*?)\]',
+                    r'%24INFO%5B(.*?)%5D', r'%24ESCINFO%5B(.*?)%5D'):
+        text = re.sub(
+            pattern,
+            lambda m: xbmc.getInfoLabel(urllib.parse.unquote(m.group(1))),
+            text, flags=re.IGNORECASE)
+    return text
 
-    Focusarea rubricilor din meniu incarca doar widgetul activ la acel moment;
-    restul se incarca abia cand intri pe ele. Aici parcurgem adresele definite
-    in skinshortcuts-submenu-1 si le cerem pe rand prin JSON-RPC, fara sa
-    miscam focusul si fara sa deranjam utilizatorul.
+
+def _wait_for_slot(monitor, timeout=300):
+    """Asteapta sa nu ruleze video si sa nu fie input recent.
+
+    Intoarce False daca utilizatorul e activ prea mult timp (a preluat
+    controlul) sau daca redarea dureaza mai mult decat bugetul.
+    """
+    waited = 0
+    while not monitor.abortRequested():
+        if not xbmc.getCondVisibility('Player.HasVideo') \
+                and xbmc.getCondVisibility('System.IdleTime(2)'):
+            return True
+        if waited >= timeout:
+            return False
+        if monitor.waitForAbort(2):
+            return False
+        waited += 2
+    return False
+
+
+def _warm_widget_paths(monitor):
+    """Pre-incarca in fundal toate widgeturile definite in skin.
+
+    Preloaderul nu mai misca focusul: parcurge adresele din
+    script-skinshortcuts-includes.xml (widgetPath, widgetPath.1, ...), le
+    rezolva $INFO-urile si le deschide pe rand prin JSON-RPC. Addon-urile isi
+    umplu astfel cache-urile inca de la pornire, fara sa deranjeze utilizatorul.
     """
     import json as _json
     try:
@@ -197,50 +244,43 @@ def _warm_widget_paths(monitor):
         return
     urls = []
     seen = set()
-    warmed_groups = set()
-    for inc in root.iter('include'):
-        if inc.get('name') != 'skinshortcuts-submenu-1':
+    for prop in root.iter('property'):
+        name = (prop.get('name') or '').lower()
+        if not name.startswith('widgetpath'):
             continue
-        for item in inc.iter('item'):
-            group = ''
-            list_url = ''
-            for prop in item.findall('property'):
-                if prop.get('name') == 'group':
-                    group = (prop.text or '').strip()
-                elif prop.get('name') == 'list':
-                    list_url = (prop.text or '').strip().replace('&amp;', '&')
-            if group and group in warmed_groups:
-                continue
-            if 'plugin.video.themoviedb.helper' not in list_url:
-                continue
-            base = re.sub(r'[&?]reload=[^&]*', '', list_url)
-            if base in seen:
-                continue
-            seen.add(base)
-            if group:
-                warmed_groups.add(group)
-            # valoarea reala a parametrului reload, ca adresa sa fie identica
-            # cu cea pe care o deschide skinul (altfel cache-ul nu se potriveste)
-            list_url = list_url.replace(
-                '$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]',
-                _info('Window(Home).Property(TMDbHelper.Widgets.Reload)'))
-            urls.append(list_url)
-    _log('warm widgeturi: {} adrese TMDbHelper'.format(len(urls)))
+        value = _resolve_info_tokens(
+            (prop.text or '').strip().replace('&amp;', '&'))
+        if not value or '$' in value or value.lower().startswith(('activatewindow', 'playmedia')):
+            continue
+        if value in seen:
+            continue
+        seen.add(value)
+        urls.append(value)
+    _log('warm widgeturi: {} adrese de preincarcat'.format(len(urls)))
     for index, url in enumerate(urls):
         if monitor.abortRequested():
             return
-        if not xbmc.getCondVisibility('System.IdleTime(2)'):
-            _log('warm intrerupt de utilizator')
+        # click-ul de lansare a Kodi sau un trailer nu trebuie sa opreasca warm-ul:
+        # asteptam pana cand nimic nu mai ruleaza si nu mai e input recent
+        if not _wait_for_slot(monitor):
+            _log('warm oprit: utilizator activ la {}/{}'.format(index + 1, len(urls)))
             return
-        if xbmc.getCondVisibility('Player.HasVideo'):
-            return
+        # nu porni un plugin peste un dialog busy (ex. alt addon care incarca)
+        for _ in range(20):
+            if not xbmc.getCondVisibility(
+                    'Window.IsVisible(busydialog) | Window.IsVisible(busydialognocancel)'):
+                break
+            if monitor.waitForAbort(1):
+                return
         try:
             xbmc.executeJSONRPC(_json.dumps({
                 'jsonrpc': '2.0', 'method': 'Files.GetDirectory',
                 'params': {'directory': url, 'media': 'video'}, 'id': 1}))
-            _log('warm {}/{} ok'.format(index + 1, len(urls)))
+            _log('warm {}/{} ok: {}'.format(index + 1, len(urls), url[:90]))
         except Exception as exc:
             _log('warm {}/{} esuat: {}'.format(index + 1, len(urls), exc), xbmc.LOGWARNING)
+        if monitor.waitForAbort(1.5):
+            return
 
 
 def _preload_home_widgets(monitor):
@@ -345,42 +385,109 @@ def _preload_home_widgets(monitor):
         # Nu facem asta daca utilizatorul a preluat deja controlul.
         if (not interrupted and not monitor.abortRequested()
                 and xbmc.getSkinDir() != 'skin.bee.queen.silvo'):
-            try:
-                # asteapta lista de widgeturi stabilizata, ca o reincarcare sa
-                # nu scoata focusul din widgeturi si sa para ca meniul revine
-                for _ in range(12):
-                    if not xbmc.getCondVisibility('Container(993100).IsUpdating'):
-                        break
-                    if monitor.waitForAbort(0.5):
-                        break
-                pressed = 0
-                for _ in range(6):
-                    if (xbmc.getCondVisibility('ControlGroup(3000).HasFocus()')
-                            or not xbmc.getCondVisibility(
-                                'Control.HasFocus({})'.format(menu))):
-                        break  # focusul a plecat din meniu - gata
-                    xbmc.executebuiltin('Action(Right)')
-                    pressed += 1
-                    if monitor.waitForAbort(2.0):
-                        break
-                if xbmc.getCondVisibility('Control.HasFocus({})'.format(menu)):
-                    # inca in meniu: reincearca de pe primul item (widget deja incarcat)
-                    xbmc.executebuiltin('SetFocus({},0,absolute)'.format(menu))
-                    if monitor.waitForAbort(1.0):
-                        pass
-                    else:
-                        xbmc.executebuiltin('Action(Right)')
-                        pressed += 1
-                        monitor.waitForAbort(2.0)
-                _log('preload: intrare in widgeturi ({} comanda/zi), focus={}'.format(
-                    pressed, 'widgeturi' if (
-                        xbmc.getCondVisibility('ControlGroup(3000).HasFocus()')
-                        or not xbmc.getCondVisibility(
-                            'Control.HasFocus({})'.format(menu))) else 'NEREUSIT'))
-            except Exception as exc:
-                _log('preload: intrare in widgeturi esuata: {}'.format(exc), xbmc.LOGWARNING)
+            _retract_home_menu(monitor, menu)
     except Exception as exc:
         _log('preload widgeturi esuat: {}'.format(exc), xbmc.LOGWARNING)
+
+
+def _retract_home_menu(monitor, menu):
+    """Retrage meniul din stanga: muta focusul in zona de widgeturi.
+
+    Comanda "dreapta" din meniu intra in widgeturi: meniul se retrage si
+    widgeturile raman pe tot ecranul.
+    """
+    try:
+        # asteapta lista de widgeturi stabilizata, ca o reincarcare sa
+        # nu scoata focusul din widgeturi si sa para ca meniul revine
+        for _ in range(12):
+            if not xbmc.getCondVisibility('Container(993100).IsUpdating'):
+                break
+            if monitor.waitForAbort(0.5):
+                return
+        if not xbmc.getCondVisibility('Control.HasFocus({})'.format(menu)):
+            _log('retragere meniu sarita: focusul nu e pe meniu')
+            return
+        pressed = 0
+        for _ in range(6):
+            if (xbmc.getCondVisibility('ControlGroup(3000).HasFocus()')
+                    or not xbmc.getCondVisibility('Control.HasFocus({})'.format(menu))):
+                break  # focusul a plecat din meniu - gata
+            if not xbmc.getCondVisibility('System.IdleTime(1)'):
+                _log('retragere meniu intrerupta: utilizator activ')
+                return
+            xbmc.executebuiltin('Action(Right)')
+            pressed += 1
+            if monitor.waitForAbort(2.0):
+                return
+        if xbmc.getCondVisibility('Control.HasFocus({})'.format(menu)):
+            # inca in meniu: reincearca de pe primul item (widget deja incarcat)
+            xbmc.executebuiltin('SetFocus({},0,absolute)'.format(menu))
+            if monitor.waitForAbort(1.0):
+                return
+            xbmc.executebuiltin('Action(Right)')
+            pressed += 1
+            monitor.waitForAbort(2.0)
+        _log('retragere meniu: {} comanda/zi, focus={}'.format(
+            pressed, 'widgeturi' if (
+                xbmc.getCondVisibility('ControlGroup(3000).HasFocus()')
+                or not xbmc.getCondVisibility(
+                    'Control.HasFocus({})'.format(menu))) else 'NEREUSIT'))
+    except Exception as exc:
+        _log('retragere meniu esuata: {}'.format(exc), xbmc.LOGWARNING)
+
+
+def _retract_menu_after_startup(monitor):
+    """Dupa update si incarcarea completa, retrage meniul din stanga.
+
+    Preloaderul nu mai parcurge meniurile la pornire: Home se incarca in
+    ritmul lui, iar cand totul e gata (dialoguri inchise, widgeturi stabile)
+    intram in zona de widgeturi, ca meniul sa se retraga.
+    """
+    try:
+        if xbmc.getSkinDir() == 'skin.bee.queen.silvo':
+            return
+        menu = ''
+        for _ in range(120):
+            if monitor.abortRequested() or xbmc.getCondVisibility('Player.HasVideo'):
+                return
+            if xbmc.getCondVisibility('Window.IsVisible(Home)'):
+                for candidate in ('301', '900', '300', '50', '9000'):
+                    if xbmc.getInfoLabel(
+                            'Container({}).ListItem.Property(submenuVisibility)'.format(candidate)):
+                        menu = candidate
+                        break
+                if not menu:
+                    for candidate in ('301', '900', '300', '50', '9000'):
+                        if xbmc.getInfoLabel('Container({}).NumItems'.format(candidate)) not in ('', '0'):
+                            menu = candidate
+                            break
+            if menu:
+                break
+            if monitor.waitForAbort(1):
+                return
+        if not menu:
+            _log('retragere meniu sarita: meniul nu s-a incarcat')
+            return
+        # update-ul si incarcarea completa: fara dialoguri, widgeturi stabile
+        for _ in range(180):
+            if monitor.abortRequested() or xbmc.getCondVisibility('Player.HasVideo'):
+                return
+            busy = (xbmc.getCondVisibility('Window.IsVisible(busydialog)')
+                    or xbmc.getCondVisibility('Window.IsVisible(busydialognocancel)')
+                    or xbmc.getCondVisibility('Window.IsVisible(DialogProgressBG.xml)')
+                    or xbmc.getCondVisibility('System.HasActiveModalDialog'))
+            if (not busy
+                    and not xbmc.getCondVisibility('Container(993100).IsUpdating')
+                    and xbmc.getCondVisibility('System.IdleTime(2)')):
+                break
+            if monitor.waitForAbort(1):
+                return
+        else:
+            _log('retragere meniu sarita: incarcarea nu s-a terminat la timp')
+            return
+        _retract_home_menu(monitor, menu)
+    except Exception as exc:
+        _log('retragere meniu esuata: {}'.format(exc), xbmc.LOGWARNING)
 
 
 def _current_view_id():
@@ -460,13 +567,20 @@ def main():
         _log('patch tmdbm indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     monitor = xbmc.Monitor()
     try:
-        # preload complet la pornire (widgeturi incarcate in avans) + warm-up
-        threading.Thread(target=_preload_home_widgets, args=(monitor,),
-                         daemon=True).start()
+        # preincarcarea widgeturilor in fundal (fara sa miste focusul)
         threading.Thread(target=_warm_widget_paths, args=(monitor,),
                          daemon=True).start()
+        if PRELOAD_WIDGETS:
+            # preload complet la pornire (widgeturi incarcate in avans)
+            threading.Thread(target=_preload_home_widgets, args=(monitor,),
+                             daemon=True).start()
+        else:
+            # preloader dezactivat: dupa incarcarea completa doar retragem meniul
+            _log('preloader dezactivat la pornire')
+            threading.Thread(target=_retract_menu_after_startup, args=(monitor,),
+                             daemon=True).start()
     except Exception as exc:
-        _log('preload thread indisponibil: {}'.format(exc), xbmc.LOGWARNING)
+        _log('thread de pornire indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     home_win = xbmcgui.Window(10000)
     current_key = ''
     since = 0
@@ -486,11 +600,15 @@ def main():
             break
         # La schimbarea listei (alt addon, alt folder) anti-repetarea se reseteaza:
         # acelasi titlu poate primi trailer din nou in alt context.
+        # Nu resetam insa din cauza schimbarilor facute de redarea trailerului
+        # (containerul se schimba singur la start/stop) - altfel trailerul ar
+        # reporni in bucla. Resetam doar cand utilizatorul navigheaza efectiv.
         container_now = _info('Container.FolderPath')
         if container_now != last_container:
             last_container = container_now
-            fired_key = ''
-            fired_tmdb = ''
+            if not auto_pending and xbmc.getGlobalIdleTime() < 15:
+                fired_key = ''
+                fired_tmdb = ''
         # Daca trailerul auto-pornit tocmai s-a terminat/oprit, restaurez
         # focusul pe posterul de pe care a pornit (utilizatorul poate sta
         # acolo sau schimba manual cu sagetile).

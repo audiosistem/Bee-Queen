@@ -1,4 +1,3 @@
-from threading import Thread
 from caches.main_cache import cache_object
 from indexers.torbox_api import TorBoxAPI as Debrid
 from modules import kodi_utils, source_utils
@@ -79,7 +78,7 @@ class Menu(Debrid):
 		folders_append = folders.append
 		for count, item in enumerate(items, 1):
 			try:
-				if not (item['download_finished'] and item['files']): continue
+				if not item['download_finished']: continue
 				cm = []
 				cm_append = cm.append
 				folder_id = '%s,%s' % (item['id'], mediatype)
@@ -177,26 +176,14 @@ class source(Debrid):
 
 	def _scrape_cloud(self):
 		try:
-			threads = []
-			append = threads.append
-			folders = 'usenet', 'webdl'
-			for item in folders:
-				append(i := Thread(target=self._scrape_folders, args=(item,)))
-				i.start()
-			self._scrape_folders('torrents')
-			[i.join() for i in threads]
-		except: pass
-
-	def _scrape_folders(self, mediatype):
-		try:
 			results_append = self.scrape_results.append
-			folder = self.user_cloud(mediatype)
-			for item in folder:
+			folders = self.item_listall()
+			for item in folders:
 				if not (item['download_finished'] and item['files']): continue
 				for file in item['files']:
 					try: file.update({
 						'folder_name': item['name'], 'filename': file['short_name'],
-						'link': '%s,%s,%s' % (item['id'], file['id'], mediatype)
+						'link': '%s,%s,%s' % (item['id'], file['id'], item['download_type'])
 					})
 					except: pass
 					else: results_append(file)

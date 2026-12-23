@@ -191,11 +191,12 @@ class TraktListBuilder(list_helper.BaseMediaListBuilder):
 			elif mediatype == 'show':
 				tpe.submit(tvshows.build_tvshow_content, idx, media_obj)
 			elif mediatype == 'episode':
-				ids = {'id': media_obj['show']['ids']['tmdb'], 'season': media_obj['episode']['season'], 'episode': media_obj['episode']['number']}
-				tpe.submit(episodes.build_episode_content, idx, ids)
+				media_obj.update({'season': media_obj['episode']['season'], 'episode': media_obj['episode']['number']})
+				tpe.submit(episodes.build_episode_content, idx, media_obj)
 			elif mediatype == 'season':
-				ids = {'tmdb_id': media_obj['show']['ids']['tmdb'], 'season': media_obj['season']['number'], 'sort': idx}
-				tpe.submit(seasons.build_season_list, ids)
+				tmdb_id = media_obj['show']['ids']['tmdb']
+				media_obj.update({'tmdb_id': tmdb_id, 'season': media_obj['season']['number']})
+				tpe.submit(seasons.build_season_list, idx, media_obj)
 		return results
 
 	def get_url_params(self):
@@ -244,12 +245,11 @@ class TraktManager(list_helper.BaseListManager):
 			list_items = self.api.trakt_fetch_collection_watchlist(choice_id, self.mediatype)
 		else: list_items = self.api.get_trakt_list_contents('my_lists', *choice_id)
 		return self.tmdb_id in {
-			i['movie' if 'movie' in self.mediatype else 'show']['ids']['tmdb']
-			for i in list_items
+			i['movie' if 'movie' in i else 'show']['ids']['tmdb'] for i in list_items
 		}
 
 	def execute_toggle(self, choice, action_add):
-		content = 'movies' if 'movie' in self.mediatype else 'shows'
+		content = 'movies' if self.mediatype in ('movie', 'movies') else 'shows'
 		data = {content: [{'ids': {'tmdb': self.tmdb_id}}]}
 		if any(x in choice[0] for x in ('watchlist', 'favorites', 'collection')):
 			if action_add: return self.api.add_to_sync(choice[0], data)

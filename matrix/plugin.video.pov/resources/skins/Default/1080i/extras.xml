@@ -817,7 +817,7 @@
 						<pagecontrol>4052</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
-						<height>360</height>
+						<height>380</height>
 						<onup>2050</onup>
 						<ondown>4052</ondown>
 						<viewtype label="">list</viewtype>
@@ -846,7 +846,9 @@
 								<control type="image">
 									<width>570</width>
 									<height>380</height>
-									<texture colordiffuse="FFB7B4BB">white.png</texture>
+									<texture colordiffuse="FF302F2F">white.png</texture>
+									<bordertexture colordiffuse="FFB7B4BB">white.png</bordertexture>
+									<bordersize>5</bordersize>
 								</control>
 								<control type="textbox">
 									<left>15</left>
@@ -856,7 +858,7 @@
 									<font>font12</font>
 									<align>center</align>
 									<aligny>top</aligny>
-									<textcolor>FF302F2F</textcolor>
+									<!--textcolor>FFB7B4BB</textcolor-->
 									<label>$INFO[ListItem.Property(tikiskins.extras.text)]</label>
 								</control>
 								<animation effect="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="295,190">Focus</animation>
@@ -913,7 +915,7 @@
 						<pagecontrol>4053</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
-						<height>360</height>
+						<height>380</height>
 						<onup>2052</onup>
 						<ondown>4053</ondown>
 						<viewtype label="">list</viewtype>
@@ -942,7 +944,9 @@
 								<control type="image">
 									<width>570</width>
 									<height>380</height>
-									<texture colordiffuse="FFB7B4BB">white.png</texture>
+									<texture colordiffuse="FF302F2F">white.png</texture>
+									<bordertexture colordiffuse="FFB7B4BB">white.png</bordertexture>
+									<bordersize>5</bordersize>
 								</control>
 								<control type="textbox">
 									<left>15</left>
@@ -952,7 +956,7 @@
 									<font>font12</font>
 									<align>center</align>
 									<aligny>top</aligny>
-									<textcolor>FF302F2F</textcolor>
+									<!--textcolor>FFB7B4BB</textcolor-->
 									<label>$INFO[ListItem.Property(tikiskins.extras.text)]</label>
 								</control>
 								<animation effect="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="295,190">Focus</animation>
@@ -1009,7 +1013,7 @@
 						<pagecontrol>4054</pagecontrol>
 						<top>45</top>
 						<width>1820</width>
-						<height>360</height>
+						<height>380</height>
 						<onup>2053</onup>
 						<ondown>4054</ondown>
 						<viewtype label="">list</viewtype>
@@ -1038,7 +1042,9 @@
 								<control type="image">
 									<width>570</width>
 									<height>380</height>
-									<texture colordiffuse="FFB7B4BB">white.png</texture>
+									<texture colordiffuse="FF302F2F">white.png</texture>
+									<bordertexture colordiffuse="FFB7B4BB">white.png</bordertexture>
+									<bordersize>5</bordersize>
 								</control>
 								<control type="textbox">
 									<left>15</left>
@@ -1048,7 +1054,7 @@
 									<font>font12</font>
 									<align>center</align>
 									<aligny>top</aligny>
-									<textcolor>FF302F2F</textcolor>
+									<!--textcolor>FFB7B4BB</textcolor-->
 									<label>$INFO[ListItem.Property(tikiskins.extras.text)]</label>
 								</control>
 								<animation effect="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="295,190">Focus</animation>
@@ -1104,7 +1110,7 @@
 					<control id="2055" type="list">
 						<top>45</top>
 						<width>1820</width>
-						<height>360</height>
+						<height>380</height>
 						<onup>2054</onup>
 						<ondown>2056</ondown>
 						<viewtype label="">list</viewtype>
@@ -1152,7 +1158,9 @@
 								<control type="image">
 									<width>230</width>
 									<height>360</height>
-									<texture colordiffuse="FFB7B4BB">white.png</texture>
+									<texture colordiffuse="FF302F2F">white.png</texture>
+									<bordertexture colordiffuse="FFB7B4BB">white.png</bordertexture>
+									<bordersize>5</bordersize>
 								</control>
 								<control type="image">
 									<left>6</left>
@@ -1160,7 +1168,7 @@
 									<width>224</width>
 									<height>320</height>
 									<aspectratio>scale</aspectratio>
-									<texture colordiffuse="FF302F2F">$INFO[ListItem.Property(tikiskins.extras.thumbnail)]</texture>
+									<texture>$INFO[ListItem.Property(tikiskins.extras.thumbnail)]</texture>
 								</control>
 								<control type="textbox">
 									<left>6</left>
@@ -1170,7 +1178,7 @@
 									<font>font12</font>
 									<align>center</align>
 									<aligny>center</aligny>
-									<textcolor>FF302F2F</textcolor>
+									<textcolor>FFB7B4BB</textcolor>
 									<label>$INFO[ListItem.Property(tikiskins.extras.name)]</label>
 								</control>
 								<control type="textbox">
@@ -1181,7 +1189,7 @@
 									<font>font12</font>
 									<align>center</align>
 									<aligny>center</aligny>
-									<textcolor>FF302F2F</textcolor>
+									<textcolor>FFB7B4BB</textcolor>
 									<label>$INFO[ListItem.Property(tikiskins.extras.ranking)]</label>
 								</control>
 								<animation effect="zoom" start="100" end="102" time="100" tween="sine" easing="inout" center="118,180">Focus</animation>

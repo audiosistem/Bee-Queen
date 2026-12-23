@@ -28,10 +28,10 @@ def get_tmdb(path):
 			headers=headers,
 			timeout=timeout
 		)
+		if not response.ok: raise Exception(f"{response.reason}, {response.url}")
 		if 'json' in response.headers.get('Content-Type', ''):
 			result = response.json()
 		else: result = response.text
-		if not response.ok: raise Exception(f"{response.reason}, {response.url}")
 		return result
 	except Exception as e:
 		logger('tmdb error', str(e))

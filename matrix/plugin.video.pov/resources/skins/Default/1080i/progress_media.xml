@@ -80,7 +80,7 @@
 					<label>[B]$INFO[Window.Property(tikiskins.source_progress.true_button)][/B]</label>
 					<font>font12</font>
 					<textcolor>FFB7B4BB</textcolor>
-					<focusedcolor>dodgerblue</focusedcolor>
+					<focusedcolor>FF1E90FF</focusedcolor>
 					<texturefocus colordiffuse="FFCCCCCC">white.png</texturefocus>
 					<texturenofocus colordiffuse="FF302F2F">white.png</texturenofocus>
 					<align>center</align>
@@ -95,7 +95,7 @@
 					<label>[B]$INFO[Window.Property(tikiskins.source_progress.false_button)][/B]</label>
 					<font>font12</font>
 					<textcolor>FFB7B4BB</textcolor>
-					<focusedcolor>dodgerblue</focusedcolor>
+					<focusedcolor>FF1E90FF</focusedcolor>
 					<texturefocus colordiffuse="FFCCCCCC">white.png</texturefocus>
 					<texturenofocus colordiffuse="FF302F2F">white.png</texturenofocus>
 					<align>center</align>

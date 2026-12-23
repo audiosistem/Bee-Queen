@@ -282,10 +282,6 @@ class SyncMonitorService:
 			else: self.wait_if_busy()
 			value, interval = settings.trakt_sync_interval()
 			next_update_str = self.update_string % value
-			if get_setting('trakt_shape_reset') != 'true': # temporary 6.12.04
-				try: self.trakt_sync_activities(force_update=True, init_callback=True)
-				except Exception: pass
-				else: set_setting('trakt_shape_reset', 'true')
 			if not self.monitor.abortRequested(): self.sync_trakt(next_update_str)
 			if not self.monitor.abortRequested(): self.sync_mdblist(next_update_str)
 			if not self.monitor.abortRequested(): self.sync_tmdb()

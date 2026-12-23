@@ -76,7 +76,7 @@ class BaseMediaListBuilder:
 			media_groups = self.process_media_types(process_list, tpe)
 		items = [x for i in media_groups.values() for x in i.items]
 		items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
-		content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if media_groups else 'files'
+		content = max(media_groups.items(), key=lambda k: len(k[1].items))[0] if items else 'files'
 		url_base = {'mode': self.mode, **self.get_url_params()}
 		if total_pages > 2 and not self.is_widget and self.use_alphabet:
 			jump_url = {**url_base, 'current_page': self.page, 'total_pages': total_pages,

@@ -171,7 +171,7 @@ class Menu(TVShows):
 	mdblist_personal = ('mdblist_collection', 'mdblist_watchlist', 'mdblist_droplist', 'mdblist_streaming', 'mdblist_trending')
 	similar = ('tmdb_tv_similar', 'tmdb_tv_recommendations')
 
-	def worker(self):
+	def build_tvshow_results(self):
 		with ThreadPoolExecutor(int(kodi_utils.get_setting('max_threads', '10'))) as tpe:
 			for i in enumerate(self.list, 1): tpe.submit(self.build_tvshow_content, *i)
 		self.items.sort(key=lambda k: int(k[1].getProperty('pov_sort_order')))
@@ -181,7 +181,7 @@ class Menu(TVShows):
 		handle = int(kodi_utils.argv1())
 		try:
 			params_get = self.params.get
-			view_type, content_type = 'view.tvshows', 'tvshows'
+			worker, view_type, content_type = self.build_tvshow_results, 'view.tvshows', 'tvshows'
 			mode, category = params_get('mode'), ls(params_get('name'))
 			try: page_no = int(params_get('new_page', '1'))
 			except ValueError: page_no = params_get('new_page')
@@ -266,7 +266,7 @@ class Menu(TVShows):
 					'transfer_mode': mode, 'transfer_action': self.action, 'mediatype': 'TV Shows'
 				}
 				kodi_utils.add_dir(handle, url_params, jumpto_str, item_jump, isFolder=False)
-			kodi_utils.add_items(handle, self.worker())
+			kodi_utils.add_items(handle, worker())
 			if self.new_page:
 				self.new_page.update({'mode': mode, 'action': self.action, 'exit_list_params': self.exit_list_params, 'name': category})
 				kodi_utils.add_dir(handle, self.new_page, nextpage_str, item_next)

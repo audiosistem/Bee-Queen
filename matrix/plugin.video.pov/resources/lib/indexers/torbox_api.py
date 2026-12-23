@@ -48,8 +48,11 @@ class TorBoxAPI:
 		return self.api('get', path)
 
 	def user_cloud(self, mediatype):
-		path = '/v1/api/%s/mylist' % mediatype
-		params = {'bypass_cache': 'true'}
+		if 'usenet' in mediatype: value = 'usenet'
+		elif 'webdl' in mediatype: value = 'webdl'
+		else: value = 'torrent' # stupid api, every other reference is torrents plural
+		path = '/v1/api/downloads/mylist'
+		params = {'bypass_cache': 'true', 'cached': 'true', 'type': value}
 		return self.api('get', path, params=params)
 
 	def user_folder(self, mediatype, request_id):
@@ -69,6 +72,11 @@ class TorBoxAPI:
 		data = {key: request_id, 'airlocked': airlock_value in ('true', True)}
 		result = self.api('put', path, json=data)
 		return True if result is not None and result['success'] else False
+
+	def item_listall(self):
+		path = '/v1/api/downloads/mylist'
+		params = {'bypass_cache': 'true', 'cached': 'true', 'files': 'true'}
+		return self.api('get', path, params=params)
 
 	def delete_torrent(self, request_id):
 		if 'usenet' in request_id: path, key = '/v1/api/usenet/controlusenetdownload', 'usenet_id'

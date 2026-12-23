@@ -154,7 +154,7 @@
 							<width max="1070">auto</width>
 							<height>20</height>
 							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
@@ -165,7 +165,7 @@
 							<width max="1070">auto</width>
 							<height>40</height>
 							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
@@ -177,7 +177,7 @@
 							<width max="860">auto</width>
 							<height>40</height>
 							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>center</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
@@ -204,7 +204,7 @@
 								<height max="100">auto</height>
 								<control type="label">
 									<font>font14</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>bottom</aligny>
 									<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.quality)][/B][/COLOR]</label>
@@ -212,7 +212,7 @@
 								<control type="label">
 									<top>35</top>
 									<font>font10</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>top</aligny>
 									<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>
@@ -362,7 +362,7 @@
 							<width max="1370">auto</width>
 							<height>20</height>
 							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
@@ -373,7 +373,7 @@
 							<width max="1370">auto</width>
 							<height>40</height>
 							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
@@ -385,7 +385,7 @@
 							<width max="860">auto</width>
 							<height>40</height>
 							<font>font14</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>center</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
@@ -415,7 +415,7 @@
 								<height max="100">auto</height>
 								<control type="label">
 									<font>font14</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>bottom</aligny>
 									<label>[B]$INFO[ListItem.Property(tikiskins.quality)][/B]</label>
@@ -423,7 +423,7 @@
 								<control type="label">
 									<top>35</top>
 									<font>font10</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>top</aligny>
 									<label>[B]$INFO[ListItem.Property(tikiskins.provider)][/B]</label>
@@ -687,7 +687,7 @@
 							<width max="820">auto</width>
 							<height>20</height>
 							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.count)]  $INFO[ListItem.Property(tikiskins.name)]</label>
@@ -698,7 +698,7 @@
 							<width max="820">auto</width>
 							<height>40</height>
 							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>left</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.size_label)] | $INFO[ListItem.Property(tikiskins.source_type)] | $INFO[ListItem.Property(tikiskins.source_site)] | $INFO[ListItem.Property(tikiskins.extra_info)]</label>
@@ -710,7 +710,7 @@
 							<width max="860">auto</width>
 							<height>40</height>
 							<font>font12</font>
-							<textcolor>FF9c9a9b</textcolor>
+							<textcolor>FF9C9A9B</textcolor>
 							<align>center</align>
 							<aligny>center</aligny>
 							<label>$INFO[ListItem.Property(tikiskins.start_full_scrape)]</label>
@@ -738,7 +738,7 @@
 								<visible>String.IsEmpty(ListItem.Property(tikiskins.perform_full_search))</visible>
 								<control type="label">
 									<font>font14</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>bottom</aligny>
 									<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.quality)][/B][/COLOR]</label>
@@ -746,7 +746,7 @@
 								<control type="label">
 									<top>35</top>
 									<font>font10</font>
-									<textcolor>FFdedad1</textcolor>
+									<textcolor>FFDEDAD1</textcolor>
 									<align>left</align>
 									<aligny>top</aligny>
 									<label>[COLOR $INFO[ListItem.Property(tikiskins.highlight)]][B]$INFO[ListItem.Property(tikiskins.provider)][/B][/COLOR]</label>

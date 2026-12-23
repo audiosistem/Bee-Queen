@@ -78,11 +78,11 @@ class POVPlayer(MediaPlayer):
 			listitem.setProperty('StartPercent', str(bookmark))
 
 			self.playback_event = False
+			self.exec_task('trakt_ids') # set before play() so script.trakt can identify the item
 			self.play(listitem.getPath(), listitem)
 			while self.playback_event is False: kodi_utils.sleep(100)
 			if callable(progress_media): progress_media()
 			kodi_utils.close_all_dialog()
-			self.exec_task('trakt_ids')
 			if self.mediatype == 'episode':
 				self.play_random_continual = 'random_continual' in self.meta
 				if not self.play_random_continual and self.autoplay_nextep:

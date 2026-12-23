@@ -35,7 +35,8 @@ class BaseSeason:
 		if 'episode' in mode: content_type, view_type = 'episodes', 'view.episodes'
 		else: content_type, view_type = 'seasons', 'view.seasons'
 		handle = int(kodi_utils.argv1())
-		kodi_utils.add_items(handle, self.build_season_list(self.params))
+		self.build_season_list(None, self.params)
+		kodi_utils.add_items(handle, self.items)
 		kodi_utils.set_category(handle, self.params.get('show_title'))
 		kodi_utils.set_sort_method(handle, content_type)
 		kodi_utils.set_content(handle, content_type)
@@ -43,12 +44,13 @@ class BaseSeason:
 		kodi_utils.set_view_mode(view_type, content_type, self.is_widget)
 
 	def build_season_list(self, params):
-		return self.items
+		raise NotImplementedError
 
 class Seasons(BaseSeason):
-	def build_season_list(self, params):
+	def build_season_list(self, position, params):
 		show = MetaParser(params['tmdb_id'], self.meta_user_info, self.current_date,
 			self.poster_main, self.poster_backup, self.fanart_main, self.fanart_backup)
+		self.params['show_title'] = show.title
 		season_data = show.season_data
 		if season_data:
 			if 'season' in params: season_data = [i for i in season_data if i['season_number'] == params['season']]
@@ -106,7 +108,7 @@ class Seasons(BaseSeason):
 					'tmdb_id': show.tmdb_id, 'tvdb_id': show.tvdb_id, 'season': season_number
 				})))
 				props = {
-					'pov_sort_order': string(params.get('sort', '')), 'totalepisodes': string(episode_count),
+					'pov_sort_order': string(position), 'totalepisodes': string(episode_count),
 					'watchedepisodes': string(watched), 'unwatchedepisodes': string(unwatched)
 				}
 				listitem = kodi_utils.make_listitem()
@@ -130,16 +132,15 @@ class Seasons(BaseSeason):
 					infotag.setCast(make_cast_list(show.cast))
 				self.append((url_params, listitem, True))
 			except: pass
-		self.params['show_title'] = show.title
-		return self.items
 
 class Episodes(BaseSeason):
-	def build_season_list(self, params):
+	def build_season_list(self, position, params):
 		thumb_fanart = settings.thumb_fanart()
 		adjust_hours = settings.date_offset()
 		bookmarks = get_bookmarks(self.watched_indicators, 'episode')
 		show = MetaParser(params['tmdb_id'], self.meta_user_info, self.current_date,
 			self.poster_main, self.poster_backup, self.fanart_main, self.fanart_backup)
+		self.params['show_title'] = show.title
 		if params.get('season') == 'all':
 			episodes_data = all_episodes_meta(show.meta, self.meta_user_info)
 			if not show_specials(): episodes_data = [i for i in episodes_data if i['season'] != 0]
@@ -219,8 +220,6 @@ class Episodes(BaseSeason):
 					set_resumetime(resumetime, progress, infotag)
 				self.append((url_params, listitem, False))
 			except: pass
-		self.params['show_title'] = show.title
-		return self.items
 
 class MetaParser:
 	direct = 'tmdb_id', 'tvdb_id', 'imdb_id', 'title', 'year', 'total_seasons', 'total_aired_eps', 'duration'

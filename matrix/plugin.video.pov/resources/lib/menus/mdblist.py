@@ -172,12 +172,12 @@ class MdblistBuilder(list_helper.BaseMediaListBuilder):
 				tpe.submit(tvshows.build_tvshow_content, idx, media_obj)
 			elif mediatype == 'episode':
 				tmdb_id = media_obj.get('show_id') or media_obj.get('show_tmdb') or ''
-				ids = {'id': tmdb_id, 'season': media_obj['season_number'], 'episode': media_obj['episode_number']}
-				tpe.submit(episodes.build_episode_content, idx, ids)
+				media_obj.update({'id': tmdb_id, 'season': media_obj['season_number'], 'episode': media_obj['episode_number']})
+				tpe.submit(episodes.build_episode_content, idx, media_obj)
 			elif mediatype == 'season':
 				tmdb_id = media_obj.get('show_id') or media_obj.get('show_tmdb') or ''
-				ids = {'tmdb_id': tmdb_id, 'season': media_obj['season_number'], 'sort': idx}
-				tpe.submit(seasons.build_season_list, ids)
+				media_obj.update({'tmdb_id': tmdb_id, 'season': media_obj['season_number']})
+				tpe.submit(seasons.build_season_list, idx, media_obj)
 		return results
 
 class MdbListManager(list_helper.BaseListManager):
@@ -215,7 +215,7 @@ class MdbListManager(list_helper.BaseListManager):
 
 	def check_item_exists(self, choice_id):
 		if any(x in choice_id for x in ('watchlist', 'collection')):
-			list_items = self.api.mdbl_collection_watchlist_items(choice_id, self.mediatype)
+			list_items = self.api.mdbl_fetch_collection_watchlist(choice_id, self.mediatype)
 		else: list_items = self.api.get_mdbl_list_contents('my_lists', choice_id)
 		return self.tmdb_id in {i['id'] for i in list_items}
 

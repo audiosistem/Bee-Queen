@@ -186,7 +186,7 @@ class TorBox:
 		response = conn.request('get', '/v1/api/user/auth/device/start', fields=params)
 		result = response.json()['data']
 		data = {'device_code': result['device_code']}
-		expires_in, expires_at = 600, 600 + time.monotonic()
+		expires_in, expires_at = result['expires_in'], result['expires_in'] + time.monotonic()
 		try: qr_icon = qr_str % '&bgcolor=04bf8a&data=%s' % quote(result['verification_url'])
 		except: qr_icon = ''
 		meta = {**dict.fromkeys(meta_keys.split(), ''), 'poster': qr_icon}
@@ -552,6 +552,7 @@ class TMDbList:
 		url = 'https://www.themoviedb.org/auth/access?request_token=%s' % result['request_token']
 		try:
 			tiny_resp = http.request('get', 'http://tinyurl.com/api-create.php', fields={'url': url})
+			if not tiny_resp.status < 400: raise Exception
 			tiny_url = tiny_resp.data.decode('utf-8')
 		except: tiny_url = url
 		qr_icon = qr_str % '&data=%s' % quote(tiny_url)

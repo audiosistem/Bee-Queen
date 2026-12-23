@@ -444,6 +444,30 @@ def make_settings_dict():
 	except Exception as e: logger('make_settings_dict error', str(e))
 	return settings_dict
 
+def open_settings(query, addon=None):
+	if not addon: addon = validate_settings_file(get_addoninfo('id'))
+	execute_builtin('Addon.OpenSettings(%s)' % (addon or ''))
+	if not query: return
+	try:
+		if get_kodi_version() < 20: button, control = 100, 80
+		else: button, control = 200, 180
+		menu, function = query.split('.')
+		execute_builtin('SetFocus(%i)' % (int(menu) - button))
+		execute_builtin('SetFocus(%i)' % (int(function) - control))
+	except: notify_error()
+
+def validate_settings_file(addon_id):
+	from xml.parsers.expat import ParserCreate, ExpatError
+	parser = ParserCreate()
+	profile_xml = xbmcvfs.translatePath('special://profile/addon_data/%s/settings.xml' % addon_id)
+	try: # python open succeeds where xbmcvfs sometimes fails
+		with open(profile_xml, 'r', encoding='utf-8-sig') as xml_file: text = xml_file.read().lstrip()
+		if not text.startswith(('<?xml', '<settings')): raise ValueError
+		parser.Parse(text, True)
+	except (ValueError, ExpatError): # kodi 19+ starts at version 2
+		with open(profile_xml, 'w') as xml_file: xml_file.write('<settings version="2"/>')
+	return addon_id
+
 def clean_settings(silent=False):
 	import xml.etree.ElementTree as ET
 	addon_ids = get_addoninfo('id')
@@ -464,19 +488,6 @@ def clean_settings(silent=False):
 		if not silent: notification(text, 1500)
 	except:
 		if not silent: notify_error()
-
-def open_settings(query, addon=None):
-	hide_busy_dialog()
-	if not addon: addon = get_addoninfo('id')
-	execute_builtin('Addon.OpenSettings(%s)' % addon)
-	if not query: return
-	try:
-		if get_kodi_version() < 20: button, control = 100, 80
-		else: button, control = 200, 180
-		menu, function = query.split('.')
-		execute_builtin('SetFocus(%i)' % (int(menu) - button))
-		execute_builtin('SetFocus(%i)' % (int(function) - control))
-	except: notify_error()
 
 def toggle_language_invoker():
 	import xml.etree.ElementTree as ET
@@ -501,8 +512,9 @@ def upload_logfile():
 	# Thanks 123Venom
 	log_file, url = 'special://logpath/kodi.log', 'https://paste.kodi.tv'
 	if not path_exists(log_file): return ok_dialog(text='Error. Log File Not Found.')
-	from platform import python_version
-	text = f"Kodi: {xbmc.getInfoLabel('System.BuildVersion')}[CR]Python: {python_version()}[CR]{local_string(32676)}"
+	python_version = f"Python: {__import__('platform').python_version()}"
+	kodi_version = f"Kodi: {xbmc.getInfoLabel('System.BuildVersion')}"
+	text = '[CR]'.join((kodi_version, python_version, local_string(32676)))
 	if not confirm_dialog(text=text, top_space=False): return
 	show_busy_dialog()
 	try:

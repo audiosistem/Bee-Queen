@@ -18,7 +18,7 @@ class source:
 		self.language = ['en']
 #		self.domains = ['kick4ss.com', 'thekat.info', 'kickasst.net', 'kickasshydra.dev', 'kickasshydra.net',
 #		'kathydra.com', 'kickasstorrents.id', 'thekat.cc', 'kkat.net', 'kickasstorrents.bz', 'kickass.ws']
-		self.base_link = "https://kick4ss.com"
+		self.base_link = "https://thekat.info"
 		self.search_link = '/usearch/{}%20category:{}'
 		self.min_seeders = 0
 
