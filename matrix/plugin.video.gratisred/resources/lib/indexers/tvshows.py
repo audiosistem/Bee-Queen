@@ -17,6 +17,7 @@ except:
 
 from resources.lib.indexers import navigator
 
+from resources.lib.modules import aired
 from resources.lib.modules import cache
 from resources.lib.modules import cleantitle
 from resources.lib.modules import client
@@ -1479,7 +1480,7 @@ class tvshows:
                     episode_count = total
             except Exception:
                 episode_count = None
-            aired_count = playcount.aired_episode_total(item.get('seasons') or [], item.get('last_episode_to_air'), item.get('number_of_episodes'))
+            aired_count = playcount.aired_episode_total(item.get('seasons') or [], item.get('last_episode_to_air'), item.get('number_of_episodes'), aired.show_finished(status))
             rating = item.get('vote_average', '0')
             if not rating or rating == '0' or rating == '0.0':
                 rating = '0'
@@ -1620,6 +1621,8 @@ class tvshows:
                         self.list = control.page_items(self.list, page, base)
                 else:
                     status = base[len('wetrakr_'):]
+                    if status == 'library':
+                        self.cacheToDisc = False
                     self.list = wetrakr_mod.directory_tvshows(status)
                     if idx == True:
                         self.list = control.page_items(self.list, page, base)
@@ -1855,6 +1858,9 @@ class tvshows:
                         i['fanart'] = season_art['fanart']
                         i['landscape'] = season_art['fanart']
                         i['banner'] = season_art['fanart']
+                    if season_art.get('plot'):
+                        i['plot'] = season_art['plot']
+                        i['tagline'] = '0'
                 label = i['title']
                 status = i.get('status', 'N/A')
                 try:

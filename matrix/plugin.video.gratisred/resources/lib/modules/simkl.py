@@ -3126,17 +3126,13 @@ def _anthology_art(meta):
     return art
 
 
-def _anthology_unaired(premiered):
-    if not premiered or premiered == '0':
-        return '' if control.setting('show.noyear') == 'true' else None
-    try:
-        today = time.strftime('%Y-%m-%d')
-        if int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', today)):
-            if control.setting('showunaired') != 'true':
-                return None
-            return 'true'
-    except Exception:
-        return ''
+def _anthology_unaired(premiered, status=None):
+    from resources.lib.modules import aired
+    today = time.strftime('%Y-%m-%d')
+    if aired.episode_unaired(premiered, status, today):
+        if control.setting('showunaired') != 'true':
+            return None
+        return 'true'
     return ''
 
 
@@ -3254,33 +3250,72 @@ def anthology_next_episode(tmdb, watched_pairs):
     return None
 
 
-def _anthology_show_name_live(tmdb_id):
+def _anthology_season_show_live(tmdb_id):
     from resources.lib.modules import tmdb_utils
-    url = '%stv/%s?api_key=%s&language=en-US' % (tmdb_utils.API_URL, int(tmdb_id), tmdb_utils._tmdb_api_key())
+    url = '%stv/%s?api_key=%s&language=en-US&append_to_response=external_ids' % (tmdb_utils.API_URL, int(tmdb_id), tmdb_utils._tmdb_api_key())
     data = requests.get(url, timeout=20).json() or {}
     name = (data.get('name') or '').strip()
-    return name or None
+    if not name:
+        return None
+    premiered = (data.get('first_air_date') or '')[:4]
+    ids = data.get('external_ids') or {}
+    imdb_id = str(ids.get('imdb_id') or '')
+    if not imdb_id.startswith('tt') or imdb_id == 'tt0000000':
+        imdb_id = '0'
+    tvdb_id = str(ids.get('tvdb_id') or '') or '0'
+    return {'tmdb': str(int(tmdb_id)), 'title': name, 'year': premiered if premiered.isdigit() else '0', 'imdb': imdb_id, 'tvdb': tvdb_id}
 
 
-def anthology_search_title(tmdb, season):
-    """TMDb title of the show Simkl treats as this season. Empty for season 1 and any other show."""
+def anthology_season_show(tmdb, season):
+    """The TMDb show Simkl treats as this season: tmdb, title, year, imdb, tvdb. Empty for season 1 and any other show."""
     try:
         parent = int(tmdb)
         season = int(season)
     except Exception:
-        return ''
+        return {}
     spec = _ANTHOLOGY.get(parent)
     if not spec:
-        return ''
+        return {}
     show_id = (spec.get('shows') or {}).get(season)
     try:
         show_id = int(show_id)
     except Exception:
-        return ''
+        return {}
     if show_id == parent:
-        return ''
-    name = cache.get(_anthology_show_name_live, 168, show_id)
-    return name if isinstance(name, str) else ''
+        return {}
+    show = cache.get(_anthology_season_show_live, 168, show_id)
+    return show if isinstance(show, dict) else {}
+
+
+def anthology_part_parent(tmdb):
+    """(parent tmdb, Simkl season) for a season that has its own TMDb id. None for any other show."""
+    try:
+        tmdb = int(tmdb)
+    except Exception:
+        return None
+    parent = _ANTHOLOGY_PART.get(tmdb)
+    spec = _ANTHOLOGY.get(parent) if parent else None
+    if not spec:
+        return None
+    for number, show_id in (spec.get('shows') or {}).items():
+        try:
+            if int(show_id) == tmdb:
+                return parent, int(number)
+        except Exception:
+            continue
+    return None
+
+
+def anthology_parent_show(tmdb):
+    """TMDb title, year, imdb, and tvdb of the parent show Simkl keeps as one series. Empty when unknown."""
+    try:
+        parent = int(tmdb)
+    except Exception:
+        return {}
+    if parent not in _ANTHOLOGY:
+        return {}
+    show = cache.get(_anthology_season_show_live, 168, parent)
+    return show if isinstance(show, dict) else {}
 
 
 def anthology_progress_season(tmdb, watched_pairs):
@@ -3331,10 +3366,12 @@ def anthology_seasons(tmdb, tvshowtitle, year, imdb, meta, include_specials=True
             continue
         eps = grouped[number]
         premiered = eps[0].get('premiered') or '0'
-        unaired = _anthology_unaired(premiered)
-        if unaired is None:
-            continue
         aired = len([ep for ep in eps if ep.get('aired')])
+        unaired = ''
+        if aired == 0:
+            if control.setting('showunaired') != 'true':
+                continue
+            unaired = 'true'
         runtime = eps[0].get('runtime') or 0
         season_art = anthology_show_art(tmdb, number)
         poster = season_art.get('poster') or art['poster']
@@ -3377,7 +3414,7 @@ def anthology_episode_rows(tmdb, season, tvshowtitle, year, imdb, meta):
         if ep['season'] != season:
             continue
         premiered = ep.get('premiered') or '0'
-        unaired = _anthology_unaired(premiered)
+        unaired = _anthology_unaired(premiered, season_art.get('status'))
         if unaired is None:
             continue
         title = ep.get('title') or '0'

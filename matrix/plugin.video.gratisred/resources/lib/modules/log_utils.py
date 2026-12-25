@@ -27,7 +27,7 @@ log_file = os.path.join(LOGPATH, 'changelog.log')
 changelogfile = os.path.join(control.addonPath, 'resources', 'changelog.txt')
 
 LOGPATH = control.transPath('special://logpath/')
-log_file = os.path.join(LOGPATH, 'scrubsv2.log')
+log_file = os.path.join(LOGPATH, 'gratisred.log')
 
 debug_enabled = control.setting('addon.debug')
 debugtime_enabled = control.setting('addon.debugtime')

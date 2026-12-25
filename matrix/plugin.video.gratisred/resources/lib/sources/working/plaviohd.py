@@ -8,11 +8,9 @@ from resources.lib.modules import scrape_sources
 from resources.lib.modules import source_utils
 
 
-# Public Stremio stream add-ons. Direct files, not torrents.
+# Public Stremio stream add-on. Direct files, not torrents.
 _CATALOGUES = (
     ('PlavioHD', 'https://hd.plavio.site'),
-    ('CNCVerse', 'https://cncverse.dpdns.org'),
-    ('Flix-Streams', 'https://free.flixnest.app'),
 )
 _TIMEOUT = '12'
 _BUDGET = 14
@@ -111,14 +109,9 @@ class source:
         self.results = []
         self._lock = threading.Lock()
         self._accepting = False
-        self.domains = ['hd.plavio.site', 'cncverse.dpdns.org', 'free.flixnest.app']
+        self.domains = ['hd.plavio.site']
         self.base_link = 'https://hd.plavio.site'
-        self.probe_require_all = True
-        self.probe_link = [
-            'https://hd.plavio.site/stream/movie/tmdb:550.json',
-            'https://cncverse.dpdns.org/stream/movie/tmdb:550.json',
-            'https://free.flixnest.app/stream/movie/tmdb:550.json',
-        ]
+        self.probe_link = 'https://hd.plavio.site/stream/movie/tmdb:550.json'
         self.headers = {
             'User-Agent': client.UserAgent,
             'Accept': 'application/json',
@@ -173,11 +166,6 @@ class source:
             try:
                 threads = []
                 for name, base in _CATALOGUES:
-                    # Episode rows from Flix-Streams are HubDrive files named
-                    # video.mkv. They sort first on the advertised 4K and the
-                    # body is a refusal, a stub, or another show. Movies stay.
-                    if kind == 'series' and name == 'Flix-Streams':
-                        continue
                     link = '%s/stream/%s/%s.json' % (base, kind, quote(media_id, safe=':'))
                     thread = threading.Thread(target=self._catalogue, args=(hostDict, name, link))
                     thread.daemon = True

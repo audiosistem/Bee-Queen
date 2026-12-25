@@ -1130,13 +1130,15 @@ def page_items(items, page, next_url):
 
 
 def playback_progress_stale(item):
-    """True when a playback row is leftover ≤1% (Red Light: skip, not In Progress)."""
+    """True when a playback row is leftover ≤1%, or already at the watch mark."""
+    from resources.lib.modules.bookmarks import watched_percent
     if not item:
         return True
     try:
-        return float(item.get('progress') or 0) <= 1
+        progress = float(item.get('progress') or 0)
     except Exception:
         return True
+    return progress <= 1 or progress >= watched_percent()
 
 
 def checkArtwork():

@@ -10,6 +10,11 @@ from resources.lib.modules import trakt
 from resources.lib.modules import trakt_cache
 
 
+def watched_percent():
+    """Playback watch mark. Gratis Red and the Indicators providers use 80%."""
+    return 80
+
+
 def _indicators():
     control.makeFile(control.dataPath)
     dbcon = database.connect(control.bookmarksFile)
@@ -84,6 +89,14 @@ def _update_watched(media_type, new_value, imdb, season, episode):
     dbcon.commit()
 
 
+def clear_resume(media_type, imdb, season='', episode=''):
+    """Drop the local resume row. A rewind to the start uses this."""
+    try:
+        _delete_record(media_type, imdb, season, episode)
+    except Exception:
+        pass
+
+
 def _delete_record(media_type, imdb, season, episode):
     sql_delete = "DELETE FROM bookmarks WHERE imdb = '%s'" % imdb
     if media_type == 'episode':
@@ -127,7 +140,7 @@ def _simkl_resume(media_type, imdb, season, episode, tmdb=None):
                 progress = float(item.get('progress') or 0)
             except Exception:
                 continue
-            if not (1 < progress < 92):
+            if not (1 < progress < watched_percent()):
                 continue
             if media_type == 'episode':
                 show = item.get('show') or {}
@@ -170,7 +183,7 @@ def _mdblist_resume(media_type, imdb, season, episode, tmdb=None):
                 progress = float(item.get('progress') or 0)
             except Exception:
                 continue
-            if not (1 < progress < 92):
+            if not (1 < progress < watched_percent()):
                 continue
             if media_type == 'episode':
                 show = item.get('show') or {}
@@ -211,7 +224,7 @@ def get_resume(media_type, imdb, season, episode, local=False, tmdb=None):
                 for i in traktInfo:
                     if imdb == i['show']['ids']['imdb']:
                         if int(season) == i['episode']['season'] and int(episode) == i['episode']['number']:
-                            seekable = 1 < i['progress'] < 92
+                            seekable = 1 < i['progress'] < watched_percent()
                             if seekable:
                                 offset = (float(i['progress'] / 100) * int(i['episode']['runtime']) * 60)
                             else:
@@ -221,7 +234,7 @@ def get_resume(media_type, imdb, season, episode, local=False, tmdb=None):
                 traktInfo = trakt_cache.get(trakt.getPlaybackMovies, trakt_cache.TTL_HISTORY_SEC) or []
                 for i in traktInfo:
                     if imdb == i['movie']['ids']['imdb']:
-                        seekable = 1 < i['progress'] < 92
+                        seekable = 1 < i['progress'] < watched_percent()
                         if seekable:
                             offset = (float(i['progress'] / 100) * int(i['movie']['runtime']) * 60)
                         else:
@@ -273,7 +286,7 @@ def shelf_progress(value):
         progress = float(value)
     except (TypeError, ValueError):
         return 0.0
-    if 1 < progress < 92:
+    if 1 < progress < watched_percent():
         return progress
     return 0.0
 
@@ -288,8 +301,9 @@ def reset(current_time, total_time, media_type, imdb, season='', episode=''):
         except Exception:
             pct = 0
         # Red Light In Progress is resume_point > 1. Keep the 120s floor for resume asks.
-        ok = int(current_time) > 120 and pct > 1 and pct < 92
-        watched = pct >= 92
+        watch_at = watched_percent()
+        ok = int(current_time) > 120 and pct > 1 and pct < watch_at
+        watched = pct >= watch_at
         sql_select = "SELECT * FROM bookmarks WHERE imdb = '%s'" % imdb
         if media_type == 'episode':
             sql_select += " AND season = '%s' AND episode = '%s'" % (season, episode)

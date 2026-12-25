@@ -600,10 +600,7 @@ class sources:
         self.remove_captcha = control.setting('remove.captcha') or 'false'
         self.remove_hevc = control.setting('remove.hevc') or 'false'
         self.remove_dupes = control.setting('remove.dupes') or 'true'
-        self._filter_tvshowtitle = None
-        self._filter_season = None
-        self._filter_episode = None
-        self._filter_year = None
+        self._filters = []
 
 
     def errorForSources(self):
@@ -893,7 +890,12 @@ class sources:
             update = abs(t2 - t1) > 60
             if update == False:
                 sources = _without_expired(eval(six.ensure_str(match[4])))
-                return self.sources.extend(sources)
+                # Flix-Streams and CNCVerse are no longer requested. Drop them
+                # from a list saved earlier. A list that was only those links
+                # is scraped again.
+                kept = [i for i in sources if i.get('source') not in ('Flix-Streams', 'CNCVerse')]
+                if kept or not sources:
+                    return self.sources.extend(kept)
         except:
             pass
         try:
@@ -930,7 +932,15 @@ class sources:
             pass
 
 
-    def getEpisodeSource(self, title, year, imdb, tmdb, tvdb, season, episode, tvshowtitle, localtvshowtitle, aliases, premiered, source, call):
+    def getEpisodeSourcePasses(self, title, premiered, passes, source, call):
+        # One after the other: a provider object is shared, so its two searches do not run at once.
+        for year, imdb, tmdb, tvdb, season, episode, tvshowtitle, localtvshowtitle, aliases, cache_id in passes:
+            self.getEpisodeSource(title, year, imdb, tmdb, tvdb, season, episode, tvshowtitle, localtvshowtitle, aliases, premiered, source, call, cache_id)
+
+
+    def getEpisodeSource(self, title, year, imdb, tmdb, tvdb, season, episode, tvshowtitle, localtvshowtitle, aliases, premiered, source, call, cache_id=None):
+        # A season searched as its own show has no IMDb id of its own, so it is saved under its TMDb id.
+        key = cache_id or imdb
         try:
             dbcon = database.connect(self.sourceFile)
             dbcur = dbcon.cursor()
@@ -938,24 +948,31 @@ class sources:
             pass
         try:
             sources = []
-            dbcur.execute("SELECT * FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, season, episode))
+            dbcur.execute("SELECT * FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, season, episode))
             match = dbcur.fetchone()
             t1 = int(re.sub(r'[^0-9]', '', str(match[5])))
             t2 = int(datetime.datetime.now().strftime("%Y%m%d%H%M"))
             update = abs(t2 - t1) > 60
             if update == False:
                 sources = _without_expired(eval(six.ensure_str(match[4])))
-                # Flix-Streams episode links stay out, including a list saved
-                # before that catalogue was limited to movies. A list that was
-                # only those links is scraped again.
-                kept = [i for i in sources if i.get('source') != 'Flix-Streams']
+                # Flix-Streams and CNCVerse stay out, including a list saved
+                # earlier. A list that was only those links is scraped again.
+                kept = [i for i in sources if i.get('source') not in ('Flix-Streams', 'CNCVerse')]
                 if kept or not sources:
                     return self.sources.extend(kept)
         except:
             pass
+        show_season = ''
+        try:
+            from resources.lib.modules import simkl as simkl_mod
+            # Seasons of a combined Simkl show are different searches. Do not reuse the last season's show link.
+            if simkl_mod.getIndicatorsProvider() == 'simkl' and simkl_mod.is_anthology(tmdb):
+                show_season = str(season)
+        except Exception:
+            show_season = ''
         try:
             url = None
-            dbcur.execute("SELECT * FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, '', ''))
+            dbcur.execute("SELECT * FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, show_season, ''))
             url = dbcur.fetchone()
             url = eval(six.ensure_str(url[4]))
         except:
@@ -965,14 +982,14 @@ class sources:
                 url = call.tvshow(imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year)
             if url == None:
                 raise Exception()
-            dbcur.execute("DELETE FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, '', ''))
-            dbcur.execute("INSERT INTO rel_url Values (?, ?, ?, ?, ?)", (source, imdb, '', '', repr(url)))
+            dbcur.execute("DELETE FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, show_season, ''))
+            dbcur.execute("INSERT INTO rel_url Values (?, ?, ?, ?, ?)", (source, key, show_season, '', repr(url)))
             dbcon.commit()
         except:
             pass
         try:
             ep_url = None
-            dbcur.execute("SELECT * FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, season, episode))
+            dbcur.execute("SELECT * FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, season, episode))
             ep_url = dbcur.fetchone()
             ep_url = eval(six.ensure_str(ep_url[4]))
         except:
@@ -984,8 +1001,8 @@ class sources:
                 ep_url = call.episode(url, imdb, tmdb, tvdb, title, premiered, season, episode)
             if ep_url == None:
                 raise Exception()
-            dbcur.execute("DELETE FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, season, episode))
-            dbcur.execute("INSERT INTO rel_url Values (?, ?, ?, ?, ?)", (source, imdb, season, episode, repr(ep_url)))
+            dbcur.execute("DELETE FROM rel_url WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, season, episode))
+            dbcur.execute("INSERT INTO rel_url Values (?, ?, ?, ?, ?)", (source, key, season, episode, repr(ep_url)))
             dbcon.commit()
         except:
             pass
@@ -999,8 +1016,8 @@ class sources:
                 i.update({'provider': source})
             sources = _without_expired(sources)
             self.sources.extend(sources)
-            dbcur.execute("DELETE FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, imdb, season, episode))
-            dbcur.execute("INSERT INTO rel_src Values (?, ?, ?, ?, ?, ?)", (source, imdb, season, episode, repr(sources), datetime.datetime.now().strftime("%Y-%m-%d %H:%M")))
+            dbcur.execute("DELETE FROM rel_src WHERE source = '%s' AND imdb_id = '%s' AND season = '%s' AND episode = '%s'" % (source, key, season, episode))
+            dbcur.execute("INSERT INTO rel_src Values (?, ?, ?, ?, ?, ?)", (source, key, season, episode, repr(sources), datetime.datetime.now().strftime("%Y-%m-%d %H:%M")))
             dbcon.commit()
         except:
             pass
@@ -1030,11 +1047,10 @@ class sources:
         if self.sort_hoster == 'true':
             self.sources = sorted(self.sources, key=lambda k: k['source'])
         confirmed, other = [], []
-        if self._filter_tvshowtitle:
+        if self._filters:
             for i in self.sources:
                 hay = ' '.join(str(i.get(k) or '') for k in ('name', 'info', 'url'))
-                if source_utils.release_title_confirmed(
-                        hay, self._filter_tvshowtitle, self._filter_season, self._filter_episode, self._filter_year):
+                if any(source_utils.release_title_confirmed(hay, *f) for f in self._filters):
                     confirmed.append(i)
                 else:
                     other.append(i)
@@ -1120,15 +1136,14 @@ class sources:
                 self.sources = list(self.uniqueSourcesGen(self.sources))
         except:
             pass
-        if _content == 'episode' and self._filter_tvshowtitle:
+        if _content == 'episode' and self._filters:
             kept = []
             for i in self.sources:
                 if (i.get('provider') or '') != 'hdhub_stremio':
                     kept.append(i)
                     continue
                 hay = ' '.join(str(i.get(k) or '') for k in ('info', 'url', 'label'))
-                if source_utils.episode_release_matches(
-                        hay, self._filter_tvshowtitle, self._filter_season, self._filter_episode, self._filter_year):
+                if any(source_utils.episode_release_matches(hay, *f) for f in self._filters):
                     kept.append(i)
             self.sources = kept
         if self.remove_hevc == 'true':
@@ -1196,10 +1211,7 @@ class sources:
         sourceDict = self.sourceDict
         progressDialog.update(0, 'Preparing Sources...')
         content = 'movie' if tvshowtitle == None else 'episode'
-        self._filter_tvshowtitle = None
-        self._filter_season = None
-        self._filter_episode = None
-        self._filter_year = None
+        self._filters = []
         if content == 'movie':
             sourceDict = [(i[0], i[1], getattr(i[1], 'movie', None)) for i in sourceDict]
             genres = self._playback_trakt(progressDialog, lambda: trakt.getGenre('movie', 'imdb', imdb, playback=True))
@@ -1221,8 +1233,7 @@ class sources:
         threads = []
         if content == 'movie':
             title, imdb, year = cleantitle.scene_title(title, imdb, year)
-            self._filter_tvshowtitle = title
-            self._filter_year = year
+            self._filters = [(title, None, None, year)]
             localtitle = self._playback_trakt(progressDialog, lambda: self.getLocalTitle(title, imdb, content))
             if localtitle is _PREPARE_CANCEL:
                 return self._cancel_prepare(progressDialog)
@@ -1254,38 +1265,71 @@ class sources:
                 season = filing.get('season') or season
                 episode = filing.get('episode') or episode
                 log_utils.log('Broadcast filing = [ title: %s | year: %s | imdb: %s | tmdb: %s | tvdb: %s | season: %s | episode: %s ]' % (tvshowtitle, year, imdb, tmdb, tvdb, season, episode))
+            # A later season of a show Simkl keeps as one series is its own show on TMDb.
+            # Releases use either numbering, so it is searched as the series and as that show.
+            season_show = {}
+            part_show = {}
             try:
                 from resources.lib.modules import simkl as simkl_mod
-                if simkl_mod.getIndicatorsProvider() == 'simkl':
-                    alt = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_search_title(tmdb, season))
-                    if alt is _PREPARE_CANCEL:
+                if simkl_mod.getIndicatorsProvider() == 'simkl' and simkl_mod.is_anthology(tmdb):
+                    season_show = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_season_show(tmdb, season))
+                    if season_show is _PREPARE_CANCEL:
                         return self._cancel_prepare(progressDialog)
-                    if alt:
-                        tvshowtitle = alt
+                    if season_show:
+                        series = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_series(tmdb))
+                        if series is _PREPARE_CANCEL:
+                            return self._cancel_prepare(progressDialog)
+                        if isinstance(series, dict) and series.get('title'):
+                            tvshowtitle = series['title']
+                elif simkl_mod.getIndicatorsProvider() == 'simkl' and simkl_mod.anthology_part_parent(tmdb):
+                    # A season opened under its own TMDb id also searches the series with Simkl's season number.
+                    parent_tmdb, simkl_season = simkl_mod.anthology_part_parent(tmdb)
+                    part_show = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_parent_show(parent_tmdb))
+                    if part_show is _PREPARE_CANCEL:
+                        return self._cancel_prepare(progressDialog)
+                    if isinstance(part_show, dict) and part_show:
+                        part_show = dict(part_show, season=str(simkl_season))
+                        part_show['imdb'], part_show['tvdb'] = simkl_mod.fill_anthology_ids(parent_tmdb, part_show.get('imdb'), part_show.get('tvdb'))
+                        series = self._playback_trakt(progressDialog, lambda: simkl_mod.anthology_series(parent_tmdb))
+                        if series is _PREPARE_CANCEL:
+                            return self._cancel_prepare(progressDialog)
+                        if isinstance(series, dict) and series.get('title'):
+                            part_show['title'] = series['title']
             except Exception:
                 pass
-            self._filter_tvshowtitle = tvshowtitle
-            self._filter_season = season
-            self._filter_episode = episode
-            self._filter_year = year
-            localtvshowtitle = self._playback_trakt(progressDialog, lambda: self.getLocalTitle(tvshowtitle, imdb, content))
-            if localtvshowtitle is _PREPARE_CANCEL:
-                return self._cancel_prepare(progressDialog)
-            if not localtvshowtitle:
-                localtvshowtitle = tvshowtitle
-            aliases = self._playback_trakt(progressDialog, lambda: self.getAliasTitles(imdb, localtvshowtitle, content))
-            if aliases is _PREPARE_CANCEL:
-                return self._cancel_prepare(progressDialog)
-            if not isinstance(aliases, list):
-                aliases = []
-            if not any(i.get('title', '').lower() == tvshowtitle.lower() for i in aliases):
-                aliases.append({'country': 'us', 'title': tvshowtitle})
-            if not any(i.get('title', '').lower() == localtvshowtitle.lower() for i in aliases):
-                aliases.append({'country': 'us', 'title': localtvshowtitle})
-            log_utils.log('Source Searching Info = [ tvshow_title: ' + tvshowtitle + ' | localtvshowtitle: ' + localtvshowtitle + ' | year: ' + year + ' | imdb: ' + imdb + ' | season: ' + season + ' | episode: ' + episode + ' ]')
-            #log_utils.log('Source Searching Info = [ aliases: ' + repr(aliases) + ' ]')
+            if not isinstance(season_show, dict):
+                season_show = {}
+            if not isinstance(part_show, dict):
+                part_show = {}
+            extra_shows = ([dict(season_show, season='1')] if season_show else []) + ([part_show] if part_show else [])
+            passes = []
+            for show in [{'title': tvshowtitle, 'year': year, 'imdb': imdb, 'tmdb': tmdb, 'tvdb': tvdb, 'season': season}] + extra_shows:
+                show_title, show_imdb = show['title'], show.get('imdb')
+                show_year = show.get('year') if show.get('year') not in (None, '', '0') else year
+                if str(show_imdb or '0') != '0':
+                    localtvshowtitle = self._playback_trakt(progressDialog, lambda: self.getLocalTitle(show_title, show_imdb, content))
+                    if localtvshowtitle is _PREPARE_CANCEL:
+                        return self._cancel_prepare(progressDialog)
+                    aliases = self._playback_trakt(progressDialog, lambda: self.getAliasTitles(show_imdb, localtvshowtitle, content))
+                    if aliases is _PREPARE_CANCEL:
+                        return self._cancel_prepare(progressDialog)
+                else:
+                    localtvshowtitle, aliases = show_title, []
+                if not localtvshowtitle:
+                    localtvshowtitle = show_title
+                if not isinstance(aliases, list):
+                    aliases = []
+                if not any(i.get('title', '').lower() == show_title.lower() for i in aliases):
+                    aliases.append({'country': 'us', 'title': show_title})
+                if not any(i.get('title', '').lower() == localtvshowtitle.lower() for i in aliases):
+                    aliases.append({'country': 'us', 'title': localtvshowtitle})
+                cache_id = 'tmdb%s' % show['tmdb'] if passes and str(show_imdb or '0') == '0' else None
+                passes.append((show_year, show_imdb, show['tmdb'], show.get('tvdb') or '0', show['season'], episode, show_title, localtvshowtitle, aliases, cache_id))
+                self._filters.append((show_title, show['season'], episode, show_year))
+                log_utils.log('Source Searching Info = [ tvshow_title: ' + show_title + ' | localtvshowtitle: ' + localtvshowtitle + ' | year: ' + str(show_year) + ' | imdb: ' + str(show_imdb) + ' | season: ' + show['season'] + ' | episode: ' + episode + ' ]')
+                #log_utils.log('Source Searching Info = [ aliases: ' + repr(aliases) + ' ]')
             for i in sourceDict:
-                threads.append(workers.Thread(self.getEpisodeSource, title, year, imdb, tmdb, tvdb, season, episode, tvshowtitle, localtvshowtitle, aliases, premiered, i[0], i[1]))
+                threads.append(workers.Thread(self.getEpisodeSourcePasses, title, premiered, passes, i[0], i[1]))
         s = [i[0] + (i[1],) for i in zip(sourceDict, threads)]
         s = [(i[2].getName(), i[0]) for i in s]
         sourcelabelDict = dict([(i[0], i[1].upper()) for i in s])

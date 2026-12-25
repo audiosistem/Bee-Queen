@@ -29,7 +29,7 @@ _SYNC_PROP = 'gratisred.wetrakr_sync_lock'
 _PLAY_RECORDED_PROP = 'gratisred.wetrakr_play_recorded'
 _REFRESH_LOCK = threading.Lock()
 _SYNC_LOCK = threading.Lock()
-_WATCH_POINT = 92
+_WATCH_POINT = 80
 
 _MOVIE_STATUSES = (
     ('planning', 'Plan to Watch'),
@@ -601,11 +601,33 @@ def _rated_entries(media_kind):
     return _media_rows(unpacked)
 
 
+def _library_entries(media_kind):
+    """One row per owned title. WeTrakr sends newest collected first."""
+    if not getWeTrakrCredentialsInfo():
+        return []
+    target = _kind_target(media_kind)
+    rows = []
+    for entry in _get_pages('/sync/library/%s' % target) or []:
+        if not isinstance(entry, dict):
+            continue
+        lib = entry.get('library') if isinstance(entry.get('library'), dict) else {}
+        if str(lib.get('status') or '') == 'removed':
+            continue
+        row = dict(entry)
+        when = lib.get('collected_at') or lib.get('added_at') or ''
+        if when and not row.get('list_item_created_at'):
+            row['list_item_created_at'] = when
+        rows.append(row)
+    return _media_rows(rows)
+
+
 def _shelf_entries(status, media_kind):
     if status == 'favorites':
         return _favorites_entries(media_kind)
     if status == 'rated':
         return _rated_entries(media_kind)
+    if status == 'library':
+        return _library_entries(media_kind)
     return _status_entries(status, media_kind)
 
 
@@ -1032,7 +1054,7 @@ def resume_point(media_type, imdb, season, episode, tmdb=None):
             percent = float(item.get('progress') or 0)
         except (TypeError, ValueError):
             percent = 0
-        if not (1 < percent < 92):
+        if not (1 < percent < _WATCH_POINT):
             return 0, 0
         return 0, percent
     return 0, 0
@@ -1400,6 +1422,92 @@ def _post_group(path, media_type, tmdb_id, imdb_id, status=None):
     return _batch_ok(_api('POST', path, data={key: [item]}))
 
 
+def _library_search_title(title):
+    """Movie rows pass 'Title (2026)'. WeTrakr stores the title without the year."""
+    text = str(title or '').strip()
+    if len(text) > 7 and text[-1] == ')' and text[-6] == '(' and text[-5:-1].isdigit():
+        text = text[:-7].strip()
+    return text
+
+
+def _library_entry_match(entry, tmdb_id, imdb_id):
+    if not isinstance(entry, dict):
+        return False
+    lib = entry.get('library') if isinstance(entry.get('library'), dict) else {}
+    if str(lib.get('status') or '') == 'removed':
+        return False
+    nodes = [entry]
+    for key in ('movie', 'show'):
+        node = entry.get(key)
+        if isinstance(node, dict):
+            nodes.append(node)
+    for node in nodes:
+        ids = node.get('ids') if isinstance(node.get('ids'), dict) else {}
+        if _same_ids(imdb_id, tmdb_id, _external_id(ids, 'imdb'), _external_id(ids, 'tmdb')):
+            return True
+    return False
+
+
+def _library_has(media_type, tmdb_id, imdb_id, title):
+    target = 'movies' if media_type == 'movie' else 'shows'
+    path = '/sync/library/%s' % target
+    titles = []
+    for text in (_library_search_title(title), str(title or '').strip()):
+        if text and text not in titles:
+            titles.append(text)
+    for text in titles:
+        for entry in _rows(_api('GET', path, params={'page': 1, 'limit': 50, 'title_search': text})):
+            if _library_entry_match(entry, tmdb_id, imdb_id):
+                return True
+    for page in range(1, 41):
+        rows = _rows(_api('GET', path, params={'page': page, 'limit': 100}))
+        for entry in rows:
+            if _library_entry_match(entry, tmdb_id, imdb_id):
+                return True
+        if len(rows) < 100:
+            break
+    return False
+
+
+def _library_block_hit(block):
+    if not isinstance(block, dict):
+        return False
+    for items in block.values():
+        if isinstance(items, list) and items:
+            return True
+        try:
+            if int(items or 0):
+                return True
+        except (TypeError, ValueError):
+            if items:
+                return True
+    return False
+
+
+def _library_write(path, media_type, tmdb_id, imdb_id):
+    """'ok', 'exists', 'missing', 'limit', or 'error'. A show with no seasons collects every aired episode."""
+    item = _write_item(tmdb_id, imdb_id)
+    if not item:
+        return 'error'
+    key = 'movies' if media_type == 'movie' else 'shows'
+    payload = _api('POST', path, data={key: [item]})
+    if not isinstance(payload, dict):
+        return 'error'
+    if payload.get('_locked'):
+        return 'limit'
+    if payload.get('_missing'):
+        return 'error'
+    if _library_block_hit(payload.get('not_found') or payload.get('notFound')) or _library_block_hit(payload.get('errored')):
+        return 'error'
+    if path.endswith('/remove'):
+        return 'ok' if _library_block_hit(payload.get('deleted')) else 'missing'
+    if _library_block_hit(payload.get('added')) or _library_block_hit(payload.get('updated')):
+        return 'ok'
+    if _library_block_hit(payload.get('existing')):
+        return 'exists'
+    return 'error'
+
+
 def _tracking_has(status, media_type, tmdb_id, imdb_id, title):
     target = 'movies' if media_type == 'movie' else 'shows'
     params = {'page': 1, 'limit': 50}
@@ -1526,6 +1634,11 @@ def manager(name, imdb, tmdb, content):
                 choices.append(('Remove from [B]%s[/B]' % label, 'remove_status', status))
             else:
                 choices.append(('Add to [B]%s[/B]' % label, 'add_status', status))
+            if status == 'planning':
+                if _library_has(media_type, tmdb, imdb, name):
+                    choices.append(('Remove from [B]Library[/B]', 'remove_library', ''))
+                else:
+                    choices.append(('Add to [B]Library[/B]', 'add_library', ''))
         if _favorite_has(media_type, tmdb, imdb):
             choices.append(('Remove from [B]Favorites[/B]', 'remove_favorite', ''))
         else:
@@ -1563,6 +1676,12 @@ def manager(name, imdb, tmdb, content):
             ok = _post_group('/sync/lists/%s/items' % extra, media_type, tmdb, imdb)
         elif action == 'remove_list':
             ok = _post_group('/sync/lists/%s/items/remove' % extra, media_type, tmdb, imdb)
+        elif action in ('add_library', 'remove_library'):
+            path = '/sync/library' if action == 'add_library' else '/sync/library/remove'
+            result = _library_write(path, media_type, tmdb, imdb)
+            if result == 'limit':
+                return control.infoDialog('WeTrakr Library is full on the free plan (100 titles)', heading=str(name), sound=True, icon='ERROR')
+            ok = result in ('ok', 'exists') if action == 'add_library' else result == 'ok'
         if not ok:
             return control.infoDialog('WeTrakr Lists Manager failed.', heading=str(name), sound=True, icon='ERROR')
         control.infoDialog('WeTrakr updated.', heading=str(name), sound=True, icon=control.infoLabel('ListItem.Icon'))

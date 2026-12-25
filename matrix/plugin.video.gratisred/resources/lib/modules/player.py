@@ -105,6 +105,7 @@ class player(xbmc.Player):
                 shelf = 0
             # In Progress carries the pause on the row. That wins over a bookmark
             # from a different account. Other lists still use the bookmark.
+            self._watch_percent = bookmarks.watched_percent()
             self._resume_from_shelf = bool(shelf)
             if shelf:
                 self.offset, self.resume_percent = 0, shelf
@@ -112,6 +113,13 @@ class player(xbmc.Player):
                 self.offset, self.resume_percent = bookmarks.get_resume(self.content, imdb, season, episode, tmdb=self.tmdb)
             self._simkl_scrobble_started = False
             self._mdblist_scrobble_started = False
+            self._mdblist_paused = False
+            self._mdblist_stop_recorded = False
+            self._mdblist_closed = False
+            self._mdblist_lock = threading.Lock()
+            self._mdblist_rewind_clear = False
+            self._position_sampled = False
+            self._watched_tick_fired = False
             self._trakt_scrobble_started = False
             self._wetrakr_scrobble_started = False
             self._trakt_scrobble_finalized = False
@@ -342,6 +350,7 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._mdblist_playback_event()
                     self._wetrakr_playback_event()
                 except:
                     pass
@@ -353,12 +362,14 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._mdblist_playback_event()
                     self._wetrakr_playback_event()
                     total = self._total_seconds()
-                    watcher = total > 0 and (self.currentTime / total >= .92)
+                    watcher = total > 0 and (self.currentTime / total >= (float(getattr(self, '_watch_percent', 80) or 80) / 100.0))
                     property = control.window.getProperty(pname)
                     if watcher == True and not property == '7':
                         control.window.setProperty(pname, '7')
+                        self._watched_tick_fired = True
                         playcount.markMovieDuringPlayback(self.imdb, '7', self.tmdb)
                 except:
                     pass
@@ -370,12 +381,14 @@ class player(xbmc.Player):
                     break
                 try:
                     self._sample_playback_times()
+                    self._mdblist_playback_event()
                     self._wetrakr_playback_event()
                     total = self._total_seconds()
-                    watcher = total > 0 and (self.currentTime / total >= .92)
+                    watcher = total > 0 and (self.currentTime / total >= (float(getattr(self, '_watch_percent', 80) or 80) / 100.0))
                     property = control.window.getProperty(pname)
                     if watcher == True and not property == '7':
                         control.window.setProperty(pname, '7')
+                        self._watched_tick_fired = True
                         playcount.markEpisodeDuringPlayback(self.imdb, self.tmdb, self.season, self.episode, '7', self.tvdb)
                 except:
                     pass
@@ -449,11 +462,18 @@ class player(xbmc.Player):
             return
         try:
             c = self.getTime()
-            if c:
-                self.currentTime = c
+            if c or getattr(self, '_honour_start_position', False):
+                self.currentTime = float(c or 0)
+                if c and self._total_seconds() > 0:
+                    self._position_sampled = True
         except Exception:
             pass
         self._update_last_percent()
+        try:
+            if getattr(self, '_honour_start_position', False) and float(self.currentTime or 0) >= 10:
+                self._honour_start_position = False
+        except Exception:
+            pass
 
 
     def _total_seconds(self):
@@ -488,6 +508,7 @@ class player(xbmc.Player):
             self._simkl_scrobble('start', percent=start_pct)
         if not getattr(self, '_mdblist_scrobble_started', False):
             self._mdblist_scrobble_started = True
+            self._mdblist_paused = False
             self._mdblist_scrobble('start', percent=start_pct)
         if not getattr(self, '_trakt_scrobble_started', False):
             self._trakt_scrobble_started = True
@@ -570,7 +591,7 @@ class player(xbmc.Player):
         if offset > 120:
             return offset
         percent = float(getattr(self, 'resume_percent', 0) or 0)
-        if not (1 < percent < 92):
+        if not (1 < percent < float(getattr(self, '_watch_percent', 80) or 80)):
             return 0
         total = self._total_seconds()
         if total <= 120:
@@ -696,7 +717,7 @@ class player(xbmc.Player):
         self._wetrakr_scrobble_finalized = True
         if simkl.getIndicatorsProvider() != 'wetrakr':
             return
-        # A watched mark at 92% already recorded the play. Cancel the session
+        # A watched mark at the watch point already recorded the play. Cancel the session
         # so stop does not record it again. script.wetrakr owns it when deferred.
         if wetrakr.play_recorded() or wetrakr.wetrakr_scrobble_deferred():
             self._wetrakr_scrobble('cancel', percent=0, sync=True)
@@ -734,7 +755,7 @@ class player(xbmc.Player):
 
     def _mdblist_scrobble(self, action, percent=None, sync=False):
         if simkl.getIndicatorsProvider() != 'mdblist':
-            return
+            return False
         if percent is None:
             percent = self._playback_percent()
         media_type = 'movie' if self.content == 'movie' else 'episode'
@@ -747,11 +768,43 @@ class player(xbmc.Player):
         }
         try:
             if sync:
-                mdblist.mdblist_scrobble(*args, **kwargs)
-            else:
-                threading.Thread(target=mdblist.mdblist_scrobble, args=args, kwargs=kwargs).start()
+                return self._mdblist_scrobble_locked(action, args, kwargs)
+            threading.Thread(target=self._mdblist_scrobble_locked, args=(action, args, kwargs)).start()
+            return True
         except Exception:
-            pass
+            return False
+
+    def _mdblist_scrobble_locked(self, action, args, kwargs):
+        lock = getattr(self, '_mdblist_lock', None)
+        if lock is None:
+            lock = threading.Lock()
+            self._mdblist_lock = lock
+        with lock:
+            if action != 'stop' and getattr(self, '_mdblist_closed', False):
+                return False
+            if action == 'stop':
+                self._mdblist_closed = True
+            return mdblist.mdblist_scrobble(*args, **kwargs)
+
+    def _mdblist_playback_event(self):
+        # Pause is sent from onPlayBackPaused. Resume sends start so the
+        # session is playing again. Steady playback does not.
+        if simkl.getIndicatorsProvider() != 'mdblist':
+            return
+        if mdblist.mdblist_official_status():
+            return
+        try:
+            paused = bool(control.condVisibility('Player.Paused'))
+        except Exception:
+            paused = False
+        if paused:
+            self._mdblist_paused = True
+            return
+        if not getattr(self, '_mdblist_paused', False):
+            return
+        self._mdblist_paused = False
+        percent = float(getattr(self, '_last_percent', 0) or 0) or self._playback_percent()
+        self._mdblist_scrobble('start', percent=percent)
 
 
     def _trakt_scrobble(self, action, percent=None, sync=False):
@@ -806,9 +859,21 @@ class player(xbmc.Player):
             pct = float(pct or 0)
         except Exception:
             pct = 1
-        if pct < 1:
+        short_play = pct < 1
+        if short_play:
             pct = 1
         self._trakt_scrobble('stop', percent=pct, sync=True)
+        official = trakt.getTraktAddonMovieInfo() if self.content == 'movie' else trakt.getTraktAddonEpisodeInfo()
+        if short_play and not official:
+            # Trakt saves the 1% stop as a resume row. Gratis Red never lists a play that short.
+            try:
+                trakt.clearPlayback(
+                    imdb=self.imdb if self.imdb not in (None, '0') else None,
+                    tmdb=self.tmdb if self.tmdb not in (None, '0') else None,
+                    season=self.season, episode=self.episode,
+                    media='movie' if self.content == 'movie' else 'episode')
+            except Exception:
+                pass
 
 
     def _pending_stop_action(self, action, pct):
@@ -817,7 +882,7 @@ class player(xbmc.Player):
                 pct = float(getattr(self, '_last_percent', 0) or 0)
             except Exception:
                 pct = 0
-            if pct >= 92:
+            if pct >= float(getattr(self, '_watch_percent', 80) or 80):
                 return 'stop', 100
             if pct >= 1:
                 return 'pause', pct
@@ -853,12 +918,82 @@ class player(xbmc.Player):
         self._mdblist_scrobble_finalized = True
         if simkl.getIndicatorsProvider() != 'mdblist':
             return
-        action, pct = self._pending_stop_action(
-            getattr(self, '_mdblist_pending_action', None),
-            getattr(self, '_mdblist_pending_percent', None))
-        if not action:
+        if mdblist.mdblist_official_status():
             return
-        self._mdblist_scrobble(action, percent=pct, sync=True)
+        # A failed open, a cancelled resolve, or a stop before the first sample
+        # has no position. A stop there saves a bogus resume or play.
+        if not getattr(self, '_av_started', False) or getattr(self, '_playback_failed_fast', False):
+            return
+        if getattr(self, '_resolve_cancelled', False) or not getattr(self, '_position_sampled', False):
+            return
+        watch_at = float(getattr(self, '_watch_percent', 80) or 80)
+        rewind_clear = getattr(self, '_mdblist_rewind_clear', False)
+        pct = None
+        if getattr(self, '_mdblist_pending_action', None):
+            pct = getattr(self, '_mdblist_pending_percent', None)
+        if pct is None:
+            pct = getattr(self, '_last_percent', 0)
+        try:
+            pct = float(pct or 0)
+        except Exception:
+            pct = 0
+        # Playback ended: v2 stop records the play at the mark, or saves resume below it.
+        # Once the local tick fired the play stays watched, even after a seek back.
+        action = 'stop'
+        if pct >= watch_at or (getattr(self, '_watched_tick_fired', False) and not rewind_clear):
+            pct = 100
+        elif pct < 1 and not rewind_clear:
+            return
+        result = self._mdblist_scrobble(action, percent=pct, sync=True)
+        recorded = mdblist.mdblist_stop_recorded(result)
+        self._mdblist_stop_recorded = bool(recorded)
+        if getattr(self, '_mdblist_rewind_clear', False):
+            try:
+                mdblist.clearPlayback(self.imdb, tmdb=self.tmdb, season=self.season, episode=self.episode, media=self.content)
+            except Exception:
+                pass
+            self._mdblist_stop_recorded = False
+            return
+        if self._mdblist_stop_recorded:
+            self._mdblist_refresh_watched_cache()
+        elif action == 'stop' and float(pct or 0) >= watch_at:
+            self._mdblist_mark_watched_fallback()
+
+    def _mdblist_refresh_watched_cache(self):
+        try:
+            if self.content == 'movie':
+                mdblist.cachesyncMovies(timeout=0)
+                playcount._arm_provider_list_sync_skip('mdblist', 'movie')
+            else:
+                mdblist.cachesyncTVShows(timeout=0)
+                playcount._arm_provider_list_sync_skip('mdblist', 'tv')
+            playcount._flag_playback_marked()
+        except Exception:
+            pass
+
+    def _mdblist_mark_watched_fallback(self):
+        try:
+            if self.content == 'movie':
+                mdblist.markMovieAsWatched(self.imdb, tmdb=self.tmdb)
+                mdblist.cachesyncMovies(timeout=0)
+                playcount._arm_provider_list_sync_skip('mdblist', 'movie')
+            else:
+                mdblist.markEpisodeAsWatched(self.imdb, self.season, self.episode, tmdb=self.tmdb)
+                mdblist.cachesyncTVShows(timeout=0)
+                playcount._arm_provider_list_sync_skip('mdblist', 'tv')
+            playcount._flag_playback_marked()
+        except Exception:
+            pass
+
+    def _rewound_to_start(self, overlay=''):
+        if overlay == '7':
+            return False
+        if not getattr(self, '_honour_start_position', False):
+            return False
+        try:
+            return float(self.currentTime or 0) < 10
+        except Exception:
+            return True
 
 
     def _offer_resume(self, offset):
@@ -1160,6 +1295,11 @@ class player(xbmc.Player):
         while those calls run, and this player ignores that later file.
         """
         self._notify_stopped()
+        overlay = ''
+        try:
+            overlay = control.window.getProperty('%s.player.overlay' % control.addonInfo('id'))
+        except Exception:
+            overlay = ''
         try:
             control.window.clearProperty('%s.player.overlay' % control.addonInfo('id'))
         except Exception:
@@ -1168,12 +1308,26 @@ class player(xbmc.Player):
             if self._av_started and not self._playback_failed_fast and not self._resolve_cancelled:
                 percent = float(getattr(self, '_last_percent', 0) or 0)
                 total = float(self.totalTime or 0) or float(getattr(self, '_meta_duration', 0) or 0)
-                try:
-                    bookmarks.reset(self.currentTime, total, self.content, self.imdb, self.season, self.episode)
-                except Exception:
-                    pass
-                if percent >= 92 or self._playback_ended:
-                    self.libForPlayback()
+                rewound = self._rewound_to_start(overlay)
+                if rewound:
+                    try:
+                        bookmarks.clear_resume(self.content, self.imdb, self.season or '', self.episode or '')
+                    except Exception:
+                        pass
+                    if simkl.getIndicatorsProvider() == 'mdblist' and not mdblist.mdblist_official_status():
+                        # Stop closes the session. Clear afterwards, because a 0% stop can save a resume row.
+                        self._mdblist_rewind_clear = True
+                        self._mdblist_pending_action = 'stop'
+                        self._mdblist_pending_percent = 0
+                    self._last_percent = 0.0
+                    percent = 0.0
+                else:
+                    try:
+                        bookmarks.reset(self.currentTime, total, self.content, self.imdb, self.season, self.episode)
+                    except Exception:
+                        pass
+                    if percent >= float(getattr(self, '_watch_percent', 80) or 80) or self._playback_ended:
+                        self.libForPlayback()
                 if not getattr(self, '_on_stopped', None):
                     self._refresh_after_playback_mark()
                     if control.setting('crefresh') == 'true' and control.window.getProperty('gratisred.results_hold') != 'true' and not self._playback_folder_is_sources():
@@ -1196,7 +1350,7 @@ class player(xbmc.Player):
         percent = float(getattr(self, '_last_percent', 0) or 0)
         ended = bool(self._playback_ended)
         try:
-            stopped((not ended) and percent < 92)
+            stopped((not ended) and percent < float(getattr(self, '_watch_percent', 80) or 80))
         except Exception:
             pass
 
@@ -1226,14 +1380,17 @@ class player(xbmc.Player):
         except Exception:
             pass
         percent = self._playback_percent() or getattr(self, '_last_percent', 0) or 0
-        if 1 <= percent < 92:
+        watch_at = float(getattr(self, '_watch_percent', 80) or 80)
+        if 1 <= percent < watch_at:
             self._simkl_scrobble('pause', percent=percent)
-            self._mdblist_scrobble('pause', percent=percent)
             self._trakt_scrobble('pause', percent=percent)
             self._wetrakr_scrobble('pause', percent=percent)
             self._wetrakr_paused = True
             self._wetrakr_prev_point = float(percent)
             self._wetrakr_event_at = time.time()
+        if percent >= 1:
+            self._mdblist_scrobble('pause', percent=percent)
+            self._mdblist_paused = True
 
 
     def onPlayBackSeek(self, time, seekOffset):
@@ -1262,7 +1419,8 @@ class player(xbmc.Player):
                 self._playback_failed_fast = True
                 return
             percent = float(getattr(self, '_last_percent', 0) or 0)
-            if percent >= 92:
+            watch_at = float(getattr(self, '_watch_percent', 80) or 80)
+            if percent >= watch_at:
                 self._trakt_pending_stop_percent = 100
                 self._simkl_pending_action = 'stop'
                 self._simkl_pending_percent = 100
@@ -1274,7 +1432,7 @@ class player(xbmc.Player):
                 self._trakt_pending_stop_percent = percent
                 self._simkl_pending_action = 'pause'
                 self._simkl_pending_percent = percent
-                self._mdblist_pending_action = 'pause'
+                self._mdblist_pending_action = 'stop'
                 self._mdblist_pending_percent = percent
                 self._wetrakr_pending_action = 'pause'
                 self._wetrakr_pending_percent = percent

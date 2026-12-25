@@ -1339,6 +1339,8 @@ class movies:
                         self.list = control.page_items(self.list, page, base)
                 else:
                     status = base[len('wetrakr_'):]
+                    if status == 'library':
+                        self.cacheToDisc = False
                     self.list = wetrakr_mod.directory_movies(status)
                     if idx == True:
                         self.list = control.page_items(self.list, page, base)

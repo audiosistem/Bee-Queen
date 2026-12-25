@@ -39,13 +39,14 @@ SHELF_LABELS = {
     'paused': 'Paused',
     'playing': 'Playing',
     'rated': 'Rated',
+    'library': 'Library',
 }
 
 SIMKL_SORTABLE = frozenset(('plantowatch', 'watching', 'completed', 'hold', 'dropped'))
 TRAKT_SORTABLE = frozenset(('collection', 'watchlist', 'favorites'))
 TMDB_SORTABLE = frozenset(('favorites', 'watchlist'))
 MDBLIST_SORTABLE = frozenset(('watchlist', 'collection', 'dropped', 'watched'))
-WETRAKR_SORTABLE = frozenset(('plantowatch', 'watching', 'waiting', 'paused', 'watched', 'dropped', 'favorites', 'rated'))
+WETRAKR_SORTABLE = frozenset(('plantowatch', 'library', 'watching', 'waiting', 'paused', 'watched', 'dropped', 'favorites', 'rated'))
 
 _PROVIDER_BRAND = {
     'simkl': 'Simkl',

@@ -16,6 +16,7 @@ except ImportError:
 BASE = 'https://www.2embed.cc'
 REFERER = 'https://watch.cinewave.qzz.io/'
 _TV_PATH = re.compile(r'^/embedtv/(\d+)&s=(\d+)&e=([1-9]\d*)$')
+_TV_SLASH = re.compile(r'^/embed/tv/(\d+)/(\d+)/([1-9]\d*)$')
 _MOVIE_PATH = re.compile(r'^/embed/(?:movie/)?(\d+)$')
 
 
@@ -52,6 +53,14 @@ def normalize(url):
     movie = _MOVIE_PATH.match(path)
     if movie:
         return '%s://%s/embed/movie/%s' % (parsed.scheme or 'https', parsed.hostname or 'www.2embed.cc', movie.group(1))
+    slash = _TV_SLASH.match(path)
+    if slash:
+        # The slash page currently opens a movie player whose id is the show,
+        # season, and episode digits joined together. The older episode path
+        # still loads the episode player.
+        return '%s://%s/embedtv/%s&s=%s&e=%s' % (
+            parsed.scheme or 'https', parsed.hostname or 'www.2embed.cc',
+            slash.group(1), slash.group(2), slash.group(3))
     return url
 
 
@@ -83,7 +92,7 @@ def _is_embed(url):
     if not host.endswith('2embed.cc') and not host.endswith('2embed.skin'):
         return False
     path = parsed.path.rstrip('/')
-    return bool(_MOVIE_PATH.match(path) or _TV_PATH.match(path))
+    return bool(_MOVIE_PATH.match(path) or _TV_PATH.match(path) or _TV_SLASH.match(path))
 
 
 def resolve_embed(url):

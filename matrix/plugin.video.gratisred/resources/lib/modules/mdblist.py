@@ -87,7 +87,7 @@ def _first_int(*values):
     return None
 
 
-def call_mdblist(path, params=None, json_data=None, method=None, _retried=False):
+def call_mdblist(path, params=None, json_data=None, method=None, _retried=False, ok_statuses=None):
     params = dict(params or {})
     token = _token()
     if not token or token in ('0', 'empty_setting'):
@@ -100,10 +100,14 @@ def call_mdblist(path, params=None, json_data=None, method=None, _retried=False)
         if response.status_code == 401 and not _retried:
             new_token = _token()
             if new_token and new_token != token:
-                return call_mdblist(path, params=params, json_data=json_data, method=method, _retried=True)
+                return call_mdblist(path, params=params, json_data=json_data, method=method, _retried=True, ok_statuses=ok_statuses)
             if _refresh_access_token():
-                return call_mdblist(path, params=params, json_data=json_data, method=method, _retried=True)
+                return call_mdblist(path, params=params, json_data=json_data, method=method, _retried=True, ok_statuses=ok_statuses)
         if not response.ok:
+            if ok_statuses and response.status_code in ok_statuses:
+                if 'json' in (response.headers.get('Content-Type') or ''):
+                    return response.json() if response.text else {'status': response.status_code}
+                return {'status': response.status_code}
             log_utils.log('MDBList HTTP %s %s' % (response.status_code, path), 1)
             return None
         if 'json' in (response.headers.get('Content-Type') or ''):
@@ -1495,7 +1499,36 @@ def _resolve_tmdb(tmdb, imdb=None, media='movie'):
             return int(tmdb)
         except Exception:
             pass
-    return None
+    imdb_n = _normalize_imdb(imdb)
+    if imdb_n == '0':
+        return None
+    kind = 'movie' if media == 'movie' else 'show'
+    # Start, pause and stop each resolve the id. A miss is kept for a few minutes,
+    # so a slow or failing TMDb is asked once per play, not on every call.
+    key = (imdb_n, kind)
+    missed_at = _TMDB_MISSES.get(key)
+    if missed_at and time.time() - missed_at < 600:
+        return None
+    try:
+        found = cache.get(_tmdb_from_imdb, 168, imdb_n, kind)
+    except Exception:
+        found = None
+    if not found:
+        _TMDB_MISSES[key] = time.time()
+    return found
+
+
+_TMDB_MISSES = {}
+
+
+def _tmdb_from_imdb(imdb_n, kind):
+    from resources.lib.modules import tmdb_utils
+    if kind == 'movie':
+        item = tmdb_utils.find_movie_by_external_source(imdb_n)
+    else:
+        item = tmdb_utils.find_tvshow_by_external_source(imdb=imdb_n)
+    found = (item or {}).get('id')
+    return int(found) if found else None
 
 
 def markMovieAsWatched(imdb, tmdb=None):
@@ -1603,32 +1636,64 @@ def mdblist_official_status():
     return saw_enabled
 
 
+def _mdbl_scrobble_payload(media_type, tmdb_id, percent, season=None, episode=None):
+    if media_type == 'movie':
+        payload = {'movie': {'ids': {'tmdb': tmdb_id}}, 'progress': float(percent)}
+    else:
+        payload = {
+            'show': {'ids': {'tmdb': tmdb_id}, 'season': {'number': int(season), 'episode': {'number': int(episode)}}},
+            'progress': float(percent),
+        }
+    payload['app_name'] = 'Gratis Red'
+    try:
+        payload['app_version'] = control.addon('plugin.video.gratisred').getAddonInfo('version')
+    except Exception:
+        pass
+    return payload
+
+
 def mdblist_scrobble(action, media_type, percent=0, tmdb=None, imdb=None, season=None, episode=None):
     from resources.lib.modules import simkl
     if simkl.getIndicatorsProvider() != 'mdblist':
-        return
+        return False
     if mdblist_official_status():
-        return
+        return False
     try:
         tmdb_id = _resolve_tmdb(tmdb, imdb, media_type)
         if not tmdb_id:
-            return
+            return False
         if action == 'clear':
             if call_mdblist('scrobble/clear', json_data={'id': percent}, method='post') is not None:
                 _clear_playback_cache()
-            return
-        if media_type == 'movie':
-            payload = {'movie': {'ids': {'tmdb': tmdb_id}}, 'progress': float(percent)}
-        else:
-            payload = {
-                'show': {'ids': {'tmdb': tmdb_id}, 'season': {'number': int(season), 'episode': {'number': int(episode)}}},
-                'progress': float(percent),
-            }
-        path = {'start': 'scrobble/start', 'stop': 'scrobble/stop'}.get(action, 'scrobble/pause')
-        if call_mdblist(path, json_data=payload, method='post') is not None:
+                return True
+            return False
+        path = {'start': 'v2/scrobble/start', 'pause': 'v2/scrobble/pause', 'stop': 'v2/scrobble/stop'}.get(action)
+        if not path:
+            return False
+        payload = _mdbl_scrobble_payload(media_type, tmdb_id, percent, season, episode)
+        # 409: already watched within 24 hours. Treat as done.
+        result = call_mdblist(path, params={'min_progress': 80}, json_data=payload, method='post', ok_statuses=(409,))
+        if isinstance(result, dict):
             _clear_playback_cache()
+            return result
+        return False
     except Exception as e:
         log_utils.log('MDBList scrobble failed: %s' % e, 1)
+        return False
+
+def mdblist_stop_recorded(result):
+    """Watched comes from the stop response, not from the percent that was sent."""
+    if not isinstance(result, dict):
+        return False
+    action = str(result.get('action') or '').lower()
+    if action in ('scrobble', 'skip'):
+        return True
+    if action == 'pause':
+        return False
+    try:
+        return int(result.get('status') or 0) == 409
+    except Exception:
+        return False
 
 
 def _list_payload_ids(media_type, tmdb_id, imdb_id=None):

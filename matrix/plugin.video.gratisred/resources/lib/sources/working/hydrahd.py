@@ -20,8 +20,8 @@ FALLBACK = ('hydrahd.gd', 'hydrahd.ws', 'hydrahd.io', 'hydrahd.cc', 'hydrahd.me'
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['hydrahd.gd', 'hydrahd.ws', 'hydrahd.info', 'hydrahd.io', 'hydrahd.cc']
-        self.base_link = 'https://hydrahd.gd'
+        self.domains = ['hydrahd.app', 'hydrahd.gd', 'hydrahd.ws', 'hydrahd.info', 'hydrahd.io', 'hydrahd.cc']
+        self.base_link = 'https://hydrahd.app'
         self.probe_link = self.base_link + '/ajax/mov_0.php?i=tt0137523&t=550'
         self.headers = {
             'User-Agent': client.UserAgent,
@@ -103,8 +103,6 @@ class source:
                 hosts = found
         except Exception:
             pass
-        if 'hydrahd.gd' in hosts:
-            hosts = ['hydrahd.gd'] + [h for h in hosts if h != 'hydrahd.gd']
         return hosts
 
 

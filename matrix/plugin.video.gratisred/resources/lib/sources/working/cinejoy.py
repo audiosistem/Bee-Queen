@@ -105,6 +105,25 @@ def _request(path, payload):
     return json.loads(decoded.decode('utf-8'))
 
 
+def _quality_rank(quality):
+    digits = ''.join(ch for ch in str(quality) if ch.isdigit())
+    return int(digits) if digits else 0
+
+
+def _quality_name(quality):
+    rank = _quality_rank(quality)
+    if rank >= 2160:
+        return '4K'
+    if rank >= 1080:
+        return '1080p'
+    if rank >= 720:
+        return '720p'
+    if rank:
+        return 'SD'
+    text = str(quality or '').strip()
+    return text or None
+
+
 def _media_url(value):
     if not isinstance(value, str) or not value.startswith('http'):
         return False
@@ -181,20 +200,34 @@ class source:
             for row in rows:
                 if not isinstance(row, dict):
                     continue
-                link = row.get('playlist')
+                choices = []
                 if row.get('type') == 'file' and isinstance(row.get('qualities'), dict):
                     qualities = row['qualities']
-                    ranked = sorted(qualities, key=lambda quality: int(quality) if str(quality).isdigit() else 0, reverse=True)
-                    link = next((qualities[quality].get('url') for quality in ranked
-                                 if isinstance(qualities.get(quality), dict)
-                                 and _media_url(qualities[quality].get('url'))), None)
-                if not _media_url(link):
-                    continue
-                play = link + source_utils.append_headers(self.headers)
-                item = scrape_sources.make_direct_item(hostDict, play, host='Direct', info='Cinejoy %s' % server)
-                if item.get('url') and item['url'] not in [row.get('url') for row in self.results]:
-                    if not scrape_sources.check_host_limit(item['source'], self.results):
-                        self.results.append(item)
+                    ranked = sorted(qualities, key=_quality_rank, reverse=True)
+                    for quality in ranked:
+                        entry = qualities.get(quality)
+                        if not isinstance(entry, dict) or not _media_url(entry.get('url')):
+                            continue
+                        choices.append((entry['url'], _quality_name(quality)))
+                elif _media_url(row.get('playlist')):
+                    choices.append((row.get('playlist'), None))
+                for link, quality in choices:
+                    play = link + source_utils.append_headers(self.headers)
+                    label = 'Cinejoy %s' % server
+                    if quality:
+                        label = '%s %s' % (label, quality)
+                    item = scrape_sources.make_direct_item(
+                        hostDict, play, host='Direct', info=label, quality=quality)
+                    if not item.get('url'):
+                        continue
+                    # The limit is per server, so a lower file stays when the
+                    # higher one is already on the list.
+                    item['source'] = 'Cinejoy %s' % server
+                    if item['url'] in [found.get('url') for found in self.results]:
+                        continue
+                    if scrape_sources.check_host_limit(item['source'], self.results):
+                        return
+                    self.results.append(item)
         except Exception:
             return
 

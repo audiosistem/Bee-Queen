@@ -23,6 +23,7 @@ from resources.lib.modules import client
 from resources.lib.modules import client_utils
 from resources.lib.modules import cache
 from resources.lib.modules import playcount
+from resources.lib.modules import aired
 from resources.lib.modules import libtools
 from resources.lib.modules import workers
 from resources.lib.modules import views
@@ -148,12 +149,10 @@ class seasons:
                     premiered = item.get('first_aired', '0')
                     if premiered and premiered != '0':
                         premiered = re.compile(r'(\d{4}-\d{2}-\d{2})').findall(premiered)[0]
-                    if status == 'Ended':
-                        pass
-                    elif not premiered or premiered == '0':
-                        if self.shownoyear != 'true':
-                            raise Exception()
-                    elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                    if not premiered:
+                        premiered = '0'
+                    unaired = ''
+                    if aired.season_unaired(season, premiered, status, self.today_date, episode_count=item.get('episode_count'), aired_episodes=item.get('aired_episodes')):
                         unaired = 'true'
                         if self.showunaired != 'true':
                             raise Exception()
@@ -292,13 +291,9 @@ class seasons:
             for item in seasons:
                 try:
                     season = str(int(item['season_number']))
-                    premiered = item.get('air_date', '0')
-                    if status == 'Ended':
-                        pass
-                    elif not premiered or premiered == '0':
-                        if self.shownoyear != 'true':
-                            raise Exception()
-                    elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                    premiered = item.get('air_date') or '0'
+                    unaired = ''
+                    if aired.season_unaired(season, premiered, status, self.today_date, last_episode=last_episode, episode_count=item.get('episode_count')):
                         unaired = 'true'
                         if self.showunaired != 'true':
                             raise Exception()
@@ -316,7 +311,7 @@ class seasons:
                     else:
                         poster = show_poster
                     try:
-                        aired_count = playcount.season_aired_count(season, item.get('episode_count') or 0, last_episode)
+                        aired_count = playcount.season_aired_count(season, item.get('episode_count') or 0, last_episode, aired.show_finished(status))
                     except Exception:
                         aired_count = 0
                     self.list.append({'season': season, 'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered, 'status': status, 'studio': studio, 'genre': genre, 'duration': duration, 'mpaa': mpaa, 'castwiththumb': castwiththumb,
@@ -347,7 +342,7 @@ class seasons:
                 final_info = self.tmdb_list
             if idx == True:
                 if self.addon_caching == 'true':
-                    self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, meta, cache_rev='aired')
+                    self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, meta, cache_rev='aired3')
                 else:
                     self.list = final_info(tvshowtitle, year, imdb, tmdb, meta)
                 if create_directory == True:
@@ -404,10 +399,10 @@ class seasons:
                 if i.get('simkl_case'):
                     label = '%s · %s' % (label, i['simkl_case'])
                 try:
-                    stats = re.findall(r'(\d{4})', i['premiered'])[0]
+                    stats = re.findall(r'(\d{4})', str(i.get('premiered') or ''))[0]
+                    label = '%s (%s)' % (label, stats)
                 except:
-                    stats = i['premiered']
-                label = '%s (%s)' % (label, stats)
+                    pass
                 try:
                     if i['unaired'] == 'true':
                         label = '[COLOR %s][I]%s[/I][/COLOR]' % (self.unairedcolor, label)
@@ -625,12 +620,12 @@ class episodes:
             if idx == True:
                 if season == None or episode == None:
                     if self.addon_caching == 'true':
-                        self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, season, meta)
+                        self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, season, meta, cache_rev='aired3')
                     else:
                         self.list = final_info(tvshowtitle, year, imdb, tmdb, season, meta)
                 else:
                     if self.addon_caching == 'true':
-                        self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, season, meta)
+                        self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, season, meta, cache_rev='aired3')
                     else:
                         self.list = final_info(tvshowtitle, year, imdb, tmdb, season, meta)
                     num = [x for x,y in enumerate(self.list) if y['season'] == str(season) and y['episode'] == str(episode)][-1]
@@ -1196,12 +1191,7 @@ class episodes:
                 if not premiered:
                     premiered = '0'
                 unaired = ''
-                if i['status'] == 'Ended':
-                    pass
-                elif premiered == '0':
-                    if self.shownoyear != 'true':
-                        raise Exception()
-                elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                if aired.episode_unaired(premiered, i.get('status'), self.today_date):
                     unaired = 'true'
                     if self.showunaired != 'true':
                         raise Exception()
@@ -1378,9 +1368,8 @@ class episodes:
                     poster, fanart, banner, clearlogo, clearart, landscape = self.get_fanart_tv_artwork(tvdb)
                 unaired = ''
                 try:
-                    if premiered and premiered != '0':
-                        if int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
-                            unaired = 'true'
+                    if aired.episode_unaired(premiered, i.get('status'), self.today_date):
+                        unaired = 'true'
                 except Exception:
                     pass
                 self.list.append({
@@ -1437,12 +1426,7 @@ class episodes:
     def _append_anthology_progress(self, i, tmdb, imdb, tvdb, hit):
         premiered = hit.get('premiered') or '0'
         unaired = ''
-        if i.get('status') == 'Ended':
-            pass
-        elif premiered == '0':
-            if self.shownoyear != 'true':
-                return True
-        elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+        if aired.episode_unaired(premiered, i.get('status'), self.today_date):
             unaired = 'true'
             if self.showunaired != 'true':
                 return True
@@ -1578,13 +1562,12 @@ class episodes:
                     premiered = '0'
                 if not premiered:
                     premiered = '0'
+                # Simkl, MDBList and WeTrakr seeds carry no show status.
+                status = i.get('status')
+                if not aired.has_air_date(premiered):
+                    status = self._show_status(tmdb, status)
                 unaired = ''
-                if i.get('status') == 'Ended':
-                    pass
-                elif premiered == '0':
-                    if self.shownoyear != 'true':
-                        raise Exception()
-                elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                if aired.episode_unaired(premiered, status, self.today_date):
                     unaired = 'true'
                     if self.showunaired != 'true':
                         raise Exception()
@@ -1623,7 +1606,7 @@ class episodes:
                     'title': title, 'season': season, 'episode': episode,
                     'tvshowtitle': i['tvshowtitle'], 'year': i.get('year', '0'),
                     'premiered': premiered, 'studio': i.get('studio'), 'genre': i.get('genre'),
-                    'status': i.get('status'), 'duration': i.get('duration'), 'rating': rating,
+                    'status': status, 'duration': i.get('duration'), 'rating': rating,
                     'votes': votes, 'mpaa': i.get('mpaa'), 'director': [], 'writer': [],
                     'castwiththumb': '0', 'plot': plot, 'poster': poster, 'banner': banner,
                     'fanart': fanart, 'thumb': thumb, 'clearlogo': clearlogo, 'clearart': clearart,
@@ -2216,7 +2199,26 @@ class episodes:
         return poster, fanart, banner, clearlogo, clearart, landscape
 
 
-    def trakt_info(self, tvshowtitle, year, imdb, tmdb, season, meta=None, lite=False):
+    def _show_status(self, tmdb, status):
+        """Mark Season and library import pass no show meta. An undated episode
+        on an Ended show still counts as aired, so read the status from TMDb."""
+        if status and str(status) != '0':
+            return status
+        if not tmdb or str(tmdb) == '0':
+            return status
+        try:
+            return cache.get(self._tmdb_show_status, 24, str(tmdb)) or status
+        except Exception:
+            return status
+
+
+    def _tmdb_show_status(self, tmdb):
+        url = self.tmdb_link + '/3/tv/%s?api_key=%s&language=en-US' % (tmdb, self.tmdb_key)
+        result = client.scrapePage(url, timeout='30').json()
+        return (result or {}).get('status') or '0'
+
+
+    def trakt_info(self, tvshowtitle, year, imdb, tmdb, season, meta=None, lite=False, cache_rev=None):
         try:
             tvdb = '0'
             if imdb == '0' and not tmdb == '0':
@@ -2282,6 +2284,8 @@ class episodes:
             poster, fanart, banner, clearlogo, clearart, landscape, duration, status = _meta['poster'], _meta['fanart'], _meta['banner'], _meta['clearlogo'], _meta['clearart'], _meta['landscape'], _meta['duration'], _meta['status']
         else:
             poster, fanart, banner = tmdb_utils.get_tmdb_artwork(tmdb, 'tv', season=season)
+        if any(not aired.has_air_date(e.get('first_aired')) for e in episodes):
+            status = self._show_status(tmdb, status)
         for item in episodes:
             try:
                 title = item.get('title', '0')
@@ -2295,10 +2299,7 @@ class episodes:
                 else:
                     premiered = '0'
                 unaired = ''
-                if not premiered or premiered == '0':
-                    if self.shownoyear != 'true':
-                        raise Exception()
-                elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                if aired.episode_unaired(premiered, status, self.today_date):
                     unaired = 'true'
                     if self.showunaired != 'true':
                         raise Exception()
@@ -2332,7 +2333,7 @@ class episodes:
         return self.list
 
 
-    def tmdb_list(self, tvshowtitle, year, imdb, tmdb, season, meta=None, lite=False):
+    def tmdb_list(self, tvshowtitle, year, imdb, tmdb, season, meta=None, lite=False, cache_rev=None):
         try:
             tvdb = '0'
             if tmdb == '0' and not imdb == '0':
@@ -2393,6 +2394,8 @@ class episodes:
         if meta:
             _meta = json.loads(urllib_parse.unquote_plus(meta))
             poster, fanart, banner, clearlogo, clearart, landscape, duration, status = _meta['poster'], _meta['fanart'], _meta['banner'], _meta['clearlogo'], _meta['clearart'], _meta['landscape'], _meta['duration'], _meta['status']
+        if any(not aired.has_air_date(e.get('air_date')) for e in episodes):
+            status = self._show_status(tmdb, status)
         for item in episodes:
             try:
                 try:
@@ -2410,11 +2413,10 @@ class episodes:
                     premiered = item['air_date']
                 except:
                     premiered = '0'
+                if not premiered:
+                    premiered = '0'
                 unaired = ''
-                if not premiered or premiered == '0':
-                    if self.shownoyear != 'true':
-                        raise Exception()
-                elif int(re.sub(r'[^0-9]', '', str(premiered))) > int(re.sub(r'[^0-9]', '', str(self.today_date))):
+                if aired.episode_unaired(premiered, status, self.today_date):
                     unaired = 'true'
                     if self.showunaired != 'true':
                         raise Exception()
@@ -2574,6 +2576,8 @@ class episodes:
                     landscape = fanart
                 seasons_meta = {'poster': poster, 'fanart': fanart, 'banner': banner, 'clearlogo': i.get('clearlogo', '0'), 'clearart': i.get('clearart', '0'), 'landscape': landscape, 'duration': i.get('duration', '0'), 'status': i.get('status', '0')}
                 seas_meta = urllib_parse.quote_plus(json.dumps(seasons_meta))
+                if not i.get('premiered'):
+                    i['premiered'] = '0'
                 systitle = urllib_parse.quote_plus(i['title'])
                 systvshowtitle = urllib_parse.quote_plus(i['tvshowtitle'])
                 syspremiered = urllib_parse.quote_plus(i['premiered'])

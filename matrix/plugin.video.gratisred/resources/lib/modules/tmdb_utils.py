@@ -835,7 +835,7 @@ def get_episode_external_ids(tmdb, season, episode):
 def find_movie_by_external_source(imdb):
     try:
         url = API_URL + 'find/%s?api_key=%s&language=en-US&external_source=imdb_id' % (imdb, _tmdb_api_key())
-        result = requests.get(url, headers=HEADERS).json()
+        result = requests.get(url, headers=HEADERS, timeout=10).json()
         item = result['movie_results'][0]
         return item
     except:
@@ -849,7 +849,7 @@ def find_tvshow_by_external_source(imdb=None, tvdb=None):
             url = API_URL + 'find/%s?api_key=%s&language=en-US&external_source=imdb_id' % (imdb, _tmdb_api_key())
         elif tvdb:
             url = API_URL + 'find/%s?api_key=%s&language=en-US&external_source=tvdb_id' % (tvdb, _tmdb_api_key())
-        result = requests.get(url, headers=HEADERS).json()
+        result = requests.get(url, headers=HEADERS, timeout=10).json()
         item = result['tv_results'][0]
         return item
     except:

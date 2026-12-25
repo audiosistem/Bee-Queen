@@ -11,7 +11,7 @@
         <setting id="show.changelog" type="bool" label="Show Changelog After Updates" default="false" />
         <setting id="addon.lastversion" type="text" label="Last seen version (internal)" default="" visible="false" />
         <setting id="addon.changelog.dismissed" type="bool" label="Changelog dismissed (internal)" default="false" visible="false" />
-        <setting id="show.noyear" type="bool" label="Show Items Without/Future Year/AirDate" default="false" />
+        <setting id="show.noyear" type="bool" label="Show Titles With a Future Year" default="false" />
         <setting id="showunaired" type="bool" label="Show Unaired Items" default="true" />
         <setting id="show.unaired.watchlist" type="bool" label="Include Unaired Media in Watchlists" default="true" />
         <setting id="unaired.color" type="action" label="Unaired Color" option="close" action="RunPlugin(plugin://plugin.video.gratisred/?action=color_choice&amp;setting=unaired.color&amp;query=0.8)" default="darkred" subsetting="true" enable="!eq(-2,false)" visible="eq(-2,true)" />
@@ -218,7 +218,7 @@
         <setting id="provider.movieuniverse" type="bool" label="provider.movieuniverse" default="true" />
         <setting id="provider.myvideolinks_net" type="bool" label="provider.myvideolinks_net" default="true" />
         <setting id="provider.naijavault_com" type="bool" label="provider.naijavault_com" default="true" />
-        <setting id="provider.plaviohd" type="bool" label="provider.plaviohd (PlavioHD / CNCVerse / Flix-Streams)" default="true" />
+        <setting id="provider.plaviohd" type="bool" label="provider.plaviohd" default="true" />
         <setting id="provider.projectfreetv_cyou" type="bool" label="provider.projectfreetv_cyou (FlareSolverr)" default="true" />
         <setting id="provider.rivestream" type="bool" label="provider.rivestream" default="true" />
         <setting id="provider.seriesloaded_ng" type="bool" label="provider.seriesloaded_ng" default="true" />
@@ -231,6 +231,7 @@
         <setting id="provider.vidbolt" type="bool" label="provider.vidbolt" default="true" />
         <setting id="provider.vidlove" type="bool" label="provider.vidlove" default="false" />
         <setting id="provider.vidnest" type="bool" label="provider.vidnest" default="true" />
+        <setting id="provider.vidrift" type="bool" label="provider.vidrift" default="true" />
         <setting id="provider.vidrock" type="bool" label="provider.vidrock" default="true" />
         <setting id="provider.vidsrc" type="bool" label="provider.vidsrc" default="true" />
         <setting id="provider.vixsrc" type="bool" label="provider.vixsrc" default="true" />

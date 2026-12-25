@@ -643,6 +643,8 @@ class navigator:
             lib = lambda url: ('Add to Library', 'movies_to_library&url=%s' % url)
             self.addDirectoryItem('Plan to Watch', 'movies&url=wetrakr_plantowatch', 'mymovies.png', 'DefaultMovies.png', context=[
                 sort('plantowatch'), lib('wetrakr_plantowatch')])
+            self.addDirectoryItem('Library', 'movies&url=wetrakr_library', 'mymovies.png', 'DefaultMovies.png', context=[
+                sort('library'), lib('wetrakr_library')])
             self.addDirectoryItem('Playing', 'movies&url=wetrakr_playing', 'people-watching.png', 'DefaultMovies.png', context=[
                 lib('wetrakr_playing')])
             self.addDirectoryItem('Watched', 'movies&url=wetrakr_watched', 'mymovies.png', 'DefaultMovies.png', context=[
@@ -664,6 +666,8 @@ class navigator:
             lib = lambda url: ('Add to Library', 'tvshows_to_library&url=%s' % url)
             self.addDirectoryItem('Plan to Watch', 'tvshows&url=wetrakr_plantowatch', 'mytvshows.png', 'DefaultTVShows.png', context=[
                 sort('plantowatch'), lib('wetrakr_plantowatch')])
+            self.addDirectoryItem('Library', 'tvshows&url=wetrakr_library', 'mytvshows.png', 'DefaultTVShows.png', context=[
+                sort('library'), lib('wetrakr_library')])
             self.addDirectoryItem('Watching', 'tvshows&url=wetrakr_watching', 'people-watching.png', 'DefaultTVShows.png', context=[
                 sort('watching'), lib('wetrakr_watching')])
             self.addDirectoryItem('Waiting', 'tvshows&url=wetrakr_waiting', 'mytvshows.png', 'DefaultTVShows.png', context=[
@@ -1037,6 +1041,9 @@ class navigator:
             self.addDirectoryItem('Import Trakt Movie Watchlist...', 'movies_to_library&url=trakt_watchlist', 'trakt.png', 'DefaultMovies.png', isFolder=False)
             self.addDirectoryItem('Import Trakt TV Show Collection...', 'tvshows_to_library&url=trakt_collection', 'trakt.png', 'DefaultTVShows.png', isFolder=False)
             self.addDirectoryItem('Import Trakt TV Show Watchlist...', 'tvshows_to_library&url=trakt_watchlist', 'trakt.png', 'DefaultTVShows.png', isFolder=False)
+        if _wetrakr_credentials():
+            self.addDirectoryItem('Import WeTrakr Movie Library...', 'movies_to_library&url=wetrakr_library', 'wetrakr.png', 'DefaultMovies.png', isFolder=False)
+            self.addDirectoryItem('Import WeTrakr TV Show Library...', 'tvshows_to_library&url=wetrakr_library', 'wetrakr.png', 'DefaultTVShows.png', isFolder=False)
         self.endDirectory()
 
 

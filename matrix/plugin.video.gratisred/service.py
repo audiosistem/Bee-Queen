@@ -115,6 +115,18 @@ try:
 except Exception:
     log_utils.log('Force 2.1.7 providers failed.', 1)
 
+# VidRift. Set once so an update turns it on. A later untick is left alone.
+_NEW_PROVIDERS_VIDRIFT = (
+    'vidrift',
+)
+try:
+    if control.setting('providers.forced.vidrift') != 'true':
+        for _name in _NEW_PROVIDERS_VIDRIFT:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.vidrift', 'true')
+except Exception:
+    log_utils.log('Force VidRift failed.', 1)
+
 # New providers in 2.1.10. Set once so an update turns them on. A later
 # untick is left alone.
 _NEW_PROVIDERS_2110 = (

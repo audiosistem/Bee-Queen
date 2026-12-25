@@ -176,10 +176,10 @@ def getMovieOverlay(indicators_, imdb):
         return '6'
 
 
-def aired_episode_total(seasons, last_episode, number_of_episodes=None):
+def aired_episode_total(seasons, last_episode, number_of_episodes=None, finished=False):
     """Regular-season episodes that have aired. Later seasons still on the schedule are left out."""
     seasons = seasons or []
-    last = last_episode if isinstance(last_episode, dict) else None
+    last = last_episode if isinstance(last_episode, dict) and not finished else None
     try:
         last_s = int(last.get('season_number') or 0) if last else 0
         last_e = int(last.get('episode_number') or 0) if last else 0
@@ -222,13 +222,15 @@ def aired_episode_total(seasons, last_episode, number_of_episodes=None):
     return total if found else None
 
 
-def season_aired_count(season_number, episode_count, last_episode):
+def season_aired_count(season_number, episode_count, last_episode, finished=False):
     """How many episodes in this season have aired. A later season still on the schedule is 0."""
     try:
         season_number = int(season_number)
         episode_count = int(episode_count or 0)
     except Exception:
         return 0
+    if finished:
+        return episode_count
     last = last_episode if isinstance(last_episode, dict) else None
     if not last:
         return episode_count
@@ -437,39 +439,45 @@ def _finish_manual_mark(watched, media='tv'):
 
 
 def markMovieDuringPlayback(imdb, watched, tmdb=None):
+    # When an official scrobbler add-on records the play, nothing is sent from here.
+    # A mark then an unmark would remove every earlier watch of the title.
     provider = _provider()
     try:
         if provider == 'trakt':
-            if int(watched) == 7:
-                trakt.markMovieAsWatched(imdb, tmdb=tmdb)
-            else:
-                trakt.markMovieAsNotWatched(imdb, tmdb=tmdb)
-            trakt.cachesyncMovies()
-            _arm_provider_list_sync_skip('trakt', 'movie')
-            _flag_playback_marked()
             if trakt.getTraktAddonMovieInfo() == True:
-                trakt.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                _flag_playback_marked()
+            else:
+                if int(watched) == 7:
+                    trakt.markMovieAsWatched(imdb, tmdb=tmdb)
+                else:
+                    trakt.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                trakt.cachesyncMovies()
+                _arm_provider_list_sync_skip('trakt', 'movie')
+                _flag_playback_marked()
         elif provider == 'simkl':
-            if int(watched) == 7:
-                simkl.markMovieAsWatched(imdb, tmdb=tmdb)
-            else:
-                simkl.markMovieAsNotWatched(imdb, tmdb=tmdb)
-            if not simkl.apply_local_movie_watched(imdb, watched=int(watched) == 7):
-                simkl.cachesyncMovies(timeout=0)
-            _arm_provider_list_sync_skip('simkl', 'movie')
-            _flag_playback_marked()
             if simkl.getSimklAddonMovieInfo() == True:
-                simkl.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                simkl.apply_local_movie_watched(imdb, watched=int(watched) == 7)
+                _flag_playback_marked()
+            else:
+                if int(watched) == 7:
+                    simkl.markMovieAsWatched(imdb, tmdb=tmdb)
+                else:
+                    simkl.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                if not simkl.apply_local_movie_watched(imdb, watched=int(watched) == 7):
+                    simkl.cachesyncMovies(timeout=0)
+                _arm_provider_list_sync_skip('simkl', 'movie')
+                _flag_playback_marked()
         elif provider == 'mdblist':
-            if int(watched) == 7:
-                mdblist.markMovieAsWatched(imdb, tmdb=tmdb)
+            if mdblist.mdblist_official_status():
+                _flag_playback_marked()
+            elif int(watched) == 7:
+                # Local tick only. v2 stop at the real end records the play.
+                _flag_playback_marked()
             else:
                 mdblist.markMovieAsNotWatched(imdb, tmdb=tmdb)
-            mdblist.cachesyncMovies(timeout=0)
-            _arm_provider_list_sync_skip('mdblist', 'movie')
-            _flag_playback_marked()
-            if mdblist.mdblist_official_status():
-                mdblist.markMovieAsNotWatched(imdb, tmdb=tmdb)
+                mdblist.cachesyncMovies(timeout=0)
+                _arm_provider_list_sync_skip('mdblist', 'movie')
+                _flag_playback_marked()
         elif provider == 'wetrakr':
             if int(watched) == 7:
                 wetrakr.markMovieAsWatched(imdb, tmdb=tmdb)
@@ -491,39 +499,44 @@ def markMovieDuringPlayback(imdb, watched, tmdb=None):
 
 
 def markEpisodeDuringPlayback(imdb, tmdb, season, episode, watched, tvdb=None):
+    # Same as movies: an official scrobbler add-on records the play.
     provider = _provider()
     try:
         if provider == 'trakt':
-            if int(watched) == 7:
-                trakt.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb, tvdb=tvdb)
-            else:
-                trakt.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb, tvdb=tvdb)
-            trakt.cachesyncTVShows()
-            _arm_provider_list_sync_skip('trakt', 'tv')
-            _flag_playback_marked()
             if trakt.getTraktAddonEpisodeInfo() == True:
-                trakt.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb, tvdb=tvdb)
+                _flag_playback_marked()
+            else:
+                if int(watched) == 7:
+                    trakt.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb, tvdb=tvdb)
+                else:
+                    trakt.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb, tvdb=tvdb)
+                trakt.cachesyncTVShows()
+                _arm_provider_list_sync_skip('trakt', 'tv')
+                _flag_playback_marked()
         elif provider == 'simkl':
-            if int(watched) == 7:
-                simkl.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
-            else:
-                simkl.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
-            if not simkl.apply_local_episode_watched(tmdb, season, episode, watched=int(watched) == 7):
-                simkl.cachesyncTVShows(timeout=0)
-            _arm_provider_list_sync_skip('simkl', 'tv')
-            _flag_playback_marked()
             if simkl.getSimklAddonEpisodeInfo() == True:
-                simkl.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+                simkl.apply_local_episode_watched(tmdb, season, episode, watched=int(watched) == 7)
+                _flag_playback_marked()
+            else:
+                if int(watched) == 7:
+                    simkl.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
+                else:
+                    simkl.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+                if not simkl.apply_local_episode_watched(tmdb, season, episode, watched=int(watched) == 7):
+                    simkl.cachesyncTVShows(timeout=0)
+                _arm_provider_list_sync_skip('simkl', 'tv')
+                _flag_playback_marked()
         elif provider == 'mdblist':
-            if int(watched) == 7:
-                mdblist.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
+            if mdblist.mdblist_official_status():
+                _flag_playback_marked()
+            elif int(watched) == 7:
+                # Local tick only. v2 stop at the real end records the play.
+                _flag_playback_marked()
             else:
                 mdblist.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
-            mdblist.cachesyncTVShows(timeout=0)
-            _arm_provider_list_sync_skip('mdblist', 'tv')
-            _flag_playback_marked()
-            if mdblist.mdblist_official_status():
-                mdblist.markEpisodeAsNotWatched(imdb, season, episode, tmdb=tmdb)
+                mdblist.cachesyncTVShows(timeout=0)
+                _arm_provider_list_sync_skip('mdblist', 'tv')
+                _flag_playback_marked()
         elif provider == 'wetrakr':
             if int(watched) == 7:
                 wetrakr.markEpisodeAsWatched(imdb, season, episode, tmdb=tmdb)
