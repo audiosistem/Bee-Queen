@@ -1,0 +1,555 @@
+5.2.4 - 2026-12-25
+- TriPanel info panel for series and live TV, built into the plugin:
+  * Series folders (TV Shows lists) now carry show-level TMDB info
+    (year, rating, genre, first aired, network, runtime, plot), so the
+    TriPanel right panel looks the same as for movies.
+  * Season folders carry season info (overview/plot, air date, rating,
+    network, genre, TotalEpisodes): the info panel is filled instead
+    of being empty.
+  * Live TV (IPTV) channels open in TriPanel: channel list on the left,
+    channel logo in the middle, EPG on the right (Network = group, then
+    Now / Next + the following programmes in Plot).
+  * Live channel lists use "episodes" content so the skin draws the
+    label-only rows; movies, series and live channels switch to
+    TriPanel (55) by default when the folder has no saved view yet.
+- Background TMDB pairing for series lists caches show-level entries
+  only (shows_only job) and is scoped per show/group inside a series,
+  so opening one show no longer re-walks the whole list.
+- EPG schedule in the channel Plot is limited to 5 programmes so it
+  fits the TriPanel text box without scrolling.
+- addon.xml: dependencies completed in <requires>:
+  * script.module.chardet - required (resources/lib/common.py imports
+    chardet at module level to decode playlist files);
+  * plugin.video.themoviedb.helper - required for TMDB metadata (the
+    TMDB API key is read from its bundled files; ItemDetails.db and
+    its language setting are used as cache/fallback);
+  * script.stream.watcher and script.beeflix.trailer - optional
+    (auto-reconnect after a dead stream / Trailer menu).
+- addon.xml metadata: summary and description translated for all 30
+  Kodi locales of the countries in the plugin.
+
+5.2.3 - 2026-12-25
+- Live channels now also carry a compact "Now: HH:MM <programme>" in
+  ListItem.Label2, so the EPG is visible in the row of (almost) every
+  list view in any skin, without modifying the skin. Full Now/Next
+  stays in Plot for info-panel views.
+
+5.2.2 - 2026-12-25
+- EPG matching fixes for other alphabets/formats (index version 4):
+  leading [CODE] tags and trailing region tags stripped, number words
+  (one..ten) normalized to digits, 2-char loose keys allowed, unique
+  loose-prefix/suffix fallback. Fixes e.g. Ukraine (was 0%), Sweden
+  ([SVT1HD] IDs), UK (BBC One vs BBC 1), KIEV STB.
+
+5.2.1 - 2026-12-25
+- EPG matching improved (unique loose-prefix fallback + "and" as a loose
+  stopword; EPG index version bumped to 3): e.g. Bulgaria list now also
+  matches "BTV 1 HD", "DIEMA SPORT 1 HD", "RING HD", "EUROSPORT 1 HD",
+  "CRIME & INVESTIGATION" against the BG1 guide.
+
+5.2.0 - 2026-12-25
+- EPG is now controlled from Settings only: removed the "Update EPG now"
+  Yes/No entry (main menu + dialog + epgEnabled setting).
+- New "EPG countries" settings category: one checkbox per country (28),
+  all unchecked by default. None checked = EPG off; checked countries
+  download only their own epgshare01 file (epg_ripper_<CC>1.xml.gz;
+  Belgium = BE2, Canada = CA2, United States = US2 + US_SPORTS1).
+
+PLAYLIST BEE (plugin.video.playlistbee) - default.py
+CHANGELOG - 2026-12-11
+
+Languages: English | Français | Deutsch | Italiano | Español | Română
+
+======================================================================
+ENGLISH
+======================================================================
+
+NEW FEATURES
+- "Recently watched" menu: added after Favorites and before Donation, with the
+  icon resources/images/watch.png. It saves the last channels, movies and series
+  you watched but did not finish.
+  * Movies/episodes remember the position (shown as e.g. "45% - 00:52:10") and ask
+    "Resume from ..." or "From the beginning".
+  * Finished items (over 92% watched, or less than 3 minutes left) are removed
+    automatically. Live channels are listed as "Live".
+  * Keeps the last 30 entries. Context menu: remove one entry / clear the list.
+- Fast EPG (replaces the old slow EPG loading):
+  * The .xml.gz file is NOT saved to disk. It is read as a stream, decompressed on
+    the fly, and only the next ~14 hours of programmes are kept, split by country.
+  * Opening a list loads only the countries that list needs.
+  * The first build runs in the background: the list shows immediately and the EPG
+    appears by itself when ready (about 3 minutes for epg_ripper_ALL_SOURCES1).
+    It refreshes in the background every 6 hours.
+  * Progress bar and result/error notifications while the EPG downloads.
+  * New menu entry "Update EPG now" for a manual refresh.
+- The default EPG address is built into the script.
+  Priority: EPG set on the list -> url-tvg in the #EXTM3U header -> default EPG.
+- Better channel-to-EPG matching:
+  * tvg-id first, then tvg-name, then the channel name.
+  * Works with any alphabet (Latin with diacritics, Cyrillic, Greek, Arabic ...);
+    Cyrillic/Greek names are transliterated, e.g. "PERVYJ KANAL" = "Первый канал".
+  * Quality tags at the end of the name are ignored, alone or combined: Fibra, 8K,
+    4K, FHD, UHD, HEVC (also HD, SD, 50FPS ...), e.g. "PRO TV FHD HEVC" = "Pro TV".
+  * Words like TV / Channel / Kanal are ignored when matching loosely.
+  * Country tags such as "(FR)" or "[NL]" are used as a hint to pick the right country.
+  * Ambiguous names (same channel in several countries) use the list's main country.
+- EPG display: the current programme time is green, the next one is yellow.
+- Movies and series are detected and excluded from EPG matching.
+- EPG reports (to check what did not match), kept for ALL opened lists:
+  epg_nepotrivite.txt / epg_nepotrivite.json (per list, with totals) and
+  epg_canale_disponibile.txt (all channels available in the EPG, ID + name).
+
+SPEED
+- Remote m3u lists are cached on disk (60 minutes if the list has no cache set);
+  the pastebin index is cached for 10 minutes.
+- If the network fails, the last good copy is used instead of an empty menu.
+- Downloads fail fast (5 s connect / 15 s read) instead of hanging.
+- Grouping of large lists was rewritten (it was very slow on thousands of channels).
+- Items are added to the directory in batches of 500.
+
+PLAYBACK
+- The reconnect monitor is now active during the whole playback (before, it was
+  created only after playback had ended).
+- A manual Stop never restarts the stream; only real drops (error / unexpected end)
+  trigger a reconnect.
+- A finished movie is not replayed; a movie that drops resumes from where it stopped.
+- Growing delay between attempts (2 s, 4 s, 6 s ... up to 5 attempts); the counter
+  resets after 60 seconds of stable playback.
+- The stream is no longer probed before opening (faster start).
+- If resolving the final address fails, the original address is played.
+- Recently watched tracking continues after a reconnect.
+- Fixed: reconnect never started (the check ran before Kodi delivered the stop/end callback).
+  A drop reported by Kodi as "stopped" without any remote/keyboard activity is now also
+  treated as a drop (live channels only); a manual Stop still never reconnects.
+- Fixed: movies/series (Movies, Movies DE, Movies FR...) were never reconnected; they now reconnect and resume from the last position after a drop. A finished movie is not replayed.
+- Reconnect now insists much harder before giving up (up to 30 attempts, two streams can no longer fight over the same channel/movie), and Kodi's own "Playback failed" pop-up is closed automatically during a reconnect. A message is only shown if every attempt finally fails.
+
+STORAGE
+- Cache, EPG data, reports and added lists are stored in
+  Kodi/addons/temp/plugin.video.playlistbee. Old lists are copied once.
+- Favorites and Recently watched stay in userdata/addon_data (favorites.dat,
+  recently_watched.dat), saved encoded (not plain text), with a .bak backup and safe
+  writing. Old plain-text files are migrated automatically and renamed *.migrated.
+
+OTHER
+- The list address read by the menu and by search is now.
+- Pastebin entries may omit "image", "logos", "epg" and "uuid" without errors.
+- All text in the script (comments, log messages, notifications, menu labels) is
+  now in English.
+- Tried and removed: synopsis import from TMDb / TMDb Helper (TMDb Helper answered
+  "Invalid params." to every request, and it slowed down opening lists).
+
+======================================================================
+FRANÇAIS
+======================================================================
+
+NOUVEAUTÉS
+- Menu « Recently watched » (récemment regardé) : ajouté après Favoris et avant
+  Donation, avec l'icône resources/images/watch.png. Il enregistre les dernières
+  chaînes, films et séries regardés mais non terminés.
+  * Pour les films/épisodes, la position est mémorisée (par ex. « 45% - 00:52:10 »)
+    et le choix « Reprendre à ... » ou « Depuis le début » est proposé.
+  * Les éléments terminés (plus de 92 % vus, ou moins de 3 minutes restantes) sont
+    retirés automatiquement. Les chaînes en direct sont marquées « Live ».
+  * Conserve les 30 dernières entrées. Menu contextuel : supprimer une entrée /
+    vider la liste.
+- EPG rapide (remplace l'ancien chargement lent) :
+  * Le fichier .xml.gz n'est PAS enregistré sur le disque. Il est lu en flux,
+    décompressé à la volée, et seules les ~14 prochaines heures de programmes sont
+    conservées, classées par pays.
+  * L'ouverture d'une liste ne charge que les pays dont elle a besoin.
+  * La première construction se fait en arrière-plan : la liste s'affiche aussitôt
+    et l'EPG apparaît tout seul quand il est prêt (environ 3 minutes pour
+    epg_ripper_ALL_SOURCES1). Actualisation en arrière-plan toutes les 6 heures.
+  * Barre de progression et notifications de résultat/d'erreur pendant le
+    téléchargement.
+  * Nouvelle entrée de menu « Update EPG now » pour une mise à jour manuelle.
+- L'adresse EPG par défaut est intégrée au script .
+  Priorité : EPG défini sur la liste -> url-tvg de l'en-tête #EXTM3U -> EPG par défaut.
+- Meilleure association chaîne-EPG :
+  * D'abord tvg-id, puis tvg-name, puis le nom de la chaîne.
+  * Fonctionne avec tous les alphabets (latin avec accents, cyrillique, grec, arabe ...) ;
+    les noms cyrilliques/grecs sont translittérés, par ex. « PERVYJ KANAL » = « Первый канал ».
+  * Les étiquettes de qualité en fin de nom sont ignorées, seules ou combinées : Fibra,
+    8K, 4K, FHD, UHD, HEVC (aussi HD, SD, 50FPS ...), par ex. « PRO TV FHD HEVC » = « Pro TV ».
+  * Des mots comme TV / Channel / Kanal sont ignorés lors de l'association souple.
+  * Les étiquettes de pays comme « (FR) » ou « [NL] » servent d'indice pour choisir le bon pays.
+  * Les noms ambigus (même chaîne dans plusieurs pays) utilisent le pays principal de la liste.
+- Affichage EPG : l'horaire de l'émission en cours est vert, celui de la suivante jaune.
+- Les films et séries sont détectés et exclus de l'association EPG.
+- Rapports EPG (pour vérifier ce qui n'a pas été associé), conservés pour TOUTES les
+  listes ouvertes : epg_nepotrivite.txt / epg_nepotrivite.json (par liste, avec totaux)
+  et epg_canale_disponibile.txt (toutes les chaînes disponibles dans l'EPG, ID + nom).
+
+VITESSE
+- Les listes m3u distantes sont mises en cache sur le disque (60 minutes si la liste
+  n'a pas de cache défini) ; l'index pastebin est mis en cache 10 minutes.
+- En cas de panne réseau, la dernière copie valide est utilisée au lieu d'un menu vide.
+- Les téléchargements échouent vite (5 s connexion / 15 s lecture) au lieu de rester bloqués.
+- Le regroupement des grandes listes a été réécrit (il était très lent avec des milliers de chaînes).
+- Les éléments sont ajoutés au répertoire par lots de 500.
+
+LECTURE
+- Le moniteur de reconnexion est maintenant actif pendant toute la lecture (avant, il
+  n'était créé qu'après la fin de la lecture).
+- Un arrêt manuel ne relance jamais le flux ; seules les vraies coupures (erreur / fin
+  inattendue) déclenchent une reconnexion.
+- Un film terminé n'est pas relancé ; un film interrompu reprend là où il s'est arrêté.
+- Délai croissant entre les tentatives (2 s, 4 s, 6 s ... jusqu'à 5 tentatives) ; le
+  compteur est remis à zéro après 60 secondes de lecture stable.
+- Le flux n'est plus sondé avant l'ouverture (démarrage plus rapide).
+- Si la résolution de l'adresse finale échoue, l'adresse d'origine est lue.
+- Le suivi « Recently watched » continue après une reconnexion.
+- Corrigé : la reconnexion ne démarrait jamais (la vérification avait lieu avant que Kodi
+  envoie l'événement d'arrêt/fin). Une coupure signalée par Kodi comme « arrêt » sans
+  aucune activité de la télécommande/du clavier est maintenant aussi traitée comme une
+  coupure (chaînes en direct uniquement) ; un arrêt manuel ne reconnecte toujours pas.
+- Corrigé : les films/séries (Movies, Movies DE, Movies FR...) ne se reconnectaient jamais ; ils se reconnectent maintenant et reprennent à la dernière position. Un film terminé n'est pas relancé.
+- La reconnexion insiste désormais bien plus avant d'abandonner (jusqu'à 30 tentatives, deux flux ne peuvent plus se disputer la même chaîne/le même film), et la fenêtre Kodi « Échec de la lecture » se ferme automatiquement pendant la reconnexion. Un message n'apparaît que si toutes les tentatives échouent.
+
+STOCKAGE
+- Le cache, les données EPG, les rapports et les listes ajoutées sont stockés dans
+  Kodi/addons/temp/plugin.video.playlistbee. Les anciennes listes sont copiées une fois.
+- Favoris et Recently watched restent dans userdata/addon_data (favorites.dat,
+  recently_watched.dat), enregistrés encodés (pas en texte clair), avec une sauvegarde
+  .bak et une écriture sécurisée. Les anciens fichiers texte sont migrés automatiquement
+  et renommés *.migrated.
+
+DIVERS
+- L'adresse de liste lue par le menu et par la recherche est maintenant.
+- Les entrées pastebin peuvent omettre « image », « logos », « epg » et « uuid » sans erreur.
+- Tous les textes du script (commentaires, messages de journal, notifications, libellés
+  de menu) sont maintenant en anglais.
+- Essayé puis retiré : import des synopsis depuis TMDb / TMDb Helper (TMDb Helper répondait
+  « Invalid params. » à chaque requête, et l'ouverture des listes devenait plus lente).
+
+======================================================================
+DEUTSCH
+======================================================================
+
+NEUE FUNKTIONEN
+- Menü „Recently watched“ (zuletzt angesehen): nach Favoriten und vor Donation
+  eingefügt, mit dem Symbol resources/images/watch.png. Es speichert die zuletzt
+  angesehenen, aber nicht beendeten Sender, Filme und Serien.
+  * Bei Filmen/Folgen wird die Position gemerkt (z. B. „45% - 00:52:10“) und es wird
+    „Fortsetzen ab ...“ oder „Von Anfang an“ angeboten.
+  * Beendete Einträge (über 92 % gesehen oder weniger als 3 Minuten übrig) werden
+    automatisch entfernt. Live-Sender erscheinen als „Live“.
+  * Behält die letzten 30 Einträge. Kontextmenü: einen Eintrag entfernen / Liste leeren.
+- Schnelles EPG (ersetzt das alte, langsame Laden):
+  * Die .xml.gz-Datei wird NICHT auf der Festplatte gespeichert. Sie wird als Stream
+    gelesen, laufend entpackt, und nur die nächsten ~14 Stunden Programm werden
+    behalten, nach Ländern getrennt.
+  * Beim Öffnen einer Liste werden nur die Länder geladen, die sie braucht.
+  * Der erste Aufbau läuft im Hintergrund: Die Liste erscheint sofort, das EPG kommt von
+    selbst, sobald es fertig ist (ca. 3 Minuten bei epg_ripper_ALL_SOURCES1). Aktualisierung
+    im Hintergrund alle 6 Stunden.
+  * Fortschrittsbalken und Ergebnis-/Fehlermeldungen während des EPG-Downloads.
+  * Neuer Menüeintrag „Update EPG now“ für eine manuelle Aktualisierung.
+- Die Standard-EPG-Adresse ist fest im Skript eingebaut.
+  Priorität: in der Liste gesetztes EPG -> url-tvg im #EXTM3U-Kopf -> Standard-EPG.
+- Bessere Zuordnung Sender-EPG:
+  * Zuerst tvg-id, dann tvg-name, dann der Sendername.
+  * Funktioniert mit jedem Alphabet (Lateinisch mit Akzenten, Kyrillisch, Griechisch,
+    Arabisch ...); kyrillische/griechische Namen werden transliteriert, z. B.
+    „PERVYJ KANAL“ = „Первый канал“.
+  * Qualitätsangaben am Namensende werden ignoriert, einzeln oder kombiniert: Fibra, 8K,
+    4K, FHD, UHD, HEVC (auch HD, SD, 50FPS ...), z. B. „PRO TV FHD HEVC“ = „Pro TV“.
+  * Wörter wie TV / Channel / Kanal werden bei der unscharfen Zuordnung ignoriert.
+  * Ländermarkierungen wie „(FR)“ oder „[NL]“ dienen als Hinweis für das richtige Land.
+  * Mehrdeutige Namen (derselbe Sender in mehreren Ländern) nutzen das Hauptland der Liste.
+- EPG-Anzeige: Die Zeit der laufenden Sendung ist grün, die der nächsten gelb.
+- Filme und Serien werden erkannt und von der EPG-Zuordnung ausgeschlossen.
+- EPG-Berichte (zur Prüfung, was nicht zugeordnet wurde), für ALLE geöffneten Listen
+  gespeichert: epg_nepotrivite.txt / epg_nepotrivite.json (pro Liste, mit Summen) und
+  epg_canale_disponibile.txt (alle im EPG verfügbaren Sender, ID + Name).
+
+GESCHWINDIGKEIT
+- Entfernte m3u-Listen werden auf der Festplatte zwischengespeichert (60 Minuten, wenn
+  die Liste keinen Cache gesetzt hat); der Pastebin-Index 10 Minuten.
+- Bei Netzwerkausfall wird die letzte gute Kopie statt eines leeren Menüs verwendet.
+- Downloads brechen schnell ab (5 s Verbindung / 15 s Lesen), statt zu hängen.
+- Die Gruppierung großer Listen wurde neu geschrieben (sie war bei Tausenden Sendern
+  sehr langsam).
+- Einträge werden in Paketen zu 500 zum Verzeichnis hinzugefügt.
+
+WIEDERGABE
+- Der Wiederverbindungs-Monitor ist jetzt während der gesamten Wiedergabe aktiv (zuvor
+  wurde er erst nach dem Ende der Wiedergabe erstellt).
+- Ein manueller Stopp startet den Stream nie neu; nur echte Abbrüche (Fehler /
+  unerwartetes Ende) lösen eine Wiederverbindung aus.
+- Ein beendeter Film wird nicht erneut gestartet; ein abgebrochener Film setzt dort fort,
+  wo er stehen blieb.
+- Wachsende Pause zwischen den Versuchen (2 s, 4 s, 6 s ... bis zu 5 Versuche); der Zähler
+  wird nach 60 Sekunden stabiler Wiedergabe zurückgesetzt.
+- Der Stream wird vor dem Öffnen nicht mehr geprüft (schnellerer Start).
+- Schlägt die Auflösung der Endadresse fehl, wird die ursprüngliche Adresse abgespielt.
+- Die Verfolgung für „Recently watched“ läuft nach einer Wiederverbindung weiter.
+- Behoben: Die Wiederverbindung startete nie (die Prüfung lief, bevor Kodi das Stopp-/Ende-
+- Behoben: Filme/Serien (Movies, Movies DE, Movies FR...) wurden nie wiederverbunden; jetzt wird wiederverbunden und an der letzten Position fortgesetzt. Ein beendeter Film wird nicht neu gestartet.
+- Die Wiederverbindung versucht nun viel hartnäckiger, bevor sie aufgibt (bis zu 30 Versuche, zwei Streams können nicht mehr um denselben Sender/Film konkurrieren), und Kodis eigenes Fenster „Wiedergabe fehlgeschlagen" wird während der Wiederverbindung automatisch geschlossen. Eine Meldung erscheint erst, wenn alle Versuche endgültig fehlschlagen.
+  Ereignis lieferte). Ein von Kodi als „gestoppt“ gemeldeter Abbruch ohne Fernbedienungs-/
+  Tastaturaktivität gilt jetzt ebenfalls als Abbruch (nur Live-Sender); ein manueller
+  Stopp verbindet weiterhin nie neu.
+
+SPEICHERUNG
+- Cache, EPG-Daten, Berichte und hinzugefügte Listen liegen in
+  Kodi/addons/temp/plugin.video.playlistbee. Alte Listen werden einmalig kopiert.
+- Favoriten und Recently watched bleiben in userdata/addon_data (favorites.dat,
+  recently_watched.dat), kodiert gespeichert (kein Klartext), mit .bak-Sicherung und
+  sicherem Schreiben. Alte Klartextdateien werden automatisch übernommen und in
+  *.migrated umbenannt.
+
+SONSTIGES
+- Die vom Menü und von der Suche gelesene Listenadresse ist jetzt.
+- Pastebin-Einträge dürfen „image“, „logos“, „epg“ und „uuid“ ohne Fehler weglassen.
+- Alle Texte im Skript (Kommentare, Logmeldungen, Benachrichtigungen, Menübeschriftungen)
+  sind jetzt auf Englisch.
+- Versucht und entfernt: Import von Inhaltsangaben aus TMDb / TMDb Helper (TMDb Helper
+  antwortete auf jede Anfrage mit „Invalid params.“ und das Öffnen der Listen wurde
+  langsamer).
+
+======================================================================
+ITALIANO
+======================================================================
+
+NOVITÀ
+- Menu "Recently watched" (guardati di recente): aggiunto dopo Preferiti e prima di
+  Donation, con l'icona resources/images/watch.png. Salva gli ultimi canali, film e
+  serie guardati ma non terminati.
+  * Per film/episodi viene ricordata la posizione (es. "45% - 00:52:10") e viene
+    proposto "Riprendi da ..." oppure "Dall'inizio".
+  * Gli elementi terminati (oltre il 92% visto, o meno di 3 minuti rimasti) vengono
+    rimossi automaticamente. I canali in diretta sono indicati come "Live".
+  * Conserva le ultime 30 voci. Menu contestuale: rimuovi una voce / svuota la lista.
+- EPG veloce (sostituisce il vecchio caricamento lento):
+  * Il file .xml.gz NON viene salvato su disco. Viene letto in streaming, decompresso al
+    volo, e si conservano solo le prossime ~14 ore di programmi, divisi per paese.
+  * All'apertura di una lista si caricano solo i paesi di cui ha bisogno.
+  * La prima costruzione avviene in background: la lista appare subito e l'EPG compare da
+    solo quando è pronto (circa 3 minuti per epg_ripper_ALL_SOURCES1). Aggiornamento in
+    background ogni 6 ore.
+  * Barra di avanzamento e notifiche di esito/errore durante il download dell'EPG.
+  * Nuova voce di menu "Update EPG now" per l'aggiornamento manuale.
+- L'indirizzo EPG predefinito è incluso nello script.
+  Priorità: EPG impostato sulla lista -> url-tvg nell'intestazione #EXTM3U -> EPG predefinito.
+- Migliore abbinamento canale-EPG:
+  * Prima tvg-id, poi tvg-name, poi il nome del canale.
+  * Funziona con qualsiasi alfabeto (latino con accenti, cirillico, greco, arabo ...); i nomi
+    cirillici/greci vengono traslitterati, es. "PERVYJ KANAL" = "Первый канал".
+  * Le etichette di qualità alla fine del nome vengono ignorate, da sole o combinate: Fibra,
+    8K, 4K, FHD, UHD, HEVC (anche HD, SD, 50FPS ...), es. "PRO TV FHD HEVC" = "Pro TV".
+  * Parole come TV / Channel / Kanal vengono ignorate nell'abbinamento approssimato.
+  * Le etichette di paese come "(FR)" o "[NL]" servono da indizio per scegliere il paese giusto.
+  * I nomi ambigui (stesso canale in più paesi) usano il paese principale della lista.
+- Visualizzazione EPG: l'orario del programma in corso è verde, quello del successivo giallo.
+- Film e serie vengono rilevati ed esclusi dall'abbinamento EPG.
+- Report EPG (per controllare cosa non è stato abbinato), conservati per TUTTE le liste
+  aperte: epg_nepotrivite.txt / epg_nepotrivite.json (per lista, con totali) ed
+  epg_canale_disponibile.txt (tutti i canali disponibili nell'EPG, ID + nome).
+
+VELOCITÀ
+- Le liste m3u remote vengono memorizzate nella cache su disco (60 minuti se la lista non
+  ha una cache impostata); l'indice pastebin per 10 minuti.
+- Se la rete non funziona, si usa l'ultima copia valida invece di un menu vuoto.
+- I download falliscono rapidamente (5 s connessione / 15 s lettura) invece di bloccarsi.
+- Il raggruppamento delle liste grandi è stato riscritto (era molto lento con migliaia di canali).
+- Gli elementi vengono aggiunti alla cartella in blocchi da 500.
+
+RIPRODUZIONE
+- Il monitor di riconnessione è ora attivo durante tutta la riproduzione (prima veniva
+  creato solo dopo la fine della riproduzione).
+- Uno stop manuale non riavvia mai lo stream; solo le vere interruzioni (errore / fine
+  inattesa) avviano una riconnessione.
+- Un film terminato non viene riprodotto di nuovo; un film interrotto riprende da dove si
+  era fermato.
+- Pausa crescente tra i tentativi (2 s, 4 s, 6 s ... fino a 5 tentativi); il contatore si
+  azzera dopo 60 secondi di riproduzione stabile.
+- Lo stream non viene più sondato prima dell'apertura (avvio più rapido).
+- Se la risoluzione dell'indirizzo finale fallisce, viene riprodotto l'indirizzo originale.
+- Il tracciamento di "Recently watched" continua dopo una riconnessione.
+- Corretto: la riconnessione non partiva mai (il controllo avveniva prima che Kodi inviasse
+  l'evento di stop/fine). Un'interruzione segnalata da Kodi come "stop" senza alcuna
+  attività di telecomando/tastiera è ora trattata come interruzione (solo canali live);
+  uno stop manuale non riconnette mai.
+- Corretto: film/serie (Movies, Movies DE, Movies FR...) non si riconnettevano mai; ora si riconnettono e riprendono dall'ultima posizione. Un film finito non viene riavviato.
+- La riconnessione ora insiste molto di più prima di arrendersi (fino a 30 tentativi, due flussi non possono più contendersi lo stesso canale/film), e la finestra di Kodi "Riproduzione non riuscita" viene chiusa automaticamente durante la riconnessione. Un messaggio appare solo se tutti i tentativi falliscono definitivamente.
+
+ARCHIVIAZIONE
+- Cache, dati EPG, report e liste aggiunte sono salvati in
+  Kodi/addons/temp/plugin.video.playlistbee. Le vecchie liste vengono copiate una volta.
+- Preferiti e Recently watched restano in userdata/addon_data (favorites.dat,
+  recently_watched.dat), salvati codificati (non in chiaro), con copia di sicurezza .bak e
+  scrittura sicura. I vecchi file di testo vengono migrati automaticamente e rinominati
+  *.migrated.
+
+ALTRO
+- L'indirizzo della lista letto dal menu e dalla ricerca è ora.
+- Le voci pastebin possono omettere "image", "logos", "epg" e "uuid" senza errori.
+- Tutti i testi dello script (commenti, messaggi di log, notifiche, etichette del menu)
+  sono ora in inglese.
+- Provato e rimosso: importazione delle trame da TMDb / TMDb Helper (TMDb Helper rispondeva
+  "Invalid params." a ogni richiesta e rallentava l'apertura delle liste).
+
+======================================================================
+ESPAÑOL
+======================================================================
+
+NOVEDADES
+- Menú "Recently watched" (vistos recientemente): añadido después de Favoritos y antes de
+  Donation, con el icono resources/images/watch.png. Guarda los últimos canales, películas
+  y series vistos pero no terminados.
+  * En películas/episodios se recuerda la posición (p. ej. "45% - 00:52:10") y se ofrece
+    "Reanudar desde ..." o "Desde el principio".
+  * Los elementos terminados (más del 92 % visto, o menos de 3 minutos restantes) se
+    eliminan automáticamente. Los canales en directo aparecen como "Live".
+  * Guarda las últimas 30 entradas. Menú contextual: quitar una entrada / vaciar la lista.
+- EPG rápida (sustituye a la carga lenta anterior):
+  * El archivo .xml.gz NO se guarda en el disco. Se lee como flujo, se descomprime al vuelo
+    y solo se conservan las próximas ~14 horas de programas, separados por país.
+  * Al abrir una lista solo se cargan los países que necesita.
+  * La primera construcción se hace en segundo plano: la lista aparece al instante y la EPG
+    aparece sola cuando está lista (unos 3 minutos con epg_ripper_ALL_SOURCES1). Se
+    actualiza en segundo plano cada 6 horas.
+  * Barra de progreso y notificaciones de resultado/error durante la descarga de la EPG.
+  * Nueva entrada de menú "Update EPG now" para la actualización manual.
+- La dirección EPG predeterminada está incluida en el script.
+  Prioridad: EPG definida en la lista -> url-tvg de la cabecera #EXTM3U -> EPG predeterminada.
+- Mejor asociación canal-EPG:
+  * Primero tvg-id, luego tvg-name y después el nombre del canal.
+  * Funciona con cualquier alfabeto (latino con tildes, cirílico, griego, árabe ...); los
+    nombres cirílicos/griegos se transliteran, p. ej. "PERVYJ KANAL" = "Первый канал".
+  * Se ignoran las etiquetas de calidad al final del nombre, solas o combinadas: Fibra, 8K,
+    4K, FHD, UHD, HEVC (también HD, SD, 50FPS ...), p. ej. "PRO TV FHD HEVC" = "Pro TV".
+  * Palabras como TV / Channel / Kanal se ignoran en la asociación aproximada.
+  * Las etiquetas de país como "(FR)" o "[NL]" sirven de pista para elegir el país correcto.
+  * Los nombres ambiguos (el mismo canal en varios países) usan el país principal de la lista.
+- Visualización de la EPG: la hora del programa en curso es verde y la del siguiente amarilla.
+- Las películas y series se detectan y se excluyen de la asociación con la EPG.
+- Informes de EPG (para comprobar qué no se asoció), guardados para TODAS las listas
+  abiertas: epg_nepotrivite.txt / epg_nepotrivite.json (por lista, con totales) y
+  epg_canale_disponibile.txt (todos los canales disponibles en la EPG, ID + nombre).
+
+VELOCIDAD
+- Las listas m3u remotas se guardan en caché en el disco (60 minutos si la lista no tiene
+  caché definida); el índice de pastebin, 10 minutos.
+- Si falla la red, se usa la última copia válida en lugar de un menú vacío.
+- Las descargas fallan rápido (5 s conexión / 15 s lectura) en lugar de quedarse colgadas.
+- La agrupación de listas grandes se reescribió (era muy lenta con miles de canales).
+- Los elementos se añaden al directorio en lotes de 500.
+
+REPRODUCCIÓN
+- El monitor de reconexión ahora está activo durante toda la reproducción (antes se creaba
+  solo cuando la reproducción ya había terminado).
+- Una parada manual nunca reinicia el stream; solo las caídas reales (error / final
+  inesperado) provocan una reconexión.
+- Una película terminada no se vuelve a reproducir; una película que se corta continúa
+  desde donde se quedó.
+- Espera creciente entre intentos (2 s, 4 s, 6 s ... hasta 5 intentos); el contador se
+  reinicia tras 60 segundos de reproducción estable.
+- El stream ya no se sondea antes de abrirse (inicio más rápido).
+- Si falla la resolución de la dirección final, se reproduce la dirección original.
+- El seguimiento de "Recently watched" continúa tras una reconexión.
+- Corregido: la reconexión nunca se iniciaba (la comprobación se hacía antes de que Kodi
+  enviara el evento de parada/fin). Una caída que Kodi notifica como "parada" sin actividad
+  del mando/teclado ahora también se trata como caída (solo canales en directo); una
+  parada manual nunca reconecta.
+- Corregido: las películas/series (Movies, Movies DE, Movies FR...) nunca se reconectaban; ahora se reconectan y continúan desde la última posición. Una película terminada no se reinicia.
+- La reconexión ahora insiste mucho más antes de rendirse (hasta 30 intentos, dos transmisiones ya no pueden competir por el mismo canal/película), y la ventana propia de Kodi «Error de reproducción» se cierra automáticamente durante la reconexión. Solo aparece un mensaje si todos los intentos fallan definitivamente.
+
+ALMACENAMIENTO
+- La caché, los datos de EPG, los informes y las listas añadidas se guardan en
+  Kodi/addons/temp/plugin.video.playlistbee. Las listas antiguas se copian una vez.
+- Favoritos y Recently watched permanecen en userdata/addon_data (favorites.dat,
+  recently_watched.dat), guardados codificados (no en texto plano), con copia de seguridad
+  .bak y escritura segura. Los archivos de texto antiguos se migran automáticamente y se
+  renombran a *.migrated.
+
+OTROS
+- La dirección de lista que leen el menú y la búsqueda ahora es.
+- Las entradas de pastebin pueden omitir "image", "logos", "epg" y "uuid" sin errores.
+- Todos los textos del script (comentarios, mensajes de registro, notificaciones, etiquetas
+  de menú) están ahora en inglés.
+- Probado y eliminado: importación de sinopsis desde TMDb / TMDb Helper (TMDb Helper
+  respondía "Invalid params." a cada petición y ralentizaba la apertura de las listas).
+
+======================================================================
+ROMÂNĂ
+======================================================================
+
+FUNCȚII NOI
+- Rubrica „Recently watched” (vizionate recent): adăugată după Favorite și înainte de
+  Donation, cu iconița resources/images/watch.png. Salvează ultimele canale, filme și
+  seriale vizionate, dar neterminate.
+  * La filme/episoade se reține poziția (de ex. „45% - 00:52:10”) și apare alegerea
+    „Reia de la ...” sau „De la început”.
+  * Ce ai terminat (peste 92% vizionat sau mai puțin de 3 minute rămase) dispare automat
+    din listă. Canalele live apar ca „Live”.
+  * Păstrează ultimele 30 de intrări. Meniu contextual: șterge o intrare / golește lista.
+- EPG rapid (înlocuiește încărcarea lentă de dinainte):
+  * Fișierul .xml.gz NU se salvează pe disc. E citit în flux, dezarhivat din mers, iar din
+    el se păstrează doar programul pe următoarele ~14 ore, împărțit pe țări.
+  * La deschiderea unei liste se încarcă doar țările de care are nevoie.
+  * Prima construire rulează în fundal: lista apare imediat, iar EPG-ul apare singur când
+    e gata (vreo 3 minute pentru epg_ripper_ALL_SOURCES1). Se reîmprospătează în fundal la
+    fiecare 6 ore.
+  * Bară de progres și notificări de rezultat/eroare cât timp se descarcă EPG-ul.
+  * Rubrică nouă „Update EPG now” pentru actualizare manuală.
+- Adresa EPG implicită e pusă direct în script.
+  Prioritate: EPG-ul setat la listă -> url-tvg din antetul #EXTM3U -> EPG-ul implicit.
+- Potrivire mai bună canal-EPG:
+  * Întâi tvg-id, apoi tvg-name, apoi numele canalului.
+  * Funcționează cu orice alfabet (latin cu diacritice, chirilic, grec, arab ...); numele
+    chirilice/grecești sunt transcrise în litere latine, de ex. „PERVYJ KANAL” = „Первый канал”.
+  * Etichetele de calitate de la sfârșitul numelui sunt ignorate, singure sau combinate:
+    Fibra, 8K, 4K, FHD, UHD, HEVC (și HD, SD, 50FPS ...), de ex. „PRO TV FHD HEVC” = „Pro TV”.
+  * Cuvinte ca TV / Channel / Kanal sunt ignorate la potrivirea aproximativă.
+  * Etichetele de țară ca „(FR)” sau „[NL]” sunt folosite ca indiciu pentru țara corectă.
+  * Numele ambigue (același canal în mai multe țări) folosesc țara principală a listei.
+- Afișare EPG: ora emisiunii curente e verde, a celei următoare galbenă.
+- Filmele și serialele sunt detectate și excluse de la potrivirea cu EPG.
+- Rapoarte EPG (ca să vezi ce nu s-a potrivit), păstrate pentru TOATE listele deschise:
+  epg_nepotrivite.txt / epg_nepotrivite.json (pe liste, cu totaluri) și
+  epg_canale_disponibile.txt (toate canalele din EPG, ID + nume).
+
+VITEZĂ
+- Listele m3u de pe internet sunt salvate în cache pe disc (60 de minute dacă lista nu are
+  cache setat); indexul din pastebin, 10 minute.
+- Dacă pică rețeaua, se folosește ultima copie bună în loc de un meniu gol.
+- Descărcările eșuează repede (5 s conectare / 15 s citire), în loc să rămână blocate.
+- Gruparea listelor mari a fost rescrisă (era foarte lentă la mii de canale).
+- Elementele se adaugă în director în loturi de 500.
+
+REDARE
+- Monitorul de reconectare e acum activ pe toată durata redării (înainte era creat abia
+  după terminarea redării).
+- Un Stop manual nu mai repornește streamul; doar căderile reale (eroare / oprire
+  neașteptată) pornesc o reconectare.
+- Un film terminat nu mai e reluat; un film care cade e reluat de unde a rămas.
+- Pauze crescătoare între încercări (2 s, 4 s, 6 s ... până la 5 încercări); contorul se
+  resetează după 60 de secunde de redare stabilă.
+- Streamul nu mai e verificat înainte de deschidere (pornire mai rapidă).
+- Dacă rezolvarea adresei finale eșuează, se redă adresa originală.
+- Urmărirea pentru „Recently watched” continuă și după o reconectare.
+- Reparat: reconectarea nu pornea niciodată (verificarea se făcea înainte ca Kodi să trimită
+  semnalul de oprire/sfârșit). O cădere raportată de Kodi ca „Stop”, fără nicio activitate de
+  la telecomandă/tastatură, e tratată acum tot ca o cădere (doar canale live); un Stop
+  manual nu reconectează niciodată.
+- Reparat: filmele/serialele (Movies, Movies DE, Movies FR...) nu se reconectau niciodată; acum se reconectează și continuă de la ultima poziție. Un film terminat nu este redat din nou.
+- Reconectarea insistă acum mult mai mult înainte să renunțe (până la 30 de încercări, două fluxuri nu se mai pot lupta pentru același canal/film), iar fereastra proprie a Kodi „Playback failed” se închide automat în timpul reconectării. Un mesaj apare doar dacă toate încercările eșuează definitiv.
+
+SALVAREA FIȘIERELOR
+- Cache-ul, datele EPG, rapoartele și listele adăugate sunt salvate în
+  Kodi/addons/temp/plugin.video.playlistbee. Listele vechi sunt copiate o singură dată.
+- Favoritele și Recently watched rămân în userdata/addon_data (favorites.dat,
+  recently_watched.dat), salvate codificat (nu text simplu), cu copie de siguranță .bak și
+  scriere sigură. Fișierele vechi în text simplu sunt preluate automat și redenumite
+  *.migrated.
+
+ALTELE
+- Adresa listelor citită de meniu și de căutare este acum.
+- Intrările din pastebin pot lipsi de „image”, „logos”, „epg” și „uuid”, fără erori.
+- Tot textul din script (comentarii, mesaje din log, notificări, etichete din meniu) este
+  acum în engleză.
+- Încercat și scos: importul sinopsisurilor din TMDb / TMDb Helper (TMDb Helper răspundea
+  „Invalid params.” la fiecare cerere și încetinea deschiderea listelor).

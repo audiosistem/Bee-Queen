@@ -1,19 +1,79 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.2.3" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
+<addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.2.4" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <import addon="script.module.requests" version="2.22.0"/>
-    <import addon="script.module.dateutil" version="2.8.1"/>    
+    <import addon="script.module.dateutil" version="2.8.1"/>
+    <import addon="script.module.chardet" version="4.0.0"/>
+    <import addon="plugin.video.themoviedb.helper" version="5.0.0"/>
+    <import addon="script.stream.watcher" version="1.0.0" optional="true"/>
+    <import addon="script.beeflix.trailer" version="1.0.0" optional="true"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="default.py">
     <provides>video</provides>
   </extension>
   <extension point="xbmc.addon.metadata">
-    <summary lang="en_GB">Playlist Bee</summary>
-    <summary lang="de_DE">Playlist Bee</summary>
-    <description lang="en_GB">Nothing is guaranteed.The guarantee only offers you a subscription.This is an addon for free.</description>
-    <description lang="de_DE">Nichts ist garantiert.Die Garantie bietet Ihnen nur ein Abonnement.Dies ist ein kostenloses Add-on.</description>
-    <language>en de</language>
+    <summary lang="en_GB">Nothing is guaranteed.The guarantee only offers you a subscription.This is an addon for free.</summary>
+    <summary lang="en_US">Nothing is guaranteed.The guarantee only offers you a subscription.This is an addon for free.</summary>
+    <summary lang="de_DE">Nichts ist garantiert.Die Garantie bietet Ihnen nur ein Abonnement.Dies ist ein kostenloses Add-on.</summary>
+    <summary lang="ru_RU">Ничего не гарантируется. Гарантия предлагает вам только подписку. Это бесплатное дополнение.</summary>
+    <summary lang="ro_RO">Nimic nu este garantat. Garanția îți oferă doar un abonament. Acesta este un add-on gratuit.</summary>
+    <summary lang="sq_AL">Asgjë nuk është e garantuar. Garancia ju ofron vetëm një abonim. Kjo është një shtesë falas.</summary>
+    <summary lang="bs_BA">Ništa nije zagarantovano. Garancija vam nudi samo pretplatu. Ovo je besplatan dodatak.</summary>
+    <summary lang="bg_BG">Нищо не е гарантирано. Гаранцията ви предлага само абонамент. Това е безплатна добавка.</summary>
+    <summary lang="cs_CZ">Nic není zaručeno. Záruka vám nabízí pouze předplatné. Toto je bezplatný doplněk.</summary>
+    <summary lang="da_DK">Intet er garanteret. Garantien tilbyder dig kun et abonnement. Dette er et gratis tilføjelsesprogram.</summary>
+    <summary lang="el_GR">Τίποτα δεν είναι εγγυημένο. Η εγγύηση σας προσφέρει μόνο μια συνδρομή. Αυτό είναι ένα δωρεάν πρόσθετο.</summary>
+    <summary lang="es_ES">No se garantiza nada. La garantía solo le ofrece una suscripción. Este es un complemento gratuito.</summary>
+    <summary lang="fi_FI">Mitään ei taata. Takuu tarjoaa sinulle vain tilauksen. Tämä on ilmainen lisäosa.</summary>
+    <summary lang="fr_FR">Rien n'est garanti. La garantie ne vous propose qu'un abonnement. Ceci est un module complémentaire gratuit.</summary>
+    <summary lang="fr_CA">Rien n'est garanti. La garantie ne vous propose qu'un abonnement. Ceci est un module complémentaire gratuit.</summary>
+    <summary lang="hr_HR">Ništa nije zajamčeno. Garancija vam nudi samo pretplatu. Ovo je besplatan dodatak.</summary>
+    <summary lang="hu_HU">Semmi sem garantált. A garancia csak előfizetést kínál Önnek. Ez egy ingyenes bővítmény.</summary>
+    <summary lang="it_IT">Nulla è garantito. La garanzia ti offre solo un abbonamento. Questo è un componente aggiuntivo gratuito.</summary>
+    <summary lang="mk_MK">Ништо не е гарантирано. Гаранцијата ви нуди само претплата. Ова е бесплатен додаток.</summary>
+    <summary lang="nb_NO">Ingenting er garantert. Garantien tilbyr deg bare et abonnement. Dette er et gratis tillegg.</summary>
+    <summary lang="nl_NL">Niets is gegarandeerd. De garantie biedt u alleen een abonnement. Dit is een gratis add-on.</summary>
+    <summary lang="pl_PL">Nic nie jest gwarantowane. Gwarancja oferuje jedynie subskrypcję. To jest darmowy dodatek.</summary>
+    <summary lang="pt_PT">Nada é garantido. A garantia oferece-lhe apenas uma subscrição. Este é um add-on gratuito.</summary>
+    <summary lang="pt_BR">Nada é garantido. A garantia oferece apenas uma assinatura. Este é um complemento gratuito.</summary>
+    <summary lang="sl_SI">Nič ni zagotovljeno. Garancija vam ponuja le naročnino. To je brezplačen dodatek.</summary>
+    <summary lang="sr_RS">Ништа није загарантовано. Гаранција вам нуди само претплату. Ово је бесплатан додатак.</summary>
+    <summary lang="sr_RS@latin">Ništa nije zagarantovano. Garancija vam nudi samo pretplatu. Ovo je besplatan dodatak.</summary>
+    <summary lang="sv_SE">Inget är garanterat. Garantin erbjuder dig bara en prenumeration. Detta är ett gratis tillägg.</summary>
+    <summary lang="tr_TR">Hiçbir şey garanti edilmez. Garanti size yalnızca bir abonelik sunar. Bu ücretsiz bir eklentidir.</summary>
+    <summary lang="uk_UA">Нічого не гарантується. Гарантія пропонує вам лише підписку. Це безкоштовне доповнення.</summary>
+    <description lang="en_GB">Forget the sky. There are no limits.</description>
+    <description lang="en_US">Forget the sky. There are no limits.</description>
+    <description lang="de_DE">Vergiss den Himmel. Es gibt keine Grenzen.</description>
+    <description lang="ru_RU">Забудь о небе. Нет никаких пределов.</description>
+    <description lang="ro_RO">Uită de cer. Nu există limite.</description>
+    <description lang="sq_AL">Harroje qiellin. Nuk ka kufizime.</description>
+    <description lang="bs_BA">Zaboravi nebo. Nema granica.</description>
+    <description lang="bg_BG">Забрави небето. Няма граници.</description>
+    <description lang="cs_CZ">Zapomeň na nebe. Neexistují žádné hranice.</description>
+    <description lang="da_DK">Glem himlen. Der er ingen grænser.</description>
+    <description lang="el_GR">Ξέχασε τον ουρανό. Δεν υπάρχουν όρια.</description>
+    <description lang="es_ES">Olvida el cielo. No hay límites.</description>
+    <description lang="fi_FI">Unohda taivas. Ei ole rajoja.</description>
+    <description lang="fr_FR">Oubliez le ciel. Il n'y a pas de limites.</description>
+    <description lang="fr_CA">Oubliez le ciel. Il n'y a pas de limites.</description>
+    <description lang="hr_HR">Zaboravi nebo. Nema granica.</description>
+    <description lang="hu_HU">Felejtsd el az eget. Nincsenek határok.</description>
+    <description lang="it_IT">Dimentica il cielo. Non ci sono limiti.</description>
+    <description lang="mk_MK">Заборави го небото. Нема граници.</description>
+    <description lang="nb_NO">Glem himmelen. Det er ingen grenser.</description>
+    <description lang="nl_NL">Vergeet de hemel. Er zijn geen grenzen.</description>
+    <description lang="pl_PL">Zapomnij o niebie. Nie ma granic.</description>
+    <description lang="pt_PT">Esqueça o céu. Não há limites.</description>
+    <description lang="pt_BR">Esqueça o céu. Não há limites.</description>
+    <description lang="sl_SI">Pozabi na nebo. Ni meja.</description>
+    <description lang="sr_RS">Заборави небо. Нема граница.</description>
+    <description lang="sr_RS@latin">Zaboravi nebo. Nema granica.</description>
+    <description lang="sv_SE">Glöm himlen. Det finns inga gränser.</description>
+    <description lang="tr_TR">Gökyüzünü unut. Sınır yok.</description>
+    <description lang="uk_UA">Забудь про небо. Немає меж.</description>
+    <language>en de ru ro sq bs bg cs da el es fi fr hr hu it mk nl no pl pt sl sr sv tr uk</language>
     <platform>all</platform>
     <source>https://github.com/audiosistem/Bee-Queen/tree/main/matrix/plugin.video.playlistbee</source>
         <assets>

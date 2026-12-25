@@ -533,6 +533,7 @@ _EPG_URLS = {
     'us': ["https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
            "https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz"],
 }
+_EPG_SCHEDULE_MAX = 5   # programmes shown in the info panel (current + following)
 
 
 def _epg_countries():
@@ -1209,6 +1210,22 @@ class FastEpg(object):
             if p[0] > now:
                 return m[1], progs[i:i + 1]
         return m[1], []
+
+    def get_schedule(self, display_name, limit=8):
+        # returns (icon, [(start, stop, title)] from the current programme on)
+        m = self.match.get(display_name)
+        if not m:
+            return "", []
+        progs = self.progs.get(m[0]) or []
+        now = time.time()
+        out = []
+        for p in progs:
+            if p[1] <= now:
+                continue
+            out.append(p)
+            if len(out) >= limit:
+                break
+        return m[1], out
 
 
 # ---------------------------------------------------------------------------
@@ -2342,6 +2359,102 @@ def _tmdb_prefetch_season(cache, tid, season, lang):
         pass
 
 
+def _tmdb_season_detail(tid, season, lang='en-US', show=None):
+    """Season-level TMDB info (overview, air date, rating, year) for the
+    season folders shown inside a series. Cached as s|<id>|<season>|<lang>."""
+    lang = lang or 'en-US'
+    tid = str(tid or '').strip()
+    try:
+        season = int(season)
+    except (TypeError, ValueError):
+        return None
+    if not tid.isdigit():
+        return None
+    key = 's|%s|%s|%s' % (tid, season, lang)
+    cache = _tmdb_cache_load()
+    rec = cache.get(key)
+    if isinstance(rec, dict):
+        if rec.get('plot') or rec.get('premiered') or rec.get('name'):
+            return rec
+        try:
+            if rec.get('err') and time.time() - float(rec.get('err') or 0) < _TMDB_ERR_TTL:
+                return rec
+        except Exception:
+            pass
+    try:
+        d = _tmdb_get('/tv/%s/season/%s' % (tid, season), {'language': lang})
+    except Exception:
+        d = None
+    if not d:
+        return None
+    plot = (d.get('overview') or '').strip()
+    if not plot:
+        for lg in _tmdb_fallback_langs(lang):
+            try:
+                d2 = _tmdb_get('/tv/%s/season/%s' % (tid, season), {'language': lg})
+            except Exception:
+                d2 = None
+            if d2 and (d2.get('overview') or '').strip():
+                d = d2
+                plot = d2['overview'].strip()
+                break
+    rec = {'tmdb_id': int(tid), 'season': season, '_ts': int(time.time())}
+    if plot:
+        rec['plot'] = plot
+    if d.get('air_date'):
+        rec['premiered'] = d['air_date']
+        rec['year'] = _tmdb_year(d['air_date'])
+    if d.get('name'):
+        rec['name'] = d['name']
+    if d.get('vote_average'):
+        rec['rating'] = d['vote_average']
+    if d.get('poster_path'):
+        rec['poster'] = 'https://image.tmdb.org/t/p/w500' + d['poster_path']
+    if not rec.get('plot') and not rec.get('premiered'):
+        rec['err'] = int(time.time())
+    try:
+        cache[key] = rec
+        _tmdb_cache_save(cache)
+    except Exception:
+        pass
+    return rec
+
+
+def _tmdb_season_info_labels(srec, sdetail, show, season, n_eps=None):
+    """ListItem info labels for a season folder (TriPanel info panel)."""
+    labels = {'mediatype': 'season', 'season': season}
+    srec = srec or {}
+    sdetail = sdetail or {}
+    if show:
+        labels['tvshowtitle'] = show
+    elif srec.get('tvshowtitle'):
+        labels['tvshowtitle'] = srec['tvshowtitle']
+    plot = sdetail.get('plot') or ''
+    if not plot:
+        plot = srec.get('plot') or ''
+    if plot:
+        labels['plot'] = plot
+    premiered = sdetail.get('premiered') or srec.get('premiered') or ''
+    if premiered:
+        labels['premiered'] = premiered
+    year = sdetail.get('year') or srec.get('year')
+    if year:
+        try:
+            labels['year'] = int(year)
+        except Exception:
+            pass
+    rating = sdetail.get('rating') or srec.get('rating')
+    if rating:
+        try:
+            labels['rating'] = round(float(rating), 1)
+        except Exception:
+            pass
+    for k in ('studio', 'genre', 'duration', 'tagline'):
+        if srec.get(k):
+            labels[k] = srec[k]
+    return labels
+
+
 def _tmdb_fetch_tv_by_id(tid, lang, season=None, episode=None):
     """Detalii serial (si episod, daca e dat) pentru un ID TMDB cunoscut."""
     lang = lang or 'en-US'
@@ -2420,6 +2533,8 @@ def _tmdb_cache_prune(cache):
             elif k.startswith('m|') and k.count('|') != 3:
                 del cache[k]
             elif k.startswith('e|') and k.count('|') != 4:
+                del cache[k]
+            elif k.startswith('s|') and k.count('|') != 3:
                 del cache[k]
         except Exception:
             pass
@@ -2809,17 +2924,22 @@ def _tmdb_job_remove(job):
         pass
 
 
-def _tmdb_start_background(kind, url, lang, group=-1, soft=False):
+def _tmdb_start_background(kind, url, lang, group=-1, soft=False, show=None, sgroup='', shows_only=False):
     """Register a background fill job for this list (latest job has priority,
-    replaces older jobs for the same list). No global 30-minute flag."""
+    replaces older jobs for the same list). No global 30-minute flag.
+    show/sgroup: only that series' episodes (show view); shows_only: only the
+    show-level records (series folders list)."""
     lang = lang or 'en-US'
-    key = hashlib.md5(('%s|%s|%s' % (kind, url, lang)).encode('utf-8')).hexdigest()[:16]
+    show = show or ''
+    sgroup = sgroup or ''
+    key = hashlib.md5(('%s|%s|%s|%s|%s' % (kind, url, lang, show, sgroup)).encode('utf-8')).hexdigest()[:16]
 
     def _upd(jobs):
         if soft and key in jobs:
             return False
         jobs[key] = {'key': key, 'kind': kind, 'url': url, 'lang': lang,
                      'group': group if group is not None else -1,
+                     'show': show, 'sgroup': sgroup, 'shows_only': bool(shows_only),
                      'requested': time.time()}
         return True
 
@@ -3199,6 +3319,117 @@ def _tmdb_prefetch_channels(channels, kind, lang, budget=None):
     return total_new
 
 
+def _tmdb_show_record(show, sid, lang='en-US'):
+    """Show-level TMDB record (plot, genre, first aired, network, runtime,
+    rating, year) from the cache / TMDbHelper local DB; None if not fetched yet."""
+    lang = lang or 'en-US'
+    sid = str(sid or '').strip()
+    cache = _tmdb_cache_load()
+    helper = _tmdb_helper_index()
+    cands = []
+    if sid.isdigit():
+        cands.append(cache.get('tmdb|%s|%s' % (sid, lang)))
+        cands.append(helper['tv_by_id'].get(int(sid)))
+    norm = _tmdb_norm(show)
+    cands.append(cache.get('t|%s|%s' % (norm, lang)))
+    cands.append(helper['tv'].get(norm))
+    for rec in cands:
+        if isinstance(rec, dict) and rec.get('plot'):
+            return rec
+    return None
+
+
+def _tmdb_show_info_labels(rec, show):
+    """ListItem info labels for a series folder (same fields as movie items)."""
+    labels = {}
+    if not show:
+        return labels
+    labels['mediatype'] = 'tvshow'
+    labels['tvshowtitle'] = show
+    if not rec:
+        return labels
+    if rec.get('plot'):
+        labels['plot'] = rec['plot']
+    if rec.get('rating'):
+        try:
+            labels['rating'] = round(float(rec['rating']), 1)
+        except Exception:
+            pass
+    if rec.get('year'):
+        try:
+            labels['year'] = int(rec['year'])
+        except Exception:
+            pass
+    if rec.get('premiered'):
+        labels['premiered'] = rec['premiered']
+    if rec.get('genre'):
+        labels['genre'] = rec['genre']
+    if rec.get('studio'):
+        labels['studio'] = rec['studio']
+    if rec.get('duration'):
+        try:
+            labels['duration'] = int(rec['duration'])
+        except Exception:
+            pass
+    if rec.get('tagline'):
+        labels['tagline'] = rec['tagline']
+    return labels
+
+
+def _tmdb_prefetch_shows(show_items, lang, budget=None):
+    """Synchronous prefetch of show-level TMDB info for the series folders
+    about to be displayed (bounded time budget). show_items: [(key, name,
+    image, sid)]; the rest is filled by the background worker."""
+    if not show_items:
+        return 0
+    if budget is None:
+        budget = _TMDB_PREFETCH_BUDGET
+    lang = lang or 'en-US'
+    cache = _tmdb_cache_load()
+    helper = _tmdb_helper_index()
+    tasks = []
+    seen = set()
+    for item in show_items:
+        try:
+            _key, _sname, _image, _sid = item
+        except Exception:
+            continue
+        sid = str(_sid or '').strip()
+        if sid.isdigit():
+            key = 'tmdb|%s|%s' % (sid, lang)
+            if key in seen:
+                continue
+            seen.add(key)
+            if isinstance(cache.get(key), dict) and cache[key].get('plot'):
+                continue
+            rec = helper['tv_by_id'].get(int(sid))
+            if rec and rec.get('plot') and rec.get('lang') == lang:
+                continue
+            if _tmdb_fresh_err(cache, [key]):
+                continue
+            tasks.append({'t': 'tv_show', 'tid': int(sid), 'key': key, 'keys': [key], 'lang': lang})
+        else:
+            key = 't|%s|%s' % (_tmdb_norm(_sname), lang)
+            if key in seen:
+                continue
+            seen.add(key)
+            if isinstance(cache.get(key), dict):
+                if cache[key].get('tmdb_id'):
+                    continue
+                try:
+                    if cache[key].get('err') and time.time() - float(cache[key].get('err') or 0) < _TMDB_ERR_TTL:
+                        continue
+                except Exception:
+                    pass
+            if helper['tv'].get(_tmdb_norm(_sname)):
+                continue
+            tasks.append({'t': 'resolve_show', 'show': _sname, 'key': key, 'keys': [key], 'lang': lang})
+    if not tasks:
+        return 0
+    _ok, n_new = _tmdb_run_tasks(tasks, lang, cache, budget=budget, batch_size=16)
+    return n_new
+
+
 def _tmdb_job_channels(job):
     try:
         chList = _dedupe_channels(LoadM3u(job.get('url') or '', 0) or [])
@@ -3233,6 +3464,12 @@ def _tmdb_job_channels(job):
                 if i != group:
                     rest.extend(g)
             chList = grouped[group] + rest
+    show = job.get('show') or ''
+    if show:
+        # series view (mode 11/12): only this series' episodes
+        sgroup = job.get('sgroup') or ''
+        chList = [c for c in chList if _show_key(c) == show
+                  and (not sgroup or (c.get('group_title') or c.get('display_name') or '') == sgroup)]
     return [c for c in chList if IsVodChannel(c)]
 
 
@@ -3249,6 +3486,38 @@ def _tmdb_run_job(job):
     _tmdb_worker_hb()
     if stop():
         return False, n_total
+    if kind == 'tv' and job.get('shows_only'):
+        # Series folders list: only the show-level records (plot, genre,
+        # first aired, network, runtime, rating, year) - no episode fetching.
+        tasks = []
+        seen = set()
+        plain = []
+        for ch in channels:
+            sid = (ch.get('tvg_tmdbid') or '').strip()
+            if not sid.isdigit():
+                plain.append(ch)
+                continue
+            key = 'tmdb|%s|%s' % (sid, lang)
+            if key in seen:
+                continue
+            seen.add(key)
+            if isinstance(cache.get(key), dict) and cache[key].get('plot'):
+                continue
+            if _tmdb_fresh_err(cache, [key]):
+                continue
+            tasks.append({'t': 'tv_show', 'tid': int(sid), 'key': key, 'keys': [key], 'lang': lang})
+        if plain:
+            tasks += _tmdb_show_resolve_tasks(plain, lang, cache)
+        if tasks:
+            ok, n_new = _tmdb_run_tasks(tasks, lang, cache, stop_check=stop,
+                                        on_batch=_tmdb_worker_hb, batch_size=20)
+            n_total += n_new
+            if not ok:
+                return False, n_total
+        if n_total:
+            xbmc.log('[{0}] TMDB pairing: {1} new entries cached (kind=tv, shows only, lang={2})'.format(
+                AddonID, n_total, lang), 2)
+        return True, n_total
     if kind == 'tv':
         tasks = _tmdb_show_resolve_tasks(channels, lang, cache)
         if tasks:
@@ -3447,11 +3716,22 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
             # mai multe sezoane: foldere; un singur sezon: direct episoadele
             _image = next((c.get('tvg_logo') for c in chList if c.get('tvg_logo')), '')
             _sid = next(((c.get('tvg_tmdbid') or '').strip() for c in chList if (c.get('tvg_tmdbid') or '').strip()), '')
+            _srec = _tmdb_show_record(show_filter, _sid, tmdb_lang or 'en-US')
+            _slang = tmdb_lang or 'en-US'
             for _ss in sorted(_seasons):
+                # season info (overview, air date, network, genre) so the
+                # TriPanel info panel is filled for season folders too
+                try:
+                    _sdet = _tmdb_season_detail(_sid, _ss, _slang, _srec) if _sid.isdigit() else None
+                except Exception:
+                    _sdet = None
+                _sinfo = _tmdb_season_info_labels(_srec, _sdet, show_filter, _ss)
                 AddDir('Sezonul {0}'.format(_ss), url, 12, iconimage=_image or '', cacheMin=cache,
                        show=show_filter, sgroup=show_group, season=str(_ss),
                        label2='{0} episoade'.format(len(_seasons[_ss])), isFolder=True,
-                       info={'season': _ss, 'mediatype': 'season'},
+                       plot=_sinfo.get('plot', ''),
+                       fanart=((_srec or {}).get('backdrop') or ''),
+                       info=_sinfo, props={'TotalEpisodes': str(len(_seasons[_ss]))},
                        tmdbid=_sid, dbtype='season' if _sid else '')
             chList = _plain_eps
             _set_type = 'seasons'
@@ -3508,6 +3788,7 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
                 _shows.setdefault(_show_key(_c), []).append(_c)
             else:
                 _plain.append(_c)
+        _show_items = []
         for _key in sorted(_shows):
             _eps = _shows[_key]
             _sname = _tmdb_show_display_name(_eps[0].get('display_name') or '') or _tmdb_parse_episode(_eps[0].get('display_name') or '')[0] or _key
@@ -3518,9 +3799,22 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
                 if _v:
                     _id_counts[_v] = _id_counts.get(_v, 0) + 1
             _sid = max(_id_counts, key=_id_counts.get) if _id_counts else ''
+            _show_items.append((_key, _sname, _image, _sid))
+        # Show-level TMDB info (plot, genre, first aired, network, runtime,
+        # rating, year) for the series folders about to be shown - the same
+        # TriPanel info panel as for movies.
+        try:
+            _tmdb_prefetch_shows(_show_items, tmdb_lang or 'en-US')
+        except Exception as ex:
+            xbmc.log('[{0}] TMDB show prefetch failed: {1}'.format(AddonID, ex), 3)
+        for _key, _sname, _image, _sid in _show_items:
+            _srec = _tmdb_show_record(_sname, _sid, tmdb_lang or 'en-US')
+            _sinfo = _tmdb_show_info_labels(_srec, _sname)
+            _sid = _sid or str((_srec or {}).get('tmdb_id') or '')
             AddDir(_sname, url, 11, iconimage=_image or '', cacheMin=cache, show=_key, sgroup=_gctx,
-                   label2='{0} episoade'.format(len(_eps)), isFolder=True,
-                   tmdbid=_sid, dbtype='tvshow' if _sid else '')
+                   label2='{0} episoade'.format(len(_shows[_key])), isFolder=True,
+                   plot=_sinfo.get('plot', ''), fanart=((_srec or {}).get('backdrop') or ''),
+                   info=_sinfo, tmdbid=_sid, dbtype='tvshow' if _sid else '')
         chList = _plain
         _flat = True
         _set_type = 'tvshows'
@@ -3612,25 +3906,31 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
                 epg_label2 = ''
                 now_next = None
                 if fastEpg is not None and fastEpg.ok:
-                    epg_icon, now_next = fastEpg.get(channel["display_name"])
+                    epg_icon, now_next = fastEpg.get_schedule(channel["display_name"], _EPG_SCHEDULE_MAX)
                     if image == "" and epg_icon:
                         image = epg_icon
                     if now_next:
-                        # EPG in the synopsis (ListItem.Plot) for info-panel views,
-                        # plus a compact "Now" in Label2, which (almost) every list
-                        # view in every skin shows in the row - no skin change needed.
-                        # The channel name itself stays clean.
+                        # EPG in the info panel (ListItem.Plot): the current
+                        # programme and the next one (2 lines each: time,
+                        # title), then the rest of the day's schedule (grey
+                        # time + title). A compact "Now" also goes to Label2
+                        # for the list views that show it. The channel name
+                        # itself stays clean.
+                        _lines = []
                         for n, (start, stop, title) in enumerate(now_next):
-                            title = title.replace('&quot;', '`').replace('&amp;', ' & ')
+                            title = title.replace('&quot;', '`').replace('&amp;', ' & ').strip()
                             ebgn = time.strftime('%H:%M', time.localtime(start))
                             eend = time.strftime('%H:%M', time.localtime(stop))
                             stmp = '%s–%s' % (ebgn, eend)
-                            # Same colours/format as the Bee TV widget EPG
+                            # Same colours as the Bee TV widget EPG
                             # (StreamsPro): Acum darkorange, Urmeaza gold.
                             if n == 0:
-                                plot += '[COLOR darkorange]Now: %s  %s[/COLOR]' % (stmp, title)
+                                _lines.append('[COLOR darkorange]Now  %s[/COLOR]\n%s' % (stmp, title))
+                            elif n == 1:
+                                _lines.append('[COLOR gold]Next  %s[/COLOR]\n%s' % (stmp, title))
                             else:
-                                plot += '\n[COLOR gold]Next: %s  %s[/COLOR]' % (stmp, title)
+                                _lines.append('[COLOR grey]%s[/COLOR]  %s' % (stmp, title))
+                        plot = '\n'.join(_lines) + ('\n' + plot if plot else '')
                         _s0, _e0, _t0 = now_next[0]
                         _t0 = _t0.replace('&quot;', '`').replace('&amp;', ' & ')
                         epg_label2 = 'Now: %s  %s' % (time.strftime('%H:%M', time.localtime(_s0)), _t0[:42].rstrip())
@@ -3696,13 +3996,29 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
                             fanart = rec['backdrop']
                         if tmdb_info.get('rating') and not epg_label2:
                             epg_label2 = 'TMDB %.1f' % tmdb_info['rating']
+                if tmdb_kind is None and not tmdb_info:
+                    # Live channel: the list group is shown as "Network" in
+                    # the TriPanel info panel (above the EPG schedule).
+                    _grp = (channel.get('group_title') or '').strip()
+                    if _grp and _grp.lower() != (channel.get('display_name') or '').strip().lower():
+                        tmdb_info = {'studio': _grp}
                 AddDir(name, chUrl, 3, image, epg=epg, index=-1, isFolder=False, IsPlayable=True, plot=plot, fanart=fanart, listurl=url, label2=epg_label2, info=tmdb_info,
                        tmdbid=tmdb_id, tmdbquery=(channel.get('display_name') or '') if tmdb_kind else '',
                        dbtype=tmdb_dbtype, season=tmdb_season, episode=tmdb_episode)
 
 
-    if tmdb_kind:
-        # Default view for Movies/ShowTV selections: TriPanel (55). The
+    _live_view = (mode == 10 or (mode == 2 and not makeGroups)) and tmdb_kind is None and bool(_live_only)
+    if _live_view:
+        # Live TV (IPTV) gets the same TriPanel layout as movies: channels
+        # list on the left, channel logo in the middle, EPG on the right.
+        # 'episodes' content is what makes the skin's TriPanel show the
+        # label-only rows and read the EPG from ListItem.Plot.
+        try:
+            xbmcplugin.setContent(int(sys.argv[1]), 'episodes')
+        except Exception:
+            pass
+    if tmdb_kind or _live_view:
+        # Default view for Movies/ShowTV/live channels: TriPanel (55). The
         # skin onload in MyVideoNav guarantees it after a skin reload;
         # this makes it apply on the very next directory open. Daca folderul
         # are deja un view salvat in Kodi (inclusiv cel ales de utilizator),
@@ -3715,9 +4031,15 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
             pass
     if tmdb_kind:
         if mode in (2, 10):
-            _tmdb_start_background(tmdb_kind, url, tmdb_lang, gListIndex if mode == 10 else -1)
+            if tmdb_kind == 'tv' and not show_filter:
+                # series folders list: only show-level info (plot, genre, ...)
+                _tmdb_start_background(tmdb_kind, url, tmdb_lang, gListIndex if mode == 10 else -1, shows_only=True)
+            else:
+                _tmdb_start_background(tmdb_kind, url, tmdb_lang, gListIndex if mode == 10 else -1)
         elif mode in (11, 12):
-            _tmdb_start_background(tmdb_kind, url, tmdb_lang, -1, soft=True)
+            # inside a series: only this series' seasons/episodes
+            _tmdb_start_background(tmdb_kind, url, tmdb_lang, -1, soft=True,
+                                   show=show_filter or '', sgroup=show_group or '')
 
 
 def DismissPlaybackError(seconds=12):
@@ -4413,7 +4735,7 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_tr
 
 def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uuid='0', isFolder=True, IsPlayable=False,
            background=None, cacheMin='0', plot="", fanart="", addToVdir=True, listurl='', label2='', info=None,
-           tmdbid='', tmdbquery='', dbtype='', season='', episode='', show='', sgroup=''):
+           tmdbid='', tmdbquery='', dbtype='', season='', episode='', show='', sgroup='', props=None):
     urlParams = {'name': name, 'url': url, 'mode': mode, 'iconimage': iconimage, 'logos': logos, 'epg': epg, 'cache': cacheMin, 'uuid': uuid}
     if listurl:
         urlParams['listurl'] = listurl
@@ -4441,6 +4763,13 @@ def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uu
             liz.setUniqueIDs({'tmdb': tmdbid}, 'tmdb')
         except Exception:
             pass
+    if props:
+        for _pk, _pv in props.items():
+            if _pv not in (None, ''):
+                try:
+                    liz.setProperty(str(_pk), str(_pv))
+                except Exception:
+                    pass
     liz.setProperty("fanart_image", fanart)
     items = []
 
