@@ -1266,7 +1266,7 @@ In addition to what livestreams allowed you to do, you can now,
       <fanart>fanart.png</fanart>
     </assets>
   </extension>
-</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.1.8" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
+</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.2.3" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.requests" version="2.22.0" />
@@ -1288,7 +1288,7 @@ In addition to what livestreams allowed you to do, you can now,
             <fanart>fanart.jpg</fanart>
         </assets>
   </extension>
-</addon><addon id="plugin.video.pov" version="6.12.12" name="POV" provider-name="kodifitzwell">
+</addon><addon id="plugin.video.pov" version="6.12.14" name="POV" provider-name="kodifitzwell">
 	<requires>
 		<import addon="xbmc.python" version="3.0.0" />
 		<import addon="script.module.requests" />
@@ -1580,13 +1580,13 @@ In addition to what livestreams allowed you to do, you can now,
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.themoviedb.helper" version="6.22.8" name="TMDb Helper" provider-name="jurialmunkey">
+</addon><addon id="plugin.video.themoviedb.helper" version="6.22.9" name="TMDb Helper" provider-name="jurialmunkey">
 <requires>
   <import addon="xbmc.python" version="3.0.1" />
   <import addon="script.module.requests" version="2.9.1" />
   <import addon="script.module.pil" version="1.1.7" />
   <import addon="script.module.addon.signals" version="0.0.6" />
-  <import addon="script.module.jurialmunkey" version="0.2.39" />
+  <import addon="script.module.jurialmunkey" version="0.2.40" />
   <import addon="script.module.infotagger" version="0.1.0" />
   <import addon="script.module.qrcode" version="6.1.0" />
 </requires>
@@ -5021,7 +5021,7 @@ v5.3.2 (2020-09-30)
 	        <fanart>fanart.png</fanart>			
         </assets>
     </extension>
-</addon><addon id="tmdbm.trailers" version="1.0.51" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="tmdbm.trailers" version="1.0.53" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />

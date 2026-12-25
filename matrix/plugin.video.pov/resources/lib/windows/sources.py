@@ -348,10 +348,8 @@ class ResultsContextMenu(BaseDialog):
 	def make_menu(self):
 		append = self.item_list.append
 		source_json, meta_json = json.dumps(self.item), json.dumps(self.meta)
-		name, provider_source = self.item.get('name'), self.item.get('source')
-		magnet_url, info_hash = self.item.get('url', 'None'), self.item.get('hash', 'None')
-		scrape_provider, cache_provider = self.item.get('scrape_provider'), self.item.get('cache_provider', 'None')
-		if next((True for x in ('realdebrid', 'alldebrid') if x in cache_provider), False):
+		scrape_provider, cache_provider = self.item.get('scrape_provider'), self.item.get('cache_provider')
+		if cache_provider and next((True for x in ('realdebrid', 'alldebrid') if x in cache_provider), False):
 			append(self.make_contextmenu_item(check_str, run_plugin_str, {'mode': 'unchecked_magnet_status'}))
 		if 'easynews' in scrape_provider:
 			append(self.make_contextmenu_item(en_seek_str, run_plugin_str, {'mode': 'seekable_easynews'}))
@@ -359,24 +357,19 @@ class ResultsContextMenu(BaseDialog):
 			append(self.make_contextmenu_item(clr_filter_str, run_plugin_str, {'mode': 'clear_results_filter'}))
 		else: append(self.make_contextmenu_item(filter_str, run_plugin_str, {'mode': 'results_filter'}))
 		append(self.make_contextmenu_item(extra_info_str, run_plugin_str, {'mode': 'results_info'}))
-		if 'Uncached' in cache_provider: return
-		if scrape_provider == 'aiostreams':
-			down_params = {'mode': 'downloader', 'action': 'None', 'url': self.item.get('url_dl')}
-			cloud_params = {'mode': 'aio_add_to_cloud'} if self.item.get('debrid') else {}
-			append(self.make_contextmenu_item(down_file_str, run_plugin_str, down_params))
-			if cloud_params: append(self.make_contextmenu_item(cloud_str, run_plugin_str, cloud_params))
-			return
+		if cache_provider and 'Uncached' in cache_provider: return
 		down_params = {
-			'mode': 'downloader', 'highlight': self.highlight, 'url': None,
-			'source': source_json, 'meta': meta_json, 'name': self.meta.get('rootname', ''),
-			'provider': cache_provider, 'magnet_url': magnet_url, 'info_hash': info_hash
+			'mode': 'downloader', 'highlight': self.highlight, 'name': self.meta.get('rootname', ''),
+			'provider': cache_provider or scrape_provider, 'source': source_json, 'meta': meta_json
 		}
-		if 'package' in self.item:
+		if scrape_provider != 'aiostreams' and 'package' in self.item:
 			append(self.make_contextmenu_item(browse_pack_str, run_plugin_str, {'mode': 'browse_packs'}))
 			append(self.make_contextmenu_item(down_pack_str, run_plugin_str, {'action': 'meta.pack', **down_params}))
 		if scrape_provider != 'folders':
 			append(self.make_contextmenu_item(down_file_str, run_plugin_str, {'action': 'meta.file', **down_params}))
-		if provider_source == 'torrent':
+		if scrape_provider == 'aiostreams' and self.item.get('debrid'):
+			append(self.make_contextmenu_item(cloud_str, run_plugin_str, {'mode': 'aio_add_to_cloud'}))
+		elif self.item.get('source') == 'torrent':
 			append(self.make_contextmenu_item(cloud_str, run_plugin_str, {'mode': 'manual_add_magnet_to_cloud'}))
 		if cache_provider in ('torbox',):
 			append(self.make_contextmenu_item(airlock_str, run_plugin_str, {'mode': 'manual_airlock_to_cloud'}))

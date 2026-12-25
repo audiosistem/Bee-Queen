@@ -63,7 +63,7 @@ class LibraryCommon():
             func for func, cond in (
                 (lambda: self.dialog.close(), self.dialog),
                 (lambda: self.logger.out(), self.debug_logging),
-                (lambda: executebuiltin('UpdateLibrary(video)'), self.auto_update),
+                (lambda: executebuiltin('UpdateLibrary(video,,true)'), self.auto_update),
                 (lambda: executebuiltin('ClearLibrary(video)'), self.clean_library),
             ) if cond
         ):

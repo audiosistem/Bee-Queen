@@ -2,9 +2,38 @@
 <settings>
     <category label="30000">
         <setting id="makeGroups" type="bool" label="30036" default="true" />
-        <setting id="epgEnabled" type="bool" label="Update EPG now (Yes/No)" default="true" />
         <setting id="actSearchChannels" type="action" label="Search" action="RunPlugin(plugin://plugin.video.playlistbee/default.py?mode=60&amp;url=settings)" option="close" />
         <setting id="actDelPlaylists" type="action" label="30101" action="RunPlugin(plugin://plugin.video.playlistbee/default.py?mode=27&amp;url=settings)" option="close" />
         <setting id="actDelFavourites" type="action" label="30102" action="RunPlugin(plugin://plugin.video.playlistbee/default.py?mode=39&amp;url=settings)" option="close" />
+    </category>
+    <category label="EPG countries (none checked = EPG off; checked = download only that country)">
+        <setting id="epg_cc_ro" type="bool" label="Romania" default="false" />
+        <setting id="epg_cc_al" type="bool" label="Albania" default="false" />
+        <setting id="epg_cc_at" type="bool" label="Austria" default="false" />
+        <setting id="epg_cc_ba" type="bool" label="Bosnia and Herzegovina" default="false" />
+        <setting id="epg_cc_be" type="bool" label="Belgium" default="false" />
+        <setting id="epg_cc_bg" type="bool" label="Bulgaria" default="false" />
+        <setting id="epg_cc_ca" type="bool" label="Canada" default="false" />
+        <setting id="epg_cc_ch" type="bool" label="Switzerland" default="false" />
+        <setting id="epg_cc_cz" type="bool" label="Czech Republic" default="false" />
+        <setting id="epg_cc_de" type="bool" label="Germany" default="false" />
+        <setting id="epg_cc_dk" type="bool" label="Denmark" default="false" />
+        <setting id="epg_cc_es" type="bool" label="Spain" default="false" />
+        <setting id="epg_cc_fi" type="bool" label="Finland" default="false" />
+        <setting id="epg_cc_fr" type="bool" label="France" default="false" />
+        <setting id="epg_cc_gr" type="bool" label="Greece" default="false" />
+        <setting id="epg_cc_hr" type="bool" label="Croatia" default="false" />
+        <setting id="epg_cc_hu" type="bool" label="Hungary" default="false" />
+        <setting id="epg_cc_it" type="bool" label="Italy" default="false" />
+        <setting id="epg_cc_nl" type="bool" label="Netherlands" default="false" />
+        <setting id="epg_cc_no" type="bool" label="Norway" default="false" />
+        <setting id="epg_cc_pl" type="bool" label="Poland" default="false" />
+        <setting id="epg_cc_pt" type="bool" label="Portugal" default="false" />
+        <setting id="epg_cc_rs" type="bool" label="Serbia" default="false" />
+        <setting id="epg_cc_se" type="bool" label="Sweden" default="false" />
+        <setting id="epg_cc_tr" type="bool" label="Turkey" default="false" />
+        <setting id="epg_cc_ua" type="bool" label="Ukraine" default="false" />
+        <setting id="epg_cc_uk" type="bool" label="United Kingdom" default="false" />
+        <setting id="epg_cc_us" type="bool" label="United States (US + US Sports)" default="false" />
     </category>
 </settings>

@@ -1,4 +1,7 @@
 import calendar
+import concurrent.futures
+import contextlib
+import glob
 import gzip
 import hashlib
 import json
@@ -324,9 +327,6 @@ def Categories():
     # Meniu Recently watched
     AddDir("[COLOR deepskyblue][B]Recently watched[/B][/COLOR]", "recent", 80, RECENT_ICON)
 
-    # Manual EPG update / EPG on-off (Yes/No)
-    AddDir("[COLOR deepskyblue][B]Update EPG now: {0}[/B][/COLOR]".format("Yes" if _epg_enabled() else "No"), "epg", 91, os.path.join(iconsDir, "setting.png"), isFolder=False)
-
 
     # Search menu
     AddDir("[COLOR red][B]Search[/B][/COLOR]", "search", 60, os.path.join(iconsDir, "search.png"))
@@ -521,12 +521,54 @@ def PlxCategory(url, cache):
 # - the first build runs in the background: the list shows immediately and
 #   the EPG appears by itself when ready; later it refreshes in the background
 # ---------------------------------------------------------------------------
-# EPG on/off setting ("Update EPG now" -> Yes/No). Missing value = Yes (old behavior).
+# EPG fed by the countries checked in Settings (epg_cc_<cc>):
+# none checked = EPG off; a country checked = only that country's
+# EPG file is downloaded (epg_ripper_<CC>1.xml.gz on epgshare01).
+_EPG_CC = ['ro', 'al', 'at', 'ba', 'be', 'bg', 'ca', 'ch', 'cz', 'de', 'dk', 'es', 'fi', 'fr', 'gr', 'hr', 'hu', 'it', 'nl', 'no', 'pl', 'pt', 'rs', 'se', 'tr', 'ua', 'uk', 'us']
+_EPG_BASE = "https://epgshare01.online/epgshare01/epg_ripper_{0}1.xml.gz"
+# Tari cu alta denumire de fisier pe epgshare01: BE2/CA2; US are doua fisiere (US2 + US_SPORTS1)
+_EPG_URLS = {
+    'be': ["https://epgshare01.online/epgshare01/epg_ripper_BE2.xml.gz"],
+    'ca': ["https://epgshare01.online/epgshare01/epg_ripper_CA2.xml.gz"],
+    'us': ["https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz",
+           "https://epgshare01.online/epgshare01/epg_ripper_US_SPORTS1.xml.gz"],
+}
+
+
+def _epg_countries():
+    out = []
+    for cc in _EPG_CC:
+        try:
+            if Addon.getSetting('epg_cc_' + cc).strip().lower() == 'true':
+                out.append(cc)
+        except Exception:
+            pass
+    return out
+
+
 def _epg_enabled():
-    try:
-        return Addon.getSetting("epgEnabled").strip().lower() != "false"
-    except Exception:
-        return True
+    return len(_epg_countries()) > 0
+
+
+def _epg_country_urls(cc):
+    if cc in _EPG_URLS:
+        return list(_EPG_URLS[cc])
+    return [_EPG_BASE.format(cc.upper())]
+
+
+def _epg_for_countries(epg_urls, channels, list_key='', list_label=''):
+    if not epg_urls:
+        return None
+    if len(epg_urls) == 1:
+        return FastEpg(epg_urls[0], channels, list_key, list_label)
+    merged = FastEpg(epg_urls[0], channels, list_key, list_label)
+    for _u in epg_urls[1:]:
+        _other = FastEpg(_u, channels, list_key, list_label)
+        for _k, _v in _other.match.items():
+            merged.match.setdefault(_k, _v)
+        merged.progs.update(_other.progs)
+        merged.ok = merged.ok or _other.ok
+    return merged
 
 
 # Default EPG: used automatically for any list that has no other EPG set
@@ -536,7 +578,7 @@ EPG_DIR = os.path.join(cacheDir, "epg_fast")
 EPG_REFRESH_HOURS = 6      # refresh interval in hours (background)
 EPG_WINDOW_HOURS = 14      # how many hours of programmes are kept
 EPG_MAX_PER_CHANNEL = 10   # how many programmes are kept per channel
-EPG_INDEX_VERSION = 2     # bump when channel matching changes -> automatic rebuild
+EPG_INDEX_VERSION = 4     # bump when channel matching changes -> automatic rebuild
 EPG_LOCK_MINUTES = 2       # the lock expires if the download shows no activity
 EPG_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
@@ -550,7 +592,7 @@ _QUALITY_RE = re.compile(r'(?<!\w)' + _Q_PART + r'(?:[\s/\-_+|.]*' + _Q_PART + r
 _PREFIX_RE = re.compile(r'^\s*[a-z]{2,3}\s*[:|\-]\s*')
 # country tags at the end: "(FR)", "[NL]", "(DE)" -> used as a country hint, not as a name
 _CC_TAG_RE = re.compile(r'[\s\-|]*[\(\[]\s*([a-z]{2,3})\s*[\)\]]\s*$')
-_LOOSE_WORDS = set(['tv', 'channel', 'kanal', 'canal', 'television', 'televizija', 'televizioni', 'the'])
+_LOOSE_WORDS = set(['tv', 'channel', 'kanal', 'canal', 'television', 'televizija', 'televizioni', 'the', 'and'])
 _TRANSLIT = {
     'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e', 'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y',
     'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f',
@@ -560,6 +602,8 @@ _TRANSLIT = {
     'μ': 'm', 'ν': 'n', 'ξ': 'x', 'ο': 'o', 'π': 'p', 'ρ': 'r', 'σ': 's', 'ς': 's', 'τ': 't', 'υ': 'y', 'φ': 'f',
     'χ': 'ch', 'ψ': 'ps', 'ω': 'o'
 }
+_TRANSLIT.update({'ł': 'l', 'đ': 'd', 'ø': 'o', 'ß': 'ss', 'ı': 'i', 'æ': 'ae', 'œ': 'oe', 'þ': 'th', 'ð': 'd', 'ŋ': 'n'})
+_NUMWORDS = {'one': '1', 'two': '2', 'three': '3', 'four': '4', 'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9', 'ten': '10'}
 
 
 def _epg_base(name):
@@ -567,6 +611,7 @@ def _epg_base(name):
     # keep Cyrillic 'й' as 'j' (otherwise it loses its mark and becomes 'и')
     n = unicodedata.normalize('NFKD', CleanName(name).lower().replace('й', 'j'))
     n = ''.join(ch for ch in n if not unicodedata.combining(ch))
+    n = re.sub(r'^\s*(?:\[[^\]]*\]\s*)+', '', n)  # leading [CODE] tags in EPG ids/names, e.g. "[SVT1HD] SVT1 HD"
     n = _PREFIX_RE.sub('', n)
     cc = ''
     for _ in range(2):  # e.g. "DAZN 2 FHD (FR)" -> country tag, then quality
@@ -575,6 +620,13 @@ def _epg_base(name):
             cc = cc or m.group(1)
             n = n[:m.start()]
         n = _QUALITY_RE.sub('', n.strip()) or n
+    while True:  # trailing region/language tags: "(GB,EN)", "[UA-UA]", "(US,en-US)"
+        m = re.search(r'\s*[\[\(][^\[\]()]*[\]\)]\s*$', n)
+        if not m:
+            break
+        n = n[:m.start()].rstrip()
+    n = _QUALITY_RE.sub('', n.strip()) or n
+    n = re.sub(r'\b(one|two|three|four|five|six|seven|eight|nine|ten)\b', lambda m: _NUMWORDS[m.group(1)], n)
     return n, cc
 
 
@@ -592,8 +644,8 @@ def _epg_loose(name):
     words = [w for w in re.split(r'[\W_]+', n) if w and w not in _LOOSE_WORDS]
     n = ''.join(words)
     n = n.replace('kh', 'h').replace('j', 'y').replace('yy', 'y').replace('iy', 'y')
-    # too short or digits only (e.g. "TV 24" -> "24") = risky, not used
-    return n if len(n) >= 3 and re.search(r'[^\W\d_]', n) else ''
+    # too short (1 char) = risky, not used; 2-char keys ("M1", "78") are needed for short channel names
+    return n if len(n) >= 2 else ''
 
 
 def _epg_cc_hint(name):
@@ -1021,13 +1073,72 @@ class FastEpg(object):
                     candidates[dname] = [[tvg_id, ""]] + names.get(_epg_norm(tvg_id.rsplit('.', 1)[0]), [])
                     cc_votes[_epg_country(tvg_id)] = cc_votes.get(_epg_country(tvg_id), 0) + 3
                     continue
+                # try exact normalized match first
                 lst = names.get(_epg_norm(dname)) or (names.get(_epg_norm(tvg_name)) if tvg_name else None)
                 if not lst:
+                    # try loose match on display name
                     lk = _epg_loose(dname)
                     lst = names.get('~' + lk) if lk else None
                 if not lst and tvg_name:
                     lk = _epg_loose(tvg_name)
                     lst = names.get('~' + lk) if lk else None
+                if not lst:
+                    # fallback: try matching by first word(s) after normalization
+                    dname_words = _epg_norm(dname).split()
+                    tvg_words = _epg_norm(tvg_name).split() if tvg_name else []
+                    for dw in dname_words:
+                        for tw in tvg_words:
+                            if dw == tw:
+                                lst = names.get(_epg_norm(dname))
+                                break
+                        if lst: break
+                    if not lst and tvg_name:
+                        # try reverse: EPG name word in channel name
+                        for tw in tvg_words:
+                            for dw in dname_words:
+                                if tw == dw:
+                                    lst = names.get(_epg_norm(tvg_name))
+                                    break
+                            if lst: break
+                if not lst:
+                    # fallback: try contains match (channel name contains EPG name word or vice versa)
+                    dname_norm = _epg_norm(dname)
+                    tvg_norm = _epg_norm(tvg_name) if tvg_name else ''
+                    if dname_norm and tvg_norm:
+                        if tvg_norm in dname_norm or dname_norm in tvg_norm:
+                            # use the longer normalized name as key
+                            lst = names.get(_epg_norm(dname if len(dname_norm) > len(tvg_norm) else tvg_name))
+                    if not lst:
+                        # last resort: try loose match on both
+                        lk_d = _epg_loose(dname)
+                        lk_t = _epg_loose(tvg_name) if tvg_name else ''
+                        lst = names.get('~' + lk_d) if lk_d else (names.get('~' + lk_t) if lk_t and tvg_name else None)
+                    if not lst:
+                        # unique loose-prefix/suffix match: channel "BTV 1 HD" -> "~btv",
+                        # "RING HD" -> "~ringbg", "KIEV STB" -> "~stb" (only when unambiguous)
+                        for _lk in (lk_d, lk_t):
+                            if len(_lk) < 2:
+                                continue
+                            _pref = []
+                            _suff = []
+                            for _k, _v in names.items():
+                                if not _k.startswith('~') or len(_k) < 4:
+                                    continue
+                                _ek = _k[1:]
+                                if _lk.startswith(_ek):
+                                    _extra = _lk[len(_ek):]
+                                    if _extra == '1' or (len(_extra) <= 2 and not _extra.isdigit()):
+                                        _pref.append(_v)
+                                elif _ek.startswith(_lk):
+                                    _pref.append(_v)
+                                elif _lk.endswith(_ek) or _ek.endswith(_lk):
+                                    _suff.append(_v)
+                            if len(_pref) == 1:
+                                lst = _pref[0]
+                                break
+                            if not _pref and len(_suff) == 1:
+                                lst = _suff[0]
+                                break
                 if lst:
                     hint = _epg_cc_hint(dname)
                     if hint:
@@ -1153,12 +1264,144 @@ def _tmdb_list_kind(url, list_name=''):
     return None
 
 
-def _tmdb_list_lang(list_name='', url=''):
-    """Search language from the list suffix (Movies DE -> de-DE ...) or the URL.
+def _tmdb_vod_signal(c, dn):
+    """Semnal VOD pe continutul canalului (fara group_title, ca un grup live
+    numit 'MOVIES' sa nu fie luat drept lista de filme)."""
+    tid = (c.get('tvg_tmdbid') or '').strip()
+    if tid.isdigit():
+        return True
+    if (c.get('tvg_type') or '').lower() in ('movie', 'series'):
+        return True
+    u = (c.get('url') or '').lower()
+    path = u.split('?')[0]
+    if '/movie/' in u or '/series/' in u or '/vod/' in path or '/movie.' in path \
+            or re.search(r'/play/(movie|series)\.php', u) \
+            or re.search(r'[?&]type=(movie|series)\b', u) \
+            or path.endswith(_VOD_EXT):
+        return True
+    return bool(_SE_RE.search(dn) or re.search(r'[\s\-\(\.](?:19|20)\d{2}\)?(?:[\s\.\-].*)?$', dn))
+
+
+def _tmdb_kind_from_channels(chList):
+    """'movie' / 'tv' pentru o lista VOD cu nume/URL necunoscut, dupa continut.
+    None pentru listele live (canale TV)."""
+    if not chList:
+        return None
+    step = max(1, len(chList) // 1200)
+    sample = chList[::step][:1200]
+    if not sample:
+        return None
+    vod = 0
+    eps = 0
+    for c in sample:
+        dn = CleanName(c.get('display_name') or '')
+        if _tmdb_vod_signal(c, dn):
+            vod += 1
+            if _SE_RE.search(dn) or c.get('tvg_season') or c.get('tvg_episode'):
+                eps += 1
+    if vod < max(3, int(len(sample) * 0.6)):
+        return None
+    if eps >= max(2, int(vod * 0.25)):
+        return 'tv'
+    return 'movie'
+
+
+def _view_mode_saved(path):
+    """View-ul salvat de Kodi (ViewModes*.db) pentru folderul curent, sau None."""
+    try:
+        import sqlite3
+        if not path:
+            return None
+        base = xbmcvfs.translatePath('special://userdata/Database')
+        for db in sorted(glob.glob(os.path.join(base, 'ViewModes*.db')), reverse=True):
+            con = None
+            try:
+                try:
+                    con = sqlite3.connect('file:%s?mode=ro' % db.replace('\\', '/'), uri=True, timeout=1)
+                except Exception:
+                    con = sqlite3.connect(db, timeout=1)
+                row = con.execute('SELECT viewMode FROM view WHERE path = ? ORDER BY idView DESC LIMIT 1', (path,)).fetchone()
+                if row is None:
+                    row = con.execute('SELECT viewMode FROM view WHERE path = ? COLLATE NOCASE ORDER BY idView DESC LIMIT 1', (path,)).fetchone()
+                if row is not None:
+                    return row[0]
+            except Exception:
+                pass
+            finally:
+                if con is not None:
+                    try:
+                        con.close()
+                    except Exception:
+                        pass
+        return None
+    except Exception:
+        return None
+
+
+_TMDB_HELPER_LANGS_MEM = None
+_TMDB_HELPER_LANGS_FALLBACK = (
+    'ar-AE', 'ar-SA', 'be-BY', 'bg-BG', 'bn-BD', 'ca-ES', 'ch-GU', 'cs-CZ', 'da-DK', 'de-AT', 'de-CH',
+    'de-DE', 'el-GR', 'en-AU', 'en-CA', 'en-GB', 'en-IE', 'en-NZ', 'en-US', 'eo-EO', 'es-ES', 'es-MX',
+    'et-EE', 'eu-ES', 'fa-IR', 'fi-FI', 'fr-CA', 'fr-FR', 'gl-ES', 'he-IL', 'hi-IN', 'hu-HU', 'id-ID',
+    'it-IT', 'ja-JP', 'ka-GE', 'kk-KZ', 'kn-IN', 'ko-KR', 'lt-LT', 'lv-LV', 'ml-IN', 'ms-MY', 'ms-SG',
+    'nb-NO', 'nl-NL', 'no-NO', 'pl-PL', 'pt-BR', 'pt-PT', 'ro-RO', 'ru-RU', 'si-LK', 'sk-SK', 'sl-SI',
+    'sr-RS', 'sv-SE', 'ta-IN', 'te-IN', 'th-TH', 'tl-PH', 'tr-TR', 'uk-UA', 'vi-VN', 'zh-CN', 'zh-HK',
+    'zh-TW', 'zu-ZA', 'hr-HR')
+
+
+def _tmdb_languages():
+    """Lista de limbi TMDbHelper (indicele din setarea 'language' -> cod TMDB)."""
+    global _TMDB_HELPER_LANGS_MEM
+    if _TMDB_HELPER_LANGS_MEM is not None:
+        return _TMDB_HELPER_LANGS_MEM
+    langs = None
+    try:
+        helper_path = xbmcaddon.Addon('plugin.video.themoviedb.helper').getAddonInfo('path')
+        p = os.path.join(helper_path, 'resources', 'tmdbhelper', 'lib', 'addon', 'consts.py')
+        with open(p, 'r', encoding='utf-8', errors='replace') as f:
+            m = re.search(r'LANGUAGES\s*=\s*\(([^)]*)\)', f.read(), re.S)
+        if m:
+            langs = tuple(re.findall(r"['\"]([a-z]{2,3}-[A-Za-z]{2})['\"]", m.group(1)))
+    except Exception:
+        langs = None
+    _TMDB_HELPER_LANGS_MEM = langs or _TMDB_HELPER_LANGS_FALLBACK
+    return _TMDB_HELPER_LANGS_MEM
+
+
+def _tmdb_helper_lang():
+    """Limba setata in TMDbHelper (Settings > Language): 18 -> en-US, 50 -> ro-RO."""
+    try:
+        x = int(xbmcaddon.Addon('plugin.video.themoviedb.helper').getSetting('language') or 0)
+    except Exception:
+        return 'en-US'
+    langs = _tmdb_languages()
+    if x <= 0:
+        return 'en-US'
+    if x < len(langs):
+        return langs[x]
+    return 'en-US'
+
+
+def _tmdb_fallback_langs(lang):
+    """Limbi de rezerva cand lipseste descrierea in limba ceruta:
+    limba implicita din TMDbHelper, apoi en-US."""
+    out = []
+    for lg in (_tmdb_helper_lang(), 'en-US'):
+        if lg and lg != lang and lg not in out:
+            out.append(lg)
+    return out
+
+
+def _tmdb_list_lang(list_name='', url='', kind=''):
+    """Limba sinopsisului: doar listele Movies cu prefix de limba (DE/ES/FR/IT)
+    ramin in limba prefixului (ex. Movies DE -> de-DE). Toate celelalte listi
+    (Movies fara prefix, TV Shows etc.) folosesc limba setata in TMDbHelper.
 
     La deschiderea unui grup, numele primit e grupul (ex. 'ES-ACTION'), nu
     lista - de aceea se verifica si adresa (Movies_ES.m3u) si prefixul.
     """
+    if kind and kind != 'movie':
+        return _tmdb_helper_lang()
     core = _tmdb_core_name(list_name)
     m = re.search(r'\b(de|es|fr|it)\b\s*$', core)
     if not m:
@@ -1168,46 +1411,338 @@ def _tmdb_list_lang(list_name='', url=''):
         m = re.search(r'(?:^|[_\-\s\.])(de|es|fr|it)(?:[_\-\s\.]|$)', base)
     if m:
         return {'de': 'de-DE', 'es': 'es-ES', 'fr': 'fr-FR', 'it': 'it-IT'}[m.group(1)]
-    return 'en-US'
+    return _tmdb_helper_lang()
+
+
+_TMDB_QUALITY_TOKENS = (
+    '2160p', '1080p', '1080i', '720p', '480p', '4k', 'uhd', 'hdcam', 'camrip', 'hdrip',
+    'webrip', 'web-dl', 'webdl', 'bluray', 'blu-ray', 'bdrip', 'brrip', 'dvdrip', 'dvdscr',
+    'hdtv', 'remux', 'x264', 'x265', 'h264', 'h265', 'hevc', 'xvid', 'divx', 'hdr10', 'hdr')
+_TMDB_TAIL_QUALITY_RE = re.compile(
+    r'[\s\-_\.]+(?:%s)(?=$|[\s\-_\.\(\[])' % '|'.join(
+        sorted((re.escape(t) for t in _TMDB_QUALITY_TOKENS), key=len, reverse=True)), re.I)
+_TMDB_TAIL_QUALITY_START_RE = re.compile(
+    r'^(?:%s)(?=$|[\s\-_\.\(\[])' % '|'.join(
+        sorted((re.escape(t) for t in _TMDB_QUALITY_TOKENS), key=len, reverse=True)), re.I)
+_TMDB_JUNK_PHRASES = (
+    'multi-audio', 'multi audio', 'dual-audio', 'dual audio', 'ger sub', 'german sub',
+    'eng sub', 'english sub', 'ro sub', 'ro dub', 'dublado pt-br', 'pt-br', 'truefrench',
+    'web-dl', 'blu-ray', 'uncut version', 'extended cut', 'extended edition',
+    'director\'s cut', 'directors cut', 'theatrical cut', 'collector\'s edition',
+    'special edition', 'dolby vision', 'dolby atmos', '10bit', '8bit',
+    '4k', 'uhd', '2160p', '1080p', '1080i', '720p', '480p', 'hdcam', 'camrip', 'hdrip',
+    'webrip', 'webdl', 'bluray', 'bdrip', 'brrip', 'dvdrip', 'dvdscr', 'hdtv', 'remux',
+    'x264', 'x265', 'h264', 'h265', 'hevc', 'xvid', 'divx', 'hdr10', 'hdr', 'atmos', 'dts',
+    'aac', 'ac3', 'multi', 'multiaudio', 'dual', 'vostfr', 'vff', 'vfq', 'vf2', 'vf', 'vfi',
+    'dolby', 'dv', 'hq', 'lq', 'fixed',
+    'sd', 'hd', 'dub', 'dubs', 'vost', 'vo', 'v.o.', 'v.o', 'vose', 'vstfr', 'vsfr', 'subfr',
+    'en', 'de', 'fr', 'es', 'pt', 'nl', 'pl', 'ru', 'ar', 'ja', 'ko', 'zh', 'ro', 'fre', 'spa', 'ita',
+    'high-quality', 'high quality', 'v.extendida', 'version extendida', 'versión extendida',
+    'extendida', 'corregida', 'corregido', 'doblada', 'doblado', 'cam version',
+    'colour', 'color', 'b&w', 'silent', 'upscale',
+    'french', 'german', 'deutsch', 'ger', 'eng', 'english', 'italian', 'spanish', 'espanol',
+    'español', 'latino', 'castellano', 'portuguese', 'dublado', 'dublat', 'legendado',
+    'subtitrat', 'subbed', 'dubbed', 'sub', 'subs', 'romana', 'hindi', 'tamil', 'telugu',
+    'turkish', 'russian', 'polish', 'japanese', 'korean', 'chinese', 'uncut', 'extended',
+    'unrated', 'theatrical', 'remastered', 'imax', 'edition', 'hallmark', 'proper',
+    'repack', 'internal', 'limited', 'complete',
+    'dutch', 'arabic', 'hebrew', 'persian', 'afrikaans', 'indonesian', 'malay', 'swedish',
+    'norwegian', 'danish', 'finnish', 'greek', 'czech', 'hungarian', 'romanian', 'bulgarian',
+    'serbian', 'croatian', 'ukrainian', 'vietnamese', 'thai', 'filipino', 'tagalog',
+    'bengali', 'urdu', 'punjabi')
+_TMDB_JUNK_PHRASES_SORTED = sorted(_TMDB_JUNK_PHRASES, key=len, reverse=True)
+_TMDB_BRACKET_RE = re.compile(r'[\(\[]([^\(\)\[\]]*)[\)\]]')
+_TMDB_TRAILING_JUNK = set((
+    '4k', 'uhd', '2160p', '1080p', '1080i', '720p', '480p', 'hdcam', 'camrip', 'hdrip',
+    'webrip', 'web-dl', 'webdl', 'bluray', 'blu-ray', 'bdrip', 'brrip', 'dvdrip', 'dvdscr',
+    'hdtv', 'remux', 'x264', 'x265', 'h264', 'h265', 'hevc', 'xvid', 'divx', 'hdr',
+    'hdr10', 'multi', 'multi-audio', 'multi audio', 'multiaudio', 'vostfr', 'vff', 'vfq',
+    'vf2', 'vf', 'vfi', 'truefrench', 'dubbed', 'dublado', 'dublat', 'legendado', 'subtitrat',
+    'subbed', 'proper', 'repack', 'ger sub', 'german sub', 'eng sub', 'ro sub', 'uncut',
+    'extended', 'unrated', 'remastered', 'imax', 'hallmark', 'atmos', 'dolby', 'dv',
+    'hq', 'lq', 'fixed'))
+_TMDB_STRONG_JUNK_RE = re.compile(
+    r'(?i)(?<![a-z0-9])(?:4k|uhd|2160p|1080p|1080i|720p|480p|hdcam|camrip|hdrip|webrip|'
+    r'web-dl|webdl|bluray|blu-ray|bdrip|brrip|dvdrip|dvdscr|hdtv|remux|x264|x265|h264|'
+    r'h265|hevc|xvid|divx|hdr10|hdr|atmos|dolby|multi(?:-audio)?|vostfr|vff|vfq|vf2|vf|vfi|'
+    r'truefrench|dubbed|dublado|dublat|legendado|subtitrat|subbed|proper|repack|'
+    r'uncut|extended|unrated|remastered|imax|edition|director\'s cut|directors cut|'
+    r'theatrical cut|hallmark|hq|lq|fixed)(?![a-z0-9])')
+_TMDB_LEAD_JUNK_RE = re.compile(
+    r'^(?:%s)(?:[\-_ ](?:de|es|fr|it|en|ger|eng|multi|sub|dub|audio|vostfr|hdr|dv|atmos|vision))*'
+    r'\s*(?:[-–—:]\s*|\s+)' % '|'.join(
+        sorted((re.escape(t) for t in _TMDB_QUALITY_TOKENS + (
+            'multi', 'multi-audio', 'multi audio', 'vostfr', 'vff', 'truefrench',
+            'dv', 'dolby', 'hdr10', 'lat', 'dublado', 'dublat', 'legendado',
+            'subtitrat', 'dubbed', 'subbed')), key=len, reverse=True)), re.I)
+
+
+def _tmdb_is_junk_text(text):
+    """True when a bracket/tail contains only release/quality/language junk.
+    A single small leftover word next to two junk markers is tolerated
+    (e.g. 'ENG DUAL DUDIO' typos)."""
+    t = (text or '').strip().lower()
+    if not t:
+        return True
+    if re.search(r'(?<!\d)(?:19|20)\d{2}(?!\d)', t):
+        return False
+    hits = 0
+    for ph in _TMDB_JUNK_PHRASES_SORTED:
+        t, n = re.subn(r'(?<![a-z0-9])%s(?![a-z0-9])' % re.escape(ph), ' ', t)
+        hits += n
+    rest = re.sub(r'[^a-z0-9]+', '', t)
+    if rest == '':
+        return True
+    return hits >= 2 and len(rest) <= 6
+
+
+def _tmdb_is_junk_token(tok):
+    t = re.sub(r'^[^a-z0-9]+|[^a-z0-9]+$', '', (tok or '').strip().lower())
+    return bool(t) and (t in _TMDB_TRAILING_JUNK)
+
+
+def _tmdb_is_junk_tail(tail):
+    t = (tail or '').strip()
+    if not t:
+        return True
+    if _tmdb_is_junk_text(t):
+        return True
+    if _TMDB_TAIL_QUALITY_START_RE.match(t):
+        return True
+    m = re.match(r'^(?:%s)(?![a-z0-9])' % '|'.join(
+        sorted((re.escape(p) for p in _TMDB_JUNK_PHRASES), key=len, reverse=True)), t, re.I)
+    return bool(m and _TMDB_STRONG_JUNK_RE.search(t))
+
+
+def _tmdb_tail_starts_junk(tail):
+    """True when a tail begins with release/quality/language junk, e.g.
+    'MULTi.1080p.WEB.x264-Group' or 'Hallmark'."""
+    t = (tail or '').strip()
+    m = re.match(r'^([^\s\-_\.\(\[]+)', t)
+    if m and _tmdb_is_junk_token(m.group(1)):
+        return True
+    return bool(_TMDB_STRONG_JUNK_RE.match(t))
+
+
+def _tmdb_strip_lead_junk(dn):
+    for _ in range(5):
+        m = _TMDB_LEAD_JUNK_RE.match(dn or '')
+        if not m:
+            break
+        rest = dn[m.end():].strip()
+        if not rest:
+            break
+        dn = rest
+    return dn
+
+
+_TMDB_LANG_CODES = set((
+    'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'ru', 'tr', 'ar', 'ja', 'ko', 'zh', 'ro',
+    'du', 'ger', 'eng', 'fre', 'spa', 'ita'))
+
+
+def _tmdb_strip_unclosed_bracket(dn):
+    """Drop a trailing unclosed bracket that only carries a tag, e.g.
+    '57 Seconds (2023) (DUAL IT' -> '57 Seconds (2023)'."""
+    dn = (dn or '').strip()
+    pos = max(dn.rfind('('), dn.rfind('['))
+    if pos < 0:
+        return dn
+    close = ')' if dn[pos] == '(' else ']'
+    if close in dn[pos:]:
+        return dn
+    inner = dn[pos + 1:].strip()
+    if not inner:
+        return dn[:pos].strip()
+    first = re.split(r'[\s\-_\.]+', inner, 1)[0].lower()
+    if _tmdb_is_junk_text(inner) or _tmdb_is_junk_token(first) or first in _TMDB_LANG_CODES \
+            or _tmdb_is_junk_text(first):
+        return dn[:pos].strip()
+    return dn
+
+
+def _tmdb_strip_junk_brackets(dn):
+    dn = _tmdb_strip_unclosed_bracket(dn)
+    for _ in range(8):
+        new = _TMDB_BRACKET_RE.sub(
+            lambda m: ' ' if _tmdb_is_junk_text(m.group(1)) else m.group(0), dn)
+        new = re.sub(r'\s+', ' ', new).strip()
+        if new == dn:
+            break
+        dn = new
+    return dn
+
+
+def _tmdb_strip_tail_junk(dn):
+    dn = (dn or '').strip()
+    for _ in range(12):
+        prev = dn
+        dn = re.sub(r'[\s\-_\.]*[\(\[]\s*[\)\]]\s*$', '', dn).strip()
+        m = re.search(r'[\s\-_\.]+([^\s\-_\.]+)\s*$', dn)
+        if m and _tmdb_is_junk_token(m.group(1)):
+            dn = dn[:m.start()].strip()
+        if dn == prev:
+            cut_done = False
+            for sm in reversed(list(re.finditer(r'[\s\-_\.]+', dn))):
+                tail = dn[sm.start():].strip()
+                if tail and _TMDB_STRONG_JUNK_RE.search(tail) and _tmdb_is_junk_text(tail):
+                    dn = dn[:sm.start()].strip()
+                    cut_done = True
+                    break
+            if not cut_done:
+                break
+        if dn == prev:
+            break
+    m = _TMDB_TAIL_QUALITY_RE.search(dn)
+    if m and m.start() > 0:
+        dn = dn[:m.start()].strip()
+    dn = re.sub(r'[\(\[\-\s_]+$', '', dn).strip()
+    dn = re.sub(r'^[\)\]\-\s_]+', '', dn).strip()
+    return dn
+
+
+def _tmdb_clean_title_text(text):
+    dn = CleanName(text or '').strip()
+    dn = _tmdb_strip_junk_brackets(dn)
+    dn = _tmdb_strip_lead_junk(dn)
+    dn = _tmdb_strip_tail_junk(dn)
+    return re.sub(r'\s+', ' ', dn).strip()
 
 
 def _tmdb_parse_movie(name):
-    """'Causeway - 2022' -> ('Causeway', 2022); 'Title (1999)' -> ('Title', 1999);
-    'Title.2021.WEBRip.x264' -> ('Title', 2021); 'Title (2021) MULTI' -> ('Title', 2021);
-    no year anywhere -> (title, None) and the search runs by title alone."""
-    dn = CleanName(name or '').strip()
+    """Clean a movie name and split the year:
+    'Batman: Hush (2019) (4K)' -> ('Batman: Hush', 2019);
+    'Title (2021) MULTI' -> ('Title', 2021); 'Title.2021.WEBRip.x264' -> ('Title', 2021);
+    release/language junk tags are removed; no valid year -> (title, None)."""
+    orig = CleanName(name or '').strip()
+    dn = _tmdb_strip_lead_junk(_tmdb_strip_junk_brackets(orig))
     year = None
-    m = re.search(r'[\s\-\(\.]+((?:19|20)\d{2})\)?[\s\.]*$', dn)
-    if m:
-        year = int(m.group(1))
-        dn = dn[:m.start()].strip()
-    else:
-        # year followed by a quality/edition suffix
-        m = re.search(r'[\s\-\(\.]+((?:19|20)\d{2})\)?'
-                      r'(?:[\s\-\.]+(?:2160p|1080p|720p|480p|webrip|web|bluray|blu-ray|x264|x265|h\.?264|h\.?265|hevc|hdr|dolby|vision|multi|dub|subbed|vf|vff|vostfr|vost|remux|hdrip|bdrip|dvdrip|proper|repack)[\w\-\.]*(?:\s+[\w\-\.]+)*)?\s*$',
-                      dn, flags=re.I)
-        if m:
-            year = int(m.group(1))
-            dn = dn[:m.start()].strip()
-    # dot-separated release names: 'Beast.Boy.Lone.Wolf' -> 'Beast Boy Lone Wolf'
-    if '.' in dn and ' ' not in dn:
-        dn = dn.replace('.', ' ').strip()
-        dn = re.sub(r'[\s\-]+(?:2160p|1080p|720p|480p|webrip|web|bluray|blu-ray|x264|x265|h264|h265|hevc|hdr|remux|hdrip|bdrip|dvdrip)(?:[\s\-].*)?$',
-                    '', dn, flags=re.I).strip()
+    max_year = time.localtime().tm_year + 2
+    for m in reversed(list(re.finditer(r'(?<!\d)((?:19|20)\d{2})(?!\d)', dn))):
+        y = int(m.group(1))
+        if y < 1900 or y > max_year:
+            continue
+        before, after = dn[:m.start()], dn[m.end():]
+        left_ok = (m.start() == 0) or bool(re.search(r'[\s\-_\.\(\[]$', before))
+        right_ok = (m.end() == len(dn)) or bool(re.match(r'^[\s\)\]\-_\.]', after))
+        if not (left_ok and right_ok):
+            continue
+        raw_before = before
+        if raw_before.rstrip().endswith(('(', '[')):
+            # 'Death Inc. (2024)': keep abbreviation dots, drop only the bracket
+            b = re.sub(r'[\(\[\s]+$', '', raw_before).strip()
+        else:
+            b = re.sub(r'[\(\[\-\s_\.]+$', '', raw_before.rstrip()).strip()
+        if not b:
+            continue
+        tail = _tmdb_strip_junk_brackets(after)
+        tail = re.sub(r'^[\s\)\]\-_\.]+', '', tail).strip()
+        is_paren = (m.start() > 0 and dn[m.start() - 1] in '(['
+                    and m.end() < len(dn) and dn[m.end()] in ')]')
+        # 'Title (Year) ACTOR / TAG': the year is authoritative and the rest is
+        # dropped; without brackets only accept when the tail is release junk
+        if is_paren or _tmdb_is_junk_tail(tail) or _tmdb_tail_starts_junk(tail):
+            dn, year = b, y
+            break
+    dn = _tmdb_strip_lead_junk(_tmdb_strip_junk_brackets(dn))
+    dn = _tmdb_strip_tail_junk(dn)
+    if '.' in dn and ' ' not in dn and not re.search(r'\d\.\d', dn):
+        dn = dn.replace('.', ' ')
+        dn = re.sub(r'\s+', ' ', dn).strip()
     dn = re.sub(r'\s*[\[\(](?:19|20)\d{2}[\]\)]\s*$', '', dn).strip()
-    return dn.strip(' -'), year
+    dn = dn.strip(' -–—:_')
+    if not dn:
+        fallback = _tmdb_strip_lead_junk(_tmdb_strip_junk_brackets(orig))
+        fallback = re.sub(r'[\s\-_\.]*[\(\[]?(?:19|20)\d{2}[\)\]]?\s*$', '', fallback).strip(' -–—:_')
+        dn = fallback or orig
+    return dn, year
+
+
+def _tmdb_parse_episode_parts(name):
+    """Split an episode name into cleaned show / season / episode / episode title."""
+    dn = CleanName(name or '').strip()
+    m = _SE_RE.search(dn)
+    if not m:
+        show_title, show_year = _tmdb_parse_movie(dn)
+        show_disp = '%s (%s)' % (show_title, show_year) if show_year else show_title
+        return {'show': show_title, 'show_display': show_disp, 'season': None,
+                'episode': None, 'ep_title': '', 'token': '', 'sep': ' '}
+    pre = dn[:m.start()]
+    sep_m = re.search(r'(\s*[\-–—:]\s*|\s+)$', pre)
+    sep = ' - ' if sep_m and re.search(r'[\-–—:]', sep_m.group(1)) else ' '
+    raw_show = pre.strip(' -–—:')
+    show_title, show_year = _tmdb_parse_movie(raw_show)
+    show_disp = '%s (%s)' % (show_title, show_year) if show_year else show_title
+    rest = re.sub(r'^\s*[\-–—:\.]+\s*', '', dn[m.end():]).strip()
+    for _ in range(3):
+        m2 = re.match(r'^(.+?)\s*[\-–—]\s*S\d{1,2}[\.\-_ ]?E\d{1,3}\s*[\-–—]\s*(.*)$', rest, re.I)
+        if m2 and _tmdb_norm(m2.group(1)) == _tmdb_norm(show_title):
+            rest = m2.group(2).strip()
+            continue
+        break
+    rest = _tmdb_strip_junk_brackets(rest)
+    rest = _tmdb_strip_lead_junk(rest)
+    rest = _tmdb_strip_tail_junk(rest)
+    rest = re.sub(r'\s+', ' ', rest).strip(' -–—:_')
+    season = int(m.group(1) or m.group(3))
+    episode = int(m.group(2) or m.group(4))
+    token = m.group(0).strip()
+    if re.match(r'^\d', token):
+        token = 'S%02dE%02d' % (season, episode)
+    return {'show': show_title, 'show_display': show_disp, 'season': season,
+            'episode': episode, 'ep_title': rest, 'token': token, 'sep': sep}
 
 
 def _tmdb_parse_episode(name):
     """\"Tyler Perry's Sistas - S01E01 - The Pilot\" -> (show, 1, 1)."""
-    dn = CleanName(name or '').strip()
-    m = _SE_RE.search(dn)
-    if not m:
-        return dn, None, None
-    show = dn[:m.start()].strip(' -')
-    season = int(m.group(1) or m.group(3))
-    episode = int(m.group(2) or m.group(4))
-    return show, season, episode
+    p = _tmdb_parse_episode_parts(name)
+    return p['show'], p['season'], p['episode']
+
+
+def _tmdb_display_name(name, kind):
+    """Clean VOD label: strip release/quality/language junk that is not part
+    of the movie/show name, keep 'Title (Year)' and 'Show (Year) - SxxEyy - EpTitle'."""
+    orig = CleanName(name or '').strip()
+    if kind == 'movie':
+        return _tmdb_movie_display(orig)
+    p = _tmdb_parse_episode_parts(orig)
+    if p['season'] is None or p['episode'] is None:
+        return _tmdb_movie_display(orig)
+    out = '%s%s%s' % (p['show_display'], p.get('sep') or ' ', p['token'])
+    if p['ep_title']:
+        out += ' - ' + p['ep_title']
+    return out.strip()
+
+
+def _tmdb_movie_display(name):
+    title, year = _tmdb_parse_movie(name)
+    if not title:
+        return CleanName(name or '').strip()
+    return '%s (%s)' % (title, year) if year else title
+
+
+def _tmdb_show_display_name(name):
+    p = _tmdb_parse_episode_parts(name)
+    return p['show_display'] or _tmdb_movie_display(name)
+
+
+def _show_key(channel):
+    """Cheia de grupare a unui serial: numele normalizat (fara an, fara S/E)."""
+    show, _season, _episode = _tmdb_parse_episode(channel.get('display_name') or '')
+    if not show:
+        show = channel.get('display_name') or ''
+    return _tmdb_norm(_tmdb_parse_movie(show)[0])
+
+
+def _episode_season(channel):
+    """Numarul sezonului: din eticheta (SxxEyy) sau din atributul tvg-season."""
+    _show, _season, _episode = _tmdb_parse_episode(channel.get('display_name') or '')
+    if _season is None:
+        _season = channel.get('tvg_season') or None
+    try:
+        return int(_season)
+    except (TypeError, ValueError):
+        return None
 
 
 def _tmdb_year(date_str):
@@ -1218,23 +1753,133 @@ def _tmdb_year(date_str):
         return None
 
 
+_tmdb_cache_mtime = None
+
+
+@contextlib.contextmanager
+def _tmdb_lock(name, timeout=5.0):
+    """Small cross-process lock (O_CREAT|O_EXCL lock file, stale after 15s)."""
+    path = os.path.join(addon_data_dir, name)
+    start = time.time()
+    fd = None
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, str(os.getpid()).encode())
+            except Exception:
+                pass
+            break
+        except Exception:
+            try:
+                if time.time() - os.path.getmtime(path) > 15:
+                    os.unlink(path)
+                    continue
+            except Exception:
+                pass
+            if time.time() - start > timeout:
+                break
+            time.sleep(0.03)
+    try:
+        yield
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+            try:
+                os.unlink(path)
+            except Exception:
+                pass
+
+
+def _tmdb_rec_ts(v):
+    if not isinstance(v, dict):
+        return 0
+    try:
+        return int(v.get('_ts') or v.get('err') or 0)
+    except Exception:
+        return 0
+
+
+def _tmdb_rec_better(v, cur):
+    if cur is None:
+        return True
+    tv, tc = _tmdb_rec_ts(v), _tmdb_rec_ts(cur)
+    if tv != tc:
+        return tv > tc
+    vp = isinstance(v, dict) and bool(v.get('plot'))
+    cp = isinstance(cur, dict) and bool(cur.get('plot'))
+    return vp and not cp
+
+
 def _tmdb_cache_load():
-    global _tmdb_cache_mem
-    if _tmdb_cache_mem is None:
+    global _tmdb_cache_mem, _tmdb_cache_mtime
+    try:
+        mt = os.path.getmtime(_TMDB_CACHE_FILE)
+    except Exception:
+        mt = None
+    if _tmdb_cache_mem is None or (mt is not None and mt != _tmdb_cache_mtime):
         try:
             with open(_TMDB_CACHE_FILE, 'r', encoding='utf-8') as f:
-                _tmdb_cache_mem = json.load(f)
+                disk = json.load(f)
+            if not isinstance(disk, dict):
+                disk = {}
         except Exception:
-            _tmdb_cache_mem = {}
+            disk = {}
+        if _tmdb_cache_mem is None:
+            _tmdb_cache_mem = disk
+        else:
+            for k, v in disk.items():
+                cur = _tmdb_cache_mem.get(k)
+                if _tmdb_rec_better(v, cur):
+                    _tmdb_cache_mem[k] = v
+        if mt is not None:
+            _tmdb_cache_mtime = mt
     return _tmdb_cache_mem
 
 
-def _tmdb_cache_save(cache):
+def _tmdb_cache_save(cache, merge=True):
+    """Merge-save the cache under a lock (multiple processes can update it
+    concurrently), then prune to _TMDB_CACHE_MAX entries."""
+    global _tmdb_cache_mem, _tmdb_cache_mtime
+    if cache is None:
+        return
     try:
-        tmp = _TMDB_CACHE_FILE + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(cache, f, ensure_ascii=False)
-        os.replace(tmp, _TMDB_CACHE_FILE)
+        with _tmdb_lock('tmdb_cache.lock', timeout=5.0):
+            merged = {}
+            if merge:
+                try:
+                    with open(_TMDB_CACHE_FILE, 'r', encoding='utf-8') as f:
+                        disk = json.load(f)
+                    if isinstance(disk, dict):
+                        merged.update(disk)
+                except Exception:
+                    pass
+            for k, v in list(cache.items()):
+                cur = merged.get(k)
+                if (not merge) or _tmdb_rec_better(v, cur):
+                    merged[k] = v
+            _tmdb_cache_prune(merged)
+            tmp = _TMDB_CACHE_FILE + '.tmp.%s' % os.getpid()
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(merged, f, ensure_ascii=False, separators=(',', ':'))
+            os.replace(tmp, _TMDB_CACHE_FILE)
+            try:
+                cache.clear()
+                cache.update(merged)
+            except Exception:
+                pass
+            if _tmdb_cache_mem is not None and _tmdb_cache_mem is not cache:
+                _tmdb_cache_mem.clear()
+                _tmdb_cache_mem.update(merged)
+            else:
+                _tmdb_cache_mem = cache
+            try:
+                _tmdb_cache_mtime = os.path.getmtime(_TMDB_CACHE_FILE)
+            except Exception:
+                _tmdb_cache_mtime = None
     except Exception:
         pass
 
@@ -1245,7 +1890,7 @@ def _tmdb_helper_index():
     global _tmdb_helper_mem
     if _tmdb_helper_mem is not None:
         return _tmdb_helper_mem
-    _tmdb_helper_mem = {'movie': {}, 'tv': {}, 'episode': {}}
+    _tmdb_helper_mem = {'movie': {}, 'tv': {}, 'episode': {}, 'movie_by_id': {}, 'tv_by_id': {}}
     try:
         import glob as _glob
         import sqlite3
@@ -1260,11 +1905,23 @@ def _tmdb_helper_index():
                 if gname and pid:
                     genre_map.setdefault(pid, []).append(gname)
             for table, kind in (('movie', 'movie'), ('tvshow', 'tv')):
-                for _id, title, ot, plot, rating, year, premiered, duration, tagline in con.execute(
-                        "SELECT id, title, originaltitle, plot, rating, year, premiered, duration, tagline FROM %s" % table):
+                for _id, _tid, title, ot, plot, rating, year, premiered, duration, tagline, _lang in con.execute(
+                        "SELECT m.id, m.tmdb_id, m.title, m.originaltitle, m.plot, m.rating, m.year, m.premiered, m.duration, m.tagline, b.language"
+                        " FROM %s m LEFT JOIN baseitem b ON b.id = m.id" % table):
                     if not plot:
                         continue
-                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': _id}
+                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': _id, 'lang': _lang or ''}
+                    try:
+                        rec['tmdb_id'] = int(_tid)
+                    except (TypeError, ValueError):
+                        try:
+                            rec['tmdb_id'] = int(str(_id).split('.')[-1])
+                        except ValueError:
+                            pass
+                    if kind == 'movie' and isinstance(rec['tmdb_id'], int):
+                        _tmdb_helper_mem['movie_by_id'][rec['tmdb_id']] = rec
+                    if kind == 'tv' and isinstance(rec['tmdb_id'], int):
+                        _tmdb_helper_mem['tv_by_id'][rec['tmdb_id']] = rec
                     if premiered:
                         rec['premiered'] = premiered
                     if duration:
@@ -1278,12 +1935,17 @@ def _tmdb_helper_index():
                             _tmdb_helper_mem[kind][_tmdb_norm(t)] = rec
             shows = {r[0]: r[1] for r in con.execute("SELECT id, title FROM tvshow")}
             seasons = {r[0]: r[1] for r in con.execute("SELECT id, season FROM season")}
-            for ep, plot, rating, year, premiered, duration, sid, tid in con.execute(
-                    "SELECT episode, plot, rating, year, premiered, duration, season_id, tvshow_id FROM episode"):
+            for ep, plot, rating, year, premiered, duration, sid, tid, _lang in con.execute(
+                    "SELECT e.episode, e.plot, e.rating, e.year, e.premiered, e.duration, e.season_id, e.tvshow_id, b.language"
+                    " FROM episode e LEFT JOIN baseitem b ON b.id = e.id"):
                 show_t = shows.get(tid)
                 snum = seasons.get(sid)
                 if show_t and snum is not None and ep is not None and plot:
-                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': tid}
+                    rec = {'plot': plot, 'rating': rating, 'year': year, 'tmdb_id': tid, 'lang': _lang or ''}
+                    try:
+                        rec['tmdb_id'] = int(str(tid).split('.')[-1])
+                    except (TypeError, ValueError):
+                        pass
                     if premiered:
                         rec['premiered'] = premiered
                     if duration:
@@ -1321,46 +1983,87 @@ def _tmdb_tvg_id(channel):
     return (channel.get('tvg_id') or channel.get('tvg-id') or channel.get('tvgid') or '').strip()
 
 
-def _tmdb_keys(channel, kind):
+def _tmdb_keys(channel, kind, lang='en-US'):
     """Cache keys for a channel, best first: the provider tvg-id (stable
     per panel regardless of localized/year/quality name variants - NOT a
-    TMDB id), then the title-based key."""
+    TMDB id), then the title-based key. Limba face parte din cheie: aceeasi
+    lista poate afisa sinopsisul in limbi diferite."""
     keys = []
+    lang = lang or 'en-US'
     tid = _tmdb_tvg_id(channel)
     if tid:
-        keys.append('id|%s' % tid)
+        keys.append('id|%s|%s' % (tid, lang))
     name = channel.get('display_name') or ''
     if kind == 'movie':
         title, year = _tmdb_parse_movie(name)
-        keys.append('m|%s|%s' % (_tmdb_norm(title), year or ''))
+        keys.append('m|%s|%s|%s' % (_tmdb_norm(title), year or '', lang))
     else:
         show, season, episode = _tmdb_parse_episode(name)
-        keys.append('e|%s|%s|%s' % (_tmdb_norm(show), season, episode))
+        keys.append('e|%s|%s|%s|%s' % (_tmdb_norm(show), season, episode, lang))
     return keys
 
 
-def _tmdb_lookup(channel, kind):
-    """Cached (by tvg-id first, then title) or TMDbHelper-local TMDB info."""
+def _tmdb_lookup(channel, kind, lang='en-US'):
+    """Cached (by tvg-id first, then title) or TMDbHelper-local TMDB info,
+    doar in limba ceruta: o inregistrare din TMDbHelper e acceptata doar
+    daca limba ei (baseitem.language) coincide cu limba ceruta."""
+    lang = lang or 'en-US'
+    tid = (channel.get('tvg_tmdbid') or '').strip()
+    helper = _tmdb_helper_index()
+    if kind in ('movie', 'tv') and tid.isdigit():
+        # ID explicit in lista: singura sursa de incredere
+        cache = _tmdb_cache_load()
+        keys = []
+        if kind == 'movie':
+            rec = helper['movie_by_id'].get(int(tid))
+            if rec and rec.get('plot') and rec.get('lang') == lang:
+                return rec
+            keys.append('tmdb|%s|%s' % (tid, lang))
+        else:
+            show, season, episode = _tmdb_parse_episode(channel.get('display_name') or '')
+            season = season if season is not None else (channel.get('tvg_season') or None)
+            episode = episode if episode is not None else (channel.get('tvg_episode') or None)
+            if show and season is not None and episode is not None:
+                try:
+                    season, episode = int(season), int(episode)
+                    ep_rec = helper['episode'].get((_tmdb_norm(_tmdb_parse_movie(show)[0]), season, episode))
+                    if ep_rec and ep_rec.get('plot') and ep_rec.get('lang') == lang:
+                        return ep_rec
+                    keys.append('ep|%s|%s|%s|%s' % (tid, season, episode, lang))
+                except (TypeError, ValueError):
+                    pass
+            keys.append('tmdb|%s|%s' % (tid, lang))
+        _tvgid = _tmdb_tvg_id(channel)
+        if _tvgid:
+            keys.append('id|%s|%s' % (_tvgid, lang))
+        for key in keys:
+            rec = cache.get(key)
+            if rec and rec.get('plot') and str(rec.get('tmdb_id') or '') == tid:
+                return rec
+        if kind == 'tv':
+            rec = helper['tv_by_id'].get(int(tid))
+            if rec and rec.get('plot') and rec.get('lang') == lang:
+                return rec
+        return None
     cache = _tmdb_cache_load()
-    for key in _tmdb_keys(channel, kind):
+    for key in _tmdb_keys(channel, kind, lang):
         rec = cache.get(key)
         if rec and rec.get('plot'):
             return rec
-    helper = _tmdb_helper_index()
     name = channel.get('display_name') or ''
     if kind == 'movie':
         title, year = _tmdb_parse_movie(name)
         rec = helper['movie'].get(_tmdb_norm(title))
-        if rec and (not year or not rec.get('year') or int(rec['year']) == year):
+        if rec and rec.get('lang') == lang and (not year or not rec.get('year') or int(rec['year']) == year):
             return rec
         return None
     show, season, episode = _tmdb_parse_episode(name)
     if season is not None and episode is not None:
         rec = helper['episode'].get((_tmdb_norm(show), season, episode))
-        if rec:
+        if rec and rec.get('lang') == lang:
             return rec
     rec = helper['tv'].get(_tmdb_norm(show))
-    if rec:
+    if rec and rec.get('lang') == lang:
         out = dict(rec)
         out['tvshowtitle'] = show
         if season is not None:
@@ -1418,17 +2121,28 @@ def _tmdb_info_labels(rec, kind, channel):
     return labels
 
 
-def _tmdb_get(path, params):
+_tmdb_tls = threading.local()
+
+
+def _tmdb_session():
+    s = getattr(_tmdb_tls, 'session', None)
+    if s is None:
+        s = _tmdb_tls.session = requests.Session()
+        s.headers.update({'User-Agent': 'Mozilla/5.0'})
+    return s
+
+
+def _tmdb_get(path, params, timeout=(2.5, 8)):
     key = _tmdb_api_key()
     if not key:
         return None
     params = {k: v for k, v in params.items() if v is not None}
     params['api_key'] = key
     try:
-        r = requests.get(_TMDB_API + path, params=params, timeout=(3, 10))
+        r = _tmdb_session().get(_TMDB_API + path, params=params, timeout=timeout)
         if r.status_code == 429:
             time.sleep(2)
-            r = requests.get(_TMDB_API + path, params=params, timeout=(3, 10))
+            r = _tmdb_session().get(_TMDB_API + path, params=params, timeout=timeout)
         if r.status_code != 200:
             return None
         return r.json()
@@ -1485,67 +2199,455 @@ def _tmdb_fetch_movie_details(tid, lang):
     return out
 
 
-def _tmdb_fetch_movie(title, year, search_lang):
-    # 'Original - Localized' names (e.g. Movies DE) may need the search
-    # retried with each side of the dash on its own.
-    queries = [title]
+def _tmdb_fetch_movie_by_id(tid, lang):
+    """Detalii complete pentru un ID TMDB cunoscut (din lista): un singur apel."""
+    d = _tmdb_get('/movie/%s' % tid, {'language': lang, 'append_to_response': 'credits'})
+    if not d:
+        return None
+    plot = (d.get('overview') or '').strip()
+    if not plot:
+        for lg in _tmdb_fallback_langs(lang):
+            e = _tmdb_get('/movie/%s' % tid, {'language': lg})
+            if e and (e.get('overview') or '').strip():
+                plot = e['overview'].strip()
+                break
+    crew = ((d.get('credits') or {}).get('crew') or [])
+    dirs = [c.get('name') for c in crew if c.get('job') == 'Director' and c.get('name')]
+    comp = d.get('production_companies') or []
+    genres = [g.get('name') for g in (d.get('genres') or []) if g.get('name')]
+    rec = {'plot': plot, 'rating': d.get('vote_average'),
+           'year': _tmdb_year(d.get('release_date')),
+           'tmdb_id': d.get('id') or tid, 'premiered': d.get('release_date') or None}
+    if genres:
+        rec['genre'] = ', '.join(genres)
+    if d.get('runtime'):
+        rec['duration'] = int(d['runtime']) * 60
+    if dirs:
+        rec['director'] = ', '.join(dirs[:3])
+    if comp and comp[0].get('name'):
+        rec['studio'] = comp[0]['name']
+    if (d.get('tagline') or '').strip():
+        rec['tagline'] = d['tagline'].strip()
+    if d.get('backdrop_path'):
+        rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + d['backdrop_path']
+    return rec if plot else None
+
+
+_TMDB_CACHE_MAX = 20000
+
+
+def _tmdb_apply_updates(cache, updates):
+    """Insert fetch results into the cache dict; returns number of new plots."""
+    n = 0
+    if not updates:
+        return 0
+    now = int(time.time())
+    for k, rec in updates.items():
+        if not isinstance(rec, dict):
+            continue
+        if rec.get('plot') and not rec.get('_ts'):
+            rec['_ts'] = now
+        cache[k] = rec
+        if rec.get('plot'):
+            n += 1
+    return n
+
+
+def _tmdb_season_updates(tid, season, lang, show=None):
+    """One /tv/{id}/season/{n} call (plus fallback language when episodes lack
+    an overview) -> {ep cache key: record} for every episode of the season."""
+    lang = lang or 'en-US'
+    try:
+        d = _tmdb_get('/tv/%s/season/%s' % (tid, int(season)), {'language': lang})
+    except (TypeError, ValueError):
+        return {}
+    if not d:
+        return {}
+    now = int(time.time())
+    show = show or {}
+    show_plot = (show.get('plot') or '').strip()
+    show_title = show.get('tvshowtitle') or d.get('name') or ''
+    by_num = {}
+    order = []
+    for ep in d.get('episodes') or []:
+        num = ep.get('episode_number')
+        if num is None:
+            continue
+        try:
+            num = int(num)
+        except (TypeError, ValueError):
+            continue
+        order.append(num)
+        by_num[num] = (ep.get('overview') or '').strip()
+    if any(not by_num[n] for n in order):
+        for lg in _tmdb_fallback_langs(lang):
+            try:
+                d2 = _tmdb_get('/tv/%s/season/%s' % (tid, int(season)), {'language': lg})
+            except (TypeError, ValueError):
+                d2 = None
+            if not d2:
+                continue
+            for ep2 in d2.get('episodes') or []:
+                try:
+                    n2 = int(ep2.get('episode_number'))
+                except (TypeError, ValueError):
+                    continue
+                if n2 in by_num and not by_num[n2] and (ep2.get('overview') or '').strip():
+                    by_num[n2] = ep2['overview'].strip()
+            if all(by_num[n] for n in order):
+                break
+    updates = {}
+    for ep in d.get('episodes') or []:
+        try:
+            num = int(ep.get('episode_number'))
+        except (TypeError, ValueError):
+            continue
+        plot = by_num.get(num) or show_plot
+        if not plot:
+            continue
+        rec = {'plot': plot, 'rating': ep.get('vote_average'),
+               'year': _tmdb_year(ep.get('air_date')),
+               'tmdb_id': int(tid), 'premiered': ep.get('air_date') or None,
+               'tvshowtitle': show_title, 'season': int(season), 'episode': num,
+               '_ts': now}
+        if ep.get('name'):
+            rec['episode_title'] = ep['name']
+        if ep.get('runtime'):
+            rec['duration'] = int(ep['runtime']) * 60
+        if ep.get('still_path'):
+            rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + ep['still_path']
+        updates['ep|%s|%s|%s|%s' % (tid, int(season), num, lang)] = rec
+    return updates
+
+
+def _tmdb_prefetch_season(cache, tid, season, lang):
+    """Un singur apel /tv/{id}/season/{n}: descrierile tuturor episoadelor sezonului."""
+    if not tid or not str(tid).isdigit() or season is None:
+        return
+    lang = lang or 'en-US'
+    try:
+        skey = 'tmdb|%s|%s' % (tid, lang)
+        show = cache.get(skey) or {}
+        if not show.get('plot'):
+            fresh = _tmdb_fetch_tv_by_id(tid, lang)
+            if fresh and fresh.get('plot'):
+                fresh['_ts'] = int(time.time())
+                cache[skey] = fresh
+                show = fresh
+        updates = _tmdb_season_updates(tid, season, lang, show)
+        if updates:
+            _tmdb_apply_updates(cache, updates)
+            _tmdb_cache_save(cache)
+    except Exception:
+        pass
+
+
+def _tmdb_fetch_tv_by_id(tid, lang, season=None, episode=None):
+    """Detalii serial (si episod, daca e dat) pentru un ID TMDB cunoscut."""
+    lang = lang or 'en-US'
+    d = _tmdb_get('/tv/%s' % tid, {'language': lang})
+    if not d:
+        return None
+    plot = (d.get('overview') or '').strip()
+    if not plot:
+        for lg in _tmdb_fallback_langs(lang):
+            e = _tmdb_get('/tv/%s' % tid, {'language': lg})
+            if e and (e.get('overview') or '').strip():
+                plot = e['overview'].strip()
+                break
+    genres = [g.get('name') for g in (d.get('genres') or []) if g.get('name')]
+    nets = d.get('networks') or []
+    rec = {'plot': plot, 'rating': d.get('vote_average'),
+           'year': _tmdb_year(d.get('first_air_date')),
+           'tmdb_id': d.get('id') or tid, 'premiered': d.get('first_air_date') or None,
+           'tvshowtitle': d.get('name') or ''}
+    if genres:
+        rec['genre'] = ', '.join(genres)
+    runtimes = d.get('episode_run_time') or []
+    if runtimes and runtimes[0]:
+        rec['duration'] = int(runtimes[0]) * 60
+    if nets and nets[0].get('name'):
+        rec['studio'] = nets[0]['name']
+    if (d.get('tagline') or '').strip():
+        rec['tagline'] = d['tagline'].strip()
+    if d.get('backdrop_path'):
+        rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + d['backdrop_path']
+    if season is not None and episode is not None:
+        try:
+            ed = _tmdb_get('/tv/%s/season/%s/episode/%s' % (tid, int(season), int(episode)), {'language': lang}) or {}
+        except (TypeError, ValueError):
+            ed = {}
+        if not (ed.get('overview') or '').strip():
+            for lg in _tmdb_fallback_langs(lang):
+                try:
+                    e2 = _tmdb_get('/tv/%s/season/%s/episode/%s' % (tid, int(season), int(episode)), {'language': lg}) or {}
+                except (TypeError, ValueError):
+                    e2 = {}
+                if (e2.get('overview') or '').strip():
+                    ed = e2
+                    break
+        if (ed.get('overview') or '').strip():
+            rec['plot'] = ed['overview'].strip()
+        if ed.get('name'):
+            rec['episode_title'] = ed['name']
+        if ed.get('air_date'):
+            rec['premiered'] = ed['air_date']
+        if ed.get('runtime'):
+            rec['duration'] = int(ed['runtime']) * 60
+        if ed.get('still_path'):
+            rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + ed['still_path']
+        rec['season'] = int(season)
+        rec['episode'] = int(episode)
+    return rec if rec.get('plot') else None
+
+
+def _tmdb_cache_prune(cache):
+    """Pastreaza doar cele mai recente _TMDB_CACHE_MAX inregistrari
+    tmdb|<id>|<limba> / ep|<id>|<sezon>|<ep>|<limba> si scoate cheile vechi
+    (fara limba), care nu mai sunt folosite."""
+    for k in list(cache):
+        try:
+            if not isinstance(k, str):
+                continue
+            if k.startswith('tmdb|') and k.count('|') != 2:
+                del cache[k]
+            elif k.startswith('ep|') and k.count('|') != 4:
+                del cache[k]
+            elif k.startswith('t|') and k.count('|') != 2:
+                del cache[k]
+            elif k.startswith('id|') and k.count('|') != 2:
+                del cache[k]
+            elif k.startswith('m|') and k.count('|') != 3:
+                del cache[k]
+            elif k.startswith('e|') and k.count('|') != 4:
+                del cache[k]
+        except Exception:
+            pass
+    if len(cache) <= _TMDB_CACHE_MAX:
+        return
+    keys = list(cache)
+    keys.sort(key=lambda k: _tmdb_rec_ts(cache.get(k)))
+    for k in keys[:len(keys) - _TMDB_CACHE_MAX]:
+        del cache[k]
+
+
+def _tmdb_imdb_suggest(query):
+    try:
+        q = urllib.parse.quote((query or '').lower(), safe='')
+        if not q:
+            return []
+        r = _tmdb_session().get(
+            'https://v3.sg.media-imdb.com/suggestion/x/%s.json' % q,
+            params={'includeVideos': '0'}, timeout=(2.5, 6))
+        if r.status_code == 200 and r.text.lstrip().startswith('{'):
+            return r.json().get('d') or []
+    except Exception:
+        pass
+    return []
+
+
+def _tmdb_imdb_pick(title, year, kind):
+    """IMDb suggestion lookup for localized/alias titles TMDB search misses.
+    Only accepts strong matches (exact/prefix label, top IMDb suggestion with
+    matching year, or high token overlap) to avoid wrong synopses."""
+    queries = []
+    parts = [title]
+    if ':' in title:
+        parts += [p.strip() for p in title.split(':')]
     if ' - ' in title:
-        parts = [p.strip() for p in title.split(' - ') if p.strip()]
-        if len(parts) > 1:
-            queries += [parts[0], parts[-1]]
+        parts += [p.strip() for p in title.split(' - ')]
+    for q in parts:
+        if q and q not in queries:
+            queries.append(q)
+    if kind == 'tv':
+        allowed = ('tvSeries', 'tvMiniSeries', 'tvSpecial', 'tvMovie', 'tvShort')
+    else:
+        allowed = ('feature', 'movie', 'tvMovie', 'video', 'short', 'tvSpecial')
+    for q in queries:
+        items = _tmdb_imdb_suggest(q)
+        if not items:
+            continue
+        cands = []
+        for x in items:
+            if not str(x.get('id') or '').startswith('tt'):
+                continue
+            qt = x.get('q') or ''
+            if qt and qt not in allowed:
+                continue
+            cands.append(x)
+        if not cands:
+            continue
+        wq = _tmdb_norm(q)
+        wq_tokens = set(t for t in wq.split() if len(t) > 1)
+        for idx, x in enumerate(cands):
+            label = _tmdb_norm(x.get('l') or '')
+            exact = bool(label and wq and (
+                label == wq or label.startswith(wq + ' ') or wq.startswith(label + ' ')))
+            ov = 0.0
+            if label and wq_tokens:
+                lt = set(t for t in label.split() if len(t) > 1)
+                if lt:
+                    ov = len(wq_tokens & lt) / float(len(wq_tokens))
+            try:
+                xy = int(x.get('y')) if x.get('y') else None
+            except Exception:
+                xy = None
+            y_ok = bool(year and xy and abs(xy - int(year)) <= 1)
+            if year:
+                if exact and (y_ok or not xy):
+                    return x
+                if idx == 0 and y_ok:
+                    return x
+                if ov >= 0.6 and y_ok:
+                    return x
+            else:
+                if exact or ov >= 0.4 or idx == 0:
+                    return x
+    return None
+
+
+def _tmdb_imdb_find(title, year, kind, lang):
+    try:
+        pick = _tmdb_imdb_pick(title, year, kind)
+        if not pick:
+            return None
+        f = _tmdb_get('/find/%s' % pick.get('id'), {'external_source': 'imdb_id', 'language': lang})
+        if not isinstance(f, dict):
+            return None
+        if kind == 'tv':
+            return (f.get('tv_results') or [None])[0]
+        return (f.get('movie_results') or [None])[0]
+    except Exception:
+        return None
+
+
+def _tmdb_resolve_show(show, search_lang):
+    """Resolve a show name to a TMDB show record (id, overview, genre, ...)."""
+    lang = search_lang or 'en-US'
+    now = int(time.time())
     hit = None
+    langs = [lang] + _tmdb_fallback_langs(lang)
+    for lg in langs:
+        data = _tmdb_get('/search/tv', {'query': show, 'language': lg})
+        if data:
+            hit = _tmdb_best(data.get('results'), show, None)
+        if hit is not None:
+            break
+    if hit is None:
+        res = _tmdb_imdb_find(show, None, 'tv', lang)
+        if res and res.get('id'):
+            hit = res
+    if hit is None or not hit.get('id'):
+        return {'err': now, '_ts': now}
+    tid = hit.get('id')
+    rec = {'tmdb_id': tid, 'plot': (hit.get('overview') or '').strip(),
+           'rating': hit.get('vote_average'), 'tvshowtitle': hit.get('name') or show,
+           'year': _tmdb_year(hit.get('first_air_date')),
+           'premiered': hit.get('first_air_date') or None,
+           'backdrop': ('https://image.tmdb.org/t/p/w1280' + hit['backdrop_path']) if hit.get('backdrop_path') else '',
+           '_ts': now}
+    det = _tmdb_get('/tv/%s' % tid, {'language': lang}) or {}
+    if det:
+        rec['_det'] = 1
+        genres = [g.get('name') for g in (det.get('genres') or []) if g.get('name')]
+        if genres:
+            rec['genre'] = ', '.join(genres)
+        nets = det.get('networks') or []
+        if nets and nets[0].get('name'):
+            rec['studio'] = nets[0]['name']
+        if det.get('backdrop_path'):
+            rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + det['backdrop_path']
+        if (det.get('overview') or '').strip():
+            rec['plot'] = det['overview'].strip()
+        if det.get('name'):
+            rec['tvshowtitle'] = det['name']
+        runtimes = det.get('episode_run_time') or []
+        if runtimes and runtimes[0]:
+            rec['duration'] = int(runtimes[0]) * 60
+    if not rec.get('plot'):
+        for lg in _tmdb_fallback_langs(lang):
+            e = _tmdb_get('/tv/%s' % tid, {'language': lg}) or {}
+            if (e.get('overview') or '').strip():
+                rec['plot'] = e['overview'].strip()
+                break
+    return rec
+
+
+def _tmdb_fetch_movie(title, year, search_lang):
+    # 'Original - Localized' / 'Part: Subtitle' names may need the search
+    # retried with each part on its own; also try fallback languages and,
+    # when TMDB text search still misses, IMDb suggestion + TMDB /find.
+    lang = search_lang or 'en-US'
+    now = int(time.time())
+    queries = [title]
+    if ':' in title:
+        for part in title.split(':'):
+            part = part.strip()
+            if part and part not in queries:
+                queries.append(part)
+    if ' - ' in title:
+        for part in title.split(' - '):
+            part = part.strip()
+            if part and part not in queries:
+                queries.append(part)
+    hit = None
+    langs = [lang] + _tmdb_fallback_langs(lang)
     for use_year in ([year, None] if year else [None]):
         if hit is not None:
             break
-        for q in queries:
-            data = _tmdb_get('/search/movie', {'query': q, 'year': use_year,
-                                               'language': search_lang, 'include_adult': 'false'})
-            if data:
-                hit = _tmdb_best(data.get('results'), q, use_year)
+        qlist = queries
+        if use_year is None and year:
+            # titles containing a year, e.g. "Wonder Woman 1984"
+            combo = '%s %s' % (title, year)
+            if combo not in qlist:
+                qlist = [combo] + list(queries)
+        for q in qlist:
+            for lg in langs:
+                data = _tmdb_get('/search/movie', {'query': q, 'year': use_year,
+                                                   'language': lg, 'include_adult': 'false'})
+                if data:
+                    hit = _tmdb_best(data.get('results'), q, use_year)
+                if hit is not None:
+                    break
             if hit is not None:
                 break
-    if hit is None:
-        return {'err': int(time.time())}
-    plot = (hit.get('overview') or '').strip()
-    if not plot and hit.get('id'):
-        for lg in ('ro-RO', 'en-US'):
-            d = _tmdb_get('/movie/%s' % hit['id'], {'language': lg})
-            if d and (d.get('overview') or '').strip():
-                plot = d['overview'].strip()
-                break
-    rec = {'plot': plot, 'rating': hit.get('vote_average'),
-           'year': _tmdb_year(hit.get('release_date')) or year, 'tmdb_id': hit.get('id'),
-           'premiered': hit.get('release_date') or None}
-    if hit.get('backdrop_path'):
-        rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + hit['backdrop_path']
-    if hit.get('id'):
-        det = _tmdb_fetch_movie_details(hit['id'], search_lang)
-        if det:
-            rec.update(det)
-    return rec if plot else {'err': int(time.time())}
+    if hit is not None and hit.get('id'):
+        rec = _tmdb_fetch_movie_by_id(hit['id'], lang)
+        if rec and rec.get('plot'):
+            if not rec.get('year') and year:
+                rec['year'] = year
+            rec['_ts'] = now
+            return rec
+    try:
+        res = _tmdb_imdb_find(title, year, 'movie', lang)
+        if res and res.get('id'):
+            rec = _tmdb_fetch_movie_by_id(res['id'], lang)
+            if rec and rec.get('plot'):
+                if not rec.get('year') and year:
+                    rec['year'] = year
+                rec['_ts'] = now
+                return rec
+    except Exception:
+        pass
+    return {'err': now, '_ts': now}
 
 
 def _tmdb_fetch_episode(show, season, episode, search_lang, cache):
-    skey = 't|%s' % _tmdb_norm(show)
+    lang = search_lang or 'en-US'
+    now = int(time.time())
+    skey = 't|%s|%s' % (_tmdb_norm(show), lang)
     srec = cache.get(skey) or {}
-    tid = srec.get('tmdb_id')
+    tid = srec.get('tmdb_id') if isinstance(srec, dict) else None
     if not tid:
-        data = _tmdb_get('/search/tv', {'query': show, 'language': search_lang})
-        if not data:
-            return None
-        hit = _tmdb_best(data.get('results'), show, None)
-        if hit is None:
-            return {'err': int(time.time())}
-        tid = hit.get('id')
-        srec = {'tmdb_id': tid, 'plot': (hit.get('overview') or '').strip(),
-                'rating': hit.get('vote_average'), 'tvshowtitle': hit.get('name') or show,
-                'year': _tmdb_year(hit.get('first_air_date')),
-                'premiered': hit.get('first_air_date') or None,
-                'backdrop': ('https://image.tmdb.org/t/p/w1280' + hit['backdrop_path']) if hit.get('backdrop_path') else ''}
+        srec = _tmdb_resolve_show(show, lang)
         cache[skey] = srec
-    if tid and not srec.get('genre'):
-        det = _tmdb_get('/tv/%s' % tid, {'language': search_lang})
+        tid = srec.get('tmdb_id')
+    if not tid:
+        return {'err': now, '_ts': now}
+    if not srec.get('genre') and not srec.get('_det'):
+        det = _tmdb_get('/tv/%s' % tid, {'language': lang})
         if det:
+            srec['_det'] = 1
             genres = [g.get('name') for g in (det.get('genres') or []) if g.get('name')]
             if genres:
                 srec['genre'] = ', '.join(genres)
@@ -1557,12 +2659,16 @@ def _tmdb_fetch_episode(show, season, episode, search_lang, cache):
             cache[skey] = srec
     rec = {'tvshowtitle': srec.get('tvshowtitle') or show, 'rating': srec.get('rating'),
            'year': srec.get('year'), 'backdrop': srec.get('backdrop'),
-           'genre': srec.get('genre'), 'studio': srec.get('studio'), 'tmdb_id': tid}
-    if season is not None and episode is not None and tid:
+           'genre': srec.get('genre'), 'studio': srec.get('studio'), 'tmdb_id': tid,
+           '_ts': now}
+    if season is not None and episode is not None:
         plot = ''
         epd = None
-        for lg in ('ro-RO', 'en-US'):
-            d = _tmdb_get('/tv/%s/season/%s/episode/%s' % (tid, season, episode), {'language': lg})
+        for lg in [lang] + _tmdb_fallback_langs(lang):
+            try:
+                d = _tmdb_get('/tv/%s/season/%s/episode/%s' % (tid, int(season), int(episode)), {'language': lg})
+            except (TypeError, ValueError):
+                d = None
             if d and (d.get('overview') or '').strip():
                 plot = d['overview'].strip()
                 epd = d
@@ -1573,161 +2679,687 @@ def _tmdb_fetch_episode(show, season, episode, search_lang, cache):
                 epd = d
         rec['plot'] = plot or srec.get('plot', '')
         if epd:
+            if epd.get('name'):
+                rec['episode_title'] = epd['name']
             if epd.get('air_date'):
                 rec['premiered'] = epd['air_date']
             if epd.get('runtime'):
                 rec['duration'] = int(epd['runtime']) * 60
+            if epd.get('still_path'):
+                rec['backdrop'] = 'https://image.tmdb.org/t/p/w1280' + epd['still_path']
+            rec['season'] = int(season)
+            rec['episode'] = int(episode)
     else:
         rec['plot'] = srec.get('plot', '')
         if srec.get('premiered'):
             rec['premiered'] = srec['premiered']
-    return rec if rec.get('plot') else {'err': int(time.time())}
+    return rec if rec.get('plot') else {'err': now, '_ts': now}
 
 
-def _tmdb_start_background(kind, url, lang, group=-1):
+_TMDB_JOBS_FILE = os.path.join(addon_data_dir, "tmdb_jobs.json")
+_TMDB_WORKER_LOCK = os.path.join(addon_data_dir, "tmdb_worker.lock")
+_TMDB_WORKER_HB = os.path.join(addon_data_dir, "tmdb_worker.hb")
+_TMDB_ERR_TTL = 21600          # retry failed lookups after 6h
+_TMDB_PREFETCH_BUDGET = 5.0    # seconds of synchronous prefetch per directory open
+_TMDB_WORKERS = 10
+_TMDB_BATCH = 20
+
+
+def _tmdb_jobs_read():
     try:
-        if os.path.exists(_TMDB_FLAG_FILE) and time.time() - os.path.getmtime(_TMDB_FLAG_FILE) < 1800:
-            return
-        with open(_TMDB_FLAG_FILE, 'w') as f:
-            f.write(str(int(time.time())))
+        with open(_TMDB_JOBS_FILE, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _tmdb_jobs_update(fn):
+    with _tmdb_lock('tmdb_jobs.lock', timeout=4.0):
+        jobs = _tmdb_jobs_read()
+        res = fn(jobs)
+        try:
+            tmp = _TMDB_JOBS_FILE + '.tmp.%s' % os.getpid()
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(jobs, f, ensure_ascii=False)
+            os.replace(tmp, _TMDB_JOBS_FILE)
+        except Exception:
+            pass
+        return res
+
+
+def _tmdb_worker_alive():
+    try:
+        return (os.path.exists(_TMDB_WORKER_LOCK) and os.path.exists(_TMDB_WORKER_HB)
+                and time.time() - os.path.getmtime(_TMDB_WORKER_HB) < 30)
+    except Exception:
+        return False
+
+
+def _tmdb_worker_hb():
+    try:
+        with open(_TMDB_WORKER_HB, 'w') as f:
+            f.write('%s %s' % (os.getpid(), int(time.time())))
     except Exception:
         pass
-    xbmc.executebuiltin('RunPlugin({0}?mode=92&kind={1}&url={2}&lang={3}&group={4})'.format(
-        sys.argv[0], kind, urllib.parse.quote_plus(url), lang, group))
 
 
-def _tmdb_background(kind, url, lang, group=-1):
-    """Background fill (mode=92): fetch TMDB data for every VOD item of the
-    opened list that neither the cache nor TMDbHelper's DB already has.
-    When a group was opened (mode=10), that group's items go first so the
-    synopses appear where the user is actually browsing."""
+def _tmdb_worker_claim():
+    try:
+        if os.path.exists(_TMDB_WORKER_LOCK):
+            fresh = (os.path.exists(_TMDB_WORKER_HB)
+                     and time.time() - os.path.getmtime(_TMDB_WORKER_HB) < 30)
+            if fresh:
+                return False
+            try:
+                os.unlink(_TMDB_WORKER_LOCK)
+            except Exception:
+                pass
+        fd = os.open(_TMDB_WORKER_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        try:
+            os.write(fd, str(os.getpid()).encode())
+        except Exception:
+            pass
+        os.close(fd)
+        _tmdb_worker_hb()
+        return True
+    except Exception:
+        return False
+
+
+def _tmdb_pick_job():
+    jobs = _tmdb_jobs_read()
+    if not jobs:
+        return None
+    try:
+        job = max(jobs.values(), key=lambda j: float(j.get('requested') or 0))
+        return dict(job)
+    except Exception:
+        return None
+
+
+def _tmdb_job_superseded(job):
+    jobs = _tmdb_jobs_read()
+    key = job.get('key')
+    cur = jobs.get(key)
+    if not cur:
+        return True
+    try:
+        if abs(float(cur.get('requested') or 0) - float(job.get('requested') or 0)) > 1e-6:
+            return True
+        for k, j in jobs.items():
+            if k != key and float(j.get('requested') or 0) > float(job.get('requested') or 0):
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def _tmdb_job_remove(job):
+    def _rm(jobs):
+        cur = jobs.get(job.get('key'))
+        try:
+            if cur and abs(float(cur.get('requested') or 0) - float(job.get('requested') or 0)) <= 1e-6:
+                jobs.pop(job.get('key'), None)
+        except Exception:
+            pass
+    try:
+        _tmdb_jobs_update(_rm)
+    except Exception:
+        pass
+
+
+def _tmdb_start_background(kind, url, lang, group=-1, soft=False):
+    """Register a background fill job for this list (latest job has priority,
+    replaces older jobs for the same list). No global 30-minute flag."""
+    lang = lang or 'en-US'
+    key = hashlib.md5(('%s|%s|%s' % (kind, url, lang)).encode('utf-8')).hexdigest()[:16]
+
+    def _upd(jobs):
+        if soft and key in jobs:
+            return False
+        jobs[key] = {'key': key, 'kind': kind, 'url': url, 'lang': lang,
+                     'group': group if group is not None else -1,
+                     'requested': time.time()}
+        return True
+
+    try:
+        _tmdb_jobs_update(_upd)
+    except Exception:
+        pass
+    if soft and _tmdb_worker_alive():
+        return
+    if not _tmdb_worker_alive():
+        try:
+            xbmc.executebuiltin('RunPlugin({0}?mode=92)'.format(sys.argv[0]))
+        except Exception:
+            pass
+
+
+def _tmdb_fresh_err(cache, keys):
+    now = time.time()
+    for k in keys:
+        rec = cache.get(k)
+        if isinstance(rec, dict) and rec.get('err') and not rec.get('plot'):
+            try:
+                if now - float(rec.get('err') or 0) < _TMDB_ERR_TTL:
+                    return True
+            except Exception:
+                pass
+    return False
+
+
+def _tmdb_exec_updates(task, lang, cache):
+    """Run one fetch task (thread worker) and return {cache key: record}."""
+    t = task.get('t')
+    lg = task.get('lang') or lang or 'en-US'
+    now = int(time.time())
+    keys = task.get('keys') or ([task['key']] if task.get('key') else [])
+    try:
+        if t == 'mid':
+            rec = _tmdb_fetch_movie_by_id(int(task['tid']), lg)
+            if rec and rec.get('plot'):
+                rec['_ts'] = now
+                return {k: rec for k in keys}
+            err = {'err': now, '_ts': now}
+            return {k: err for k in keys}
+        if t == 'm':
+            rec = _tmdb_fetch_movie(task['title'], task.get('year'), lg)
+            if not rec:
+                rec = {'err': now, '_ts': now}
+            elif rec.get('plot') and not rec.get('_ts'):
+                rec['_ts'] = now
+            return {k: rec for k in keys}
+        if t == 'tid_ep':
+            rec = _tmdb_fetch_tv_by_id(int(task['tid']), lg, task.get('season'), task.get('episode'))
+            if rec and rec.get('plot'):
+                rec['_ts'] = now
+                return {task['key']: rec}
+            err = {'err': now, '_ts': now}
+            return {task['key']: err}
+        if t == 'tv_show':
+            rec = _tmdb_fetch_tv_by_id(int(task['tid']), lg)
+            if rec and rec.get('plot'):
+                rec['_ts'] = now
+                return {task['key']: rec}
+            err = {'err': now, '_ts': now}
+            return {task['key']: err}
+        if t == 'tep':
+            rec = _tmdb_fetch_episode(task['show'], task.get('season'), task.get('episode'), lg, cache)
+            if not rec:
+                rec = {'err': now, '_ts': now}
+            elif rec.get('plot') and not rec.get('_ts'):
+                rec['_ts'] = now
+            return {k: rec for k in keys}
+        if t == 'resolve_show':
+            rec = _tmdb_resolve_show(task['show'], lg)
+            return {task['key']: rec}
+        if t == 'season':
+            return _tmdb_season_updates(int(task['tid']), int(task['season']), lg, task.get('show'))
+    except Exception:
+        pass
+    if t == 'season':
+        return {}
+    err = {'err': now, '_ts': now}
+    return {k: err for k in keys}
+
+
+def _tmdb_run_tasks(tasks, lang, cache, budget=None, max_workers=None, batch_size=None,
+                    stop_check=None, on_batch=None):
+    """Run fetch tasks in parallel batches, merging/saving the cache after each
+    batch. Stops between batches when the budget is spent or stop_check fires.
+    Returns (completed, new_plot_count)."""
+    if not tasks:
+        return True, 0
+    if max_workers is None:
+        max_workers = _TMDB_WORKERS
+    if batch_size is None:
+        batch_size = _TMDB_BATCH
+    start = time.time()
+    total_new = 0
+    completed = True
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+    try:
+        idx = 0
+        first = True
+        while idx < len(tasks):
+            if stop_check and stop_check():
+                completed = False
+                break
+            if not first and budget is not None and time.time() - start >= budget:
+                completed = False
+                break
+            batch = tasks[idx:idx + batch_size]
+            idx += len(batch)
+            futs = [ex.submit(_tmdb_exec_updates, t, lang, cache) for t in batch]
+            updates = {}
+            for f in concurrent.futures.as_completed(futs):
+                try:
+                    u = f.result()
+                except Exception:
+                    u = None
+                if not u:
+                    continue
+                for k, v in u.items():
+                    cur = updates.get(k)
+                    v_plot = isinstance(v, dict) and bool(v.get('plot'))
+                    c_plot = isinstance(cur, dict) and bool(cur.get('plot'))
+                    if cur is None or (v_plot and not c_plot) or \
+                            (v_plot == c_plot and _tmdb_rec_ts(v) >= _tmdb_rec_ts(cur)):
+                        updates[k] = v
+            if updates:
+                total_new += _tmdb_apply_updates(cache, updates)
+                _tmdb_cache_save(cache)
+            first = False
+            if on_batch:
+                try:
+                    on_batch()
+                except Exception:
+                    pass
+    finally:
+        ex.shutdown(wait=True)
+    return completed, total_new
+
+
+def _tmdb_channel_task(channel, kind, lang, cache, helper):
+    """Plan a fetch task for one channel, or None when already satisfied."""
+    tid = (channel.get('tvg_tmdbid') or '').strip()
+    name = channel.get('display_name') or ''
+    if kind == 'movie':
+        if tid.isdigit():
+            keys = ['tmdb|%s|%s' % (tid, lang)]
+            tg = _tmdb_tvg_id(channel)
+            if tg:
+                keys.append('id|%s|%s' % (tg, lang))
+            if any(isinstance(cache.get(k), dict) and cache[k].get('plot') for k in keys):
+                return None
+            rec = helper['movie_by_id'].get(int(tid))
+            if rec and rec.get('plot') and rec.get('lang') == lang:
+                return None
+            if _tmdb_fresh_err(cache, keys):
+                return None
+            return {'t': 'mid', 'tid': int(tid), 'keys': keys, 'lang': lang}
+        title, year = _tmdb_parse_movie(name)
+        if not title:
+            return None
+        keys = _tmdb_keys(channel, 'movie', lang)
+        if any(isinstance(cache.get(k), dict) and cache[k].get('plot') for k in keys):
+            return None
+        rec = helper['movie'].get(_tmdb_norm(title))
+        if rec and rec.get('plot') and rec.get('lang') == lang and \
+                (not year or not rec.get('year') or int(rec['year']) == year):
+            return None
+        if _tmdb_fresh_err(cache, keys):
+            return None
+        return {'t': 'm', 'title': title, 'year': year, 'keys': keys, 'lang': lang}
+    # tv
+    p = _tmdb_parse_episode_parts(name)
+    show = p['show']
+    season = p['season'] if p['season'] is not None else (channel.get('tvg_season') or None)
+    episode = p['episode'] if p['episode'] is not None else (channel.get('tvg_episode') or None)
+    try:
+        season = int(season) if season is not None and str(season).strip() != '' else None
+        episode = int(episode) if episode is not None and str(episode).strip() != '' else None
+    except (TypeError, ValueError):
+        season = episode = None
+    if tid.isdigit():
+        if season is not None and episode is not None:
+            key = 'ep|%s|%s|%s|%s' % (tid, season, episode, lang)
+            if isinstance(cache.get(key), dict) and cache[key].get('plot'):
+                return None
+            if show:
+                ep_rec = helper['episode'].get((_tmdb_norm(show), season, episode))
+                if ep_rec and ep_rec.get('plot') and ep_rec.get('lang') == lang:
+                    return None
+            if _tmdb_fresh_err(cache, [key]):
+                return None
+            return {'t': 'tid_ep', 'tid': int(tid), 'season': season, 'episode': episode,
+                    'key': key, 'keys': [key], 'lang': lang}
+        key = 'tmdb|%s|%s' % (tid, lang)
+        if isinstance(cache.get(key), dict) and cache[key].get('plot'):
+            return None
+        rec = helper['tv_by_id'].get(int(tid))
+        if rec and rec.get('plot') and rec.get('lang') == lang:
+            return None
+        if _tmdb_fresh_err(cache, [key]):
+            return None
+        return {'t': 'tv_show', 'tid': int(tid), 'key': key, 'keys': [key], 'lang': lang}
+    if not show:
+        return None
+    keys = _tmdb_keys(channel, 'tv', lang)
+    if any(isinstance(cache.get(k), dict) and cache[k].get('plot') for k in keys):
+        return None
+    skey = 't|%s|%s' % (_tmdb_norm(show), lang)
+    srec = cache.get(skey)
+    if isinstance(srec, dict):
+        if srec.get('tmdb_id'):
+            pass
+        elif srec.get('err'):
+            try:
+                if time.time() - float(srec.get('err') or 0) < _TMDB_ERR_TTL:
+                    return None
+            except Exception:
+                pass
+    if season is not None and episode is not None:
+        ep_rec = helper['episode'].get((_tmdb_norm(show), season, episode))
+        if ep_rec and ep_rec.get('plot') and ep_rec.get('lang') == lang:
+            return None
+    else:
+        rec = helper['tv'].get(_tmdb_norm(show))
+        if rec and rec.get('plot') and rec.get('lang') == lang:
+            return None
+    if _tmdb_fresh_err(cache, keys):
+        return None
+    return {'t': 'tep', 'show': show, 'season': season, 'episode': episode,
+            'keys': keys, 'lang': lang}
+
+
+def _tmdb_show_resolve_tasks(channels, lang, cache):
+    tasks = {}
+    for ch in channels:
+        if (ch.get('tvg_tmdbid') or '').strip().isdigit():
+            continue
+        p = _tmdb_parse_episode_parts(ch.get('display_name') or '')
+        show = p['show']
+        if not show:
+            continue
+        skey = 't|%s|%s' % (_tmdb_norm(show), lang)
+        if skey in tasks:
+            continue
+        srec = cache.get(skey)
+        if isinstance(srec, dict):
+            if srec.get('tmdb_id'):
+                continue
+            try:
+                if srec.get('err') and time.time() - float(srec.get('err') or 0) < _TMDB_ERR_TTL:
+                    tasks[skey] = None
+                    continue
+            except Exception:
+                pass
+        tasks[skey] = {'t': 'resolve_show', 'show': show, 'key': skey, 'keys': [skey], 'lang': lang}
+    return [t for t in tasks.values() if t]
+
+
+def _tmdb_season_tasks(channels, lang, cache):
+    pairs = {}
+    for ch in channels:
+        p = _tmdb_parse_episode_parts(ch.get('display_name') or '')
+        s = p['season'] if p['season'] is not None else (ch.get('tvg_season') or None)
+        e = p['episode'] if p['episode'] is not None else (ch.get('tvg_episode') or None)
+        try:
+            s = int(s) if s is not None and str(s).strip() != '' else None
+            e = int(e) if e is not None and str(e).strip() != '' else None
+        except (TypeError, ValueError):
+            continue
+        if s is None or e is None:
+            continue
+        tid = (ch.get('tvg_tmdbid') or '').strip()
+        if not tid.isdigit():
+            srec = cache.get('t|%s|%s' % (_tmdb_norm(p['show']), lang))
+            tid = str(srec.get('tmdb_id') or '') if isinstance(srec, dict) else ''
+        if not tid.isdigit():
+            continue
+        ikey = 'ep|%s|%s|%s|%s' % (tid, s, e, lang)
+        if isinstance(cache.get(ikey), dict) and cache[ikey].get('plot'):
+            continue
+        if _tmdb_fresh_err(cache, [ikey]):
+            continue
+        pair = (str(tid), s)
+        if pair in pairs:
+            continue
+        pairs[pair] = {'t': 'season', 'tid': int(tid), 'season': s, 'lang': lang,
+                       'show': cache.get('tmdb|%s|%s' % (tid, lang)) or {},
+                       'keys': ['__season__%s_%s' % (tid, s)]}
+    return list(pairs.values())
+
+
+def _tmdb_copy_resolved_episodes(channels, lang, cache):
+    """For list items without tvg-tmdbid, copy season-prefetched episode records
+    (under ep|<tid>|...) to the title-based cache keys used by _tmdb_lookup."""
+    n = 0
+    for ch in channels:
+        if (ch.get('tvg_tmdbid') or '').strip().isdigit():
+            continue
+        p = _tmdb_parse_episode_parts(ch.get('display_name') or '')
+        show = p['show']
+        s = p['season'] if p['season'] is not None else (ch.get('tvg_season') or None)
+        e = p['episode'] if p['episode'] is not None else (ch.get('tvg_episode') or None)
+        try:
+            s = int(s) if s is not None and str(s).strip() != '' else None
+            e = int(e) if e is not None and str(e).strip() != '' else None
+        except (TypeError, ValueError):
+            continue
+        if s is None or e is None or not show:
+            continue
+        srec = cache.get('t|%s|%s' % (_tmdb_norm(show), lang))
+        tid = srec.get('tmdb_id') if isinstance(srec, dict) else None
+        if not tid:
+            continue
+        ep_rec = cache.get('ep|%s|%s|%s|%s' % (tid, s, e, lang))
+        if not (isinstance(ep_rec, dict) and ep_rec.get('plot')):
+            continue
+        keys = _tmdb_keys(ch, 'tv', lang)
+        if any(isinstance(cache.get(k), dict) and cache[k].get('plot') for k in keys):
+            continue
+        n += _tmdb_apply_updates(cache, {k: ep_rec for k in keys})
+    if n:
+        _tmdb_cache_save(cache)
+    return n
+
+
+def _tmdb_prefetch_channels(channels, kind, lang, budget=None):
+    """Synchronous parallel prefetch for the items about to be displayed in
+    the current directory (bounded time budget); the rest is done in the
+    background worker."""
+    if not channels or kind not in ('movie', 'tv'):
+        return 0
+    if budget is None:
+        budget = _TMDB_PREFETCH_BUDGET
+    start = time.time()
+    lang = lang or 'en-US'
     cache = _tmdb_cache_load()
     helper = _tmdb_helper_index()
-    n = 0
+    total_new = 0
+    if kind == 'tv':
+        tasks = _tmdb_show_resolve_tasks(channels, lang, cache)
+        if tasks:
+            _ok, n_new = _tmdb_run_tasks(tasks, lang, cache,
+                                         budget=max(0.0, budget - (time.time() - start)),
+                                         batch_size=12)
+            total_new += n_new
+        tasks = _tmdb_season_tasks(channels, lang, cache)
+        if tasks:
+            _ok, n_new = _tmdb_run_tasks(tasks, lang, cache,
+                                         budget=max(0.0, budget - (time.time() - start)),
+                                         batch_size=8)
+            total_new += n_new
+        total_new += _tmdb_copy_resolved_episodes(channels, lang, cache)
+    cache = _tmdb_cache_load()
+    helper = _tmdb_helper_index()
+    tasks = []
+    seen = set()
+    for ch in channels:
+        if not IsVodChannel(ch):
+            continue
+        task = _tmdb_channel_task(ch, kind, lang, cache, helper)
+        if not task:
+            continue
+        sig = task.get('key') or (
+            task.get('t'), task.get('tid'), task.get('title'),
+            task.get('show'), task.get('season'), task.get('episode'))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        task['lang'] = lang
+        tasks.append(task)
+    if tasks:
+        remaining = max(0.0, budget - (time.time() - start))
+        _ok, n_new = _tmdb_run_tasks(tasks, lang, cache, budget=remaining, batch_size=16)
+        total_new += n_new
+    return total_new
+
+
+def _tmdb_job_channels(job):
     try:
-        chList = LoadM3u(url, 0) or []
-        if group is not None and group >= 0:
-            # doar grupul deschis: se termina repede si sinopsesele apar exact
-            # acolo unde se uita utilizatorul (restul grupurilor se completeaza
-            # cand sunt deschise)
-            grouped = []
-            gpos = {}
-            if makeGroups:
-                for ch in chList:
-                    gk = ch.get('group_title', ch.get('display_name', ''))
-                    p = gpos.get(gk)
-                    if p is not None:
-                        grouped[p].append(ch)
-                        continue
-                    gpos[gk] = len(grouped)
-                    grouped.append([ch])
-            else:
-                grouped = [[c] for c in chList]
-            chList = grouped[group] if 0 <= group < len(grouped) else []
-        for channel in chList:
-            if not IsVodChannel(channel):
-                continue
-            name = channel.get('display_name') or ''
-            keys = []
-            try:
-                if kind == 'movie':
-                    title, year = _tmdb_parse_movie(name)
-                    if not title:
-                        continue
-                    keys = _tmdb_keys(channel, 'movie')
-                    key = keys[0]
-                    curr = None
-                    curr_key = None
-                    for k in keys:
-                        if cache.get(k) and cache[k].get('plot'):
-                            curr = cache[k]
-                            curr_key = k
-                            break
-                    if curr:
-                        # backfill TriPanel fields into pre-existing cache entries
-                        if curr.get('tmdb_id') and not curr.get('genre'):
-                            det = _tmdb_fetch_movie_details(curr['tmdb_id'], lang)
-                            if det:
-                                curr.update(det)
-                                cache[curr_key] = curr
-                                rec = curr
-                                key = curr_key
-                            else:
-                                continue
-                        else:
-                            continue
-                    elif any(k in cache for k in keys) or _tmdb_norm(title) in helper['movie']:
-                        continue
-                    else:
-                        rec = _tmdb_fetch_movie(title, year, lang)
-                else:
-                    show, season, episode = _tmdb_parse_episode(name)
-                    if not show:
-                        continue
-                    keys = _tmdb_keys(channel, 'tv')
-                    key = keys[0]
-                    curr = None
-                    curr_key = None
-                    for k in keys:
-                        if cache.get(k) and cache[k].get('plot'):
-                            curr = cache[k]
-                            curr_key = k
-                            break
-                    if curr and not curr.get('genre'):
-                        fresh = _tmdb_fetch_episode(show, season, episode, lang, cache)
-                        if fresh and fresh.get('plot'):
-                            for k2, v2 in fresh.items():
-                                if v2 not in (None, ''):
-                                    curr[k2] = v2
-                            cache[curr_key] = curr
-                            rec = curr
-                            key = curr_key
-                        else:
-                            continue
-                    elif curr:
-                        continue
-                    elif any(k in cache for k in keys):
-                        continue
-                    elif season is not None and episode is not None and \
-                            (_tmdb_norm(show), season, episode) in helper['episode'] and \
-                            (helper['episode'][(_tmdb_norm(show), season, episode)] or {}).get('genre'):
-                        continue
-                    else:
-                        rec = _tmdb_fetch_episode(show, season, episode, lang, cache)
-            except Exception:
-                rec = {'err': int(time.time())}
-            cache[key] = rec if rec is not None else {'err': int(time.time())}
-            if isinstance(cache.get(key), dict) and cache[key].get('plot'):
-                for k in keys:
-                    if k != key:
-                        cache[k] = cache[key]
-            n += 1
-            if n % 20 == 0:
-                _tmdb_cache_save(cache)
-                time.sleep(0.3)
-        _tmdb_cache_save(cache)
-        xbmc.log('[{0}] TMDB pairing: {1} new entries cached (kind={2})'.format(AddonID, n, kind), 2)
-        # daca utilizatorul e tot in lista, reincarca sa apara sinopsesele -
-        # doar cand s-a adaugat ceva nou si nu am reincarcat recent aceeasi lista
-        # (altfel reincarcarea reporneste completarea la infinit)
+        chList = _dedupe_channels(LoadM3u(job.get('url') or '', 0) or [])
+    except Exception:
+        chList = []
+    group = job.get('group', -1)
+    try:
+        group = int(group)
+    except Exception:
+        group = -1
+    if group >= 0 and chList:
+        grouped = []
+        gpos = {}
         try:
-            folder = xbmc.getInfoLabel('Container.FolderPath') or ''
-            if n and folder.startswith('plugin://{0}'.format(AddonID)) \
-                    and xbmc.getCondVisibility('System.IdleTime(5)'):
-                home = xbmcgui.Window(10000)
-                key = 'playlistbee.autorefresh.{0}'.format(
-                    hashlib.md5(folder.encode('utf-8')).hexdigest()[:12])
-                last = home.getProperty(key) or ''
-                if not last or time.time() - float(last) > 60:
-                    home.setProperty(key, str(time.time()))
-                    xbmc.executebuiltin('Container.Refresh()')
+            mg = makeGroups
+        except Exception:
+            mg = True
+        if mg:
+            for ch in chList:
+                gk = ch.get('group_title', ch.get('display_name', ''))
+                p = gpos.get(gk)
+                if p is not None:
+                    grouped[p].append(ch)
+                    continue
+                gpos[gk] = len(grouped)
+                grouped.append([ch])
+        else:
+            grouped = [[c] for c in chList]
+        if 0 <= group < len(grouped):
+            rest = []
+            for i, g in enumerate(grouped):
+                if i != group:
+                    rest.extend(g)
+            chList = grouped[group] + rest
+    return [c for c in chList if IsVodChannel(c)]
+
+
+def _tmdb_run_job(job):
+    kind = job.get('kind') or 'movie'
+    lang = job.get('lang') or 'en-US'
+    if kind not in ('movie', 'tv'):
+        return True, 0
+    channels = _tmdb_job_channels(job)
+    cache = _tmdb_cache_load()
+    helper = _tmdb_helper_index()
+    stop = lambda: _tmdb_job_superseded(job)
+    n_total = 0
+    _tmdb_worker_hb()
+    if stop():
+        return False, n_total
+    if kind == 'tv':
+        tasks = _tmdb_show_resolve_tasks(channels, lang, cache)
+        if tasks:
+            ok, n_new = _tmdb_run_tasks(tasks, lang, cache, stop_check=stop,
+                                        on_batch=_tmdb_worker_hb, batch_size=20)
+            n_total += n_new
+            if not ok:
+                return False, n_total
+        tasks = _tmdb_season_tasks(channels, lang, cache)
+        if tasks:
+            ok, n_new = _tmdb_run_tasks(tasks, lang, cache, stop_check=stop,
+                                        on_batch=_tmdb_worker_hb, batch_size=12)
+            n_total += n_new
+            if not ok:
+                return False, n_total
+        n_total += _tmdb_copy_resolved_episodes(channels, lang, cache)
+        _tmdb_worker_hb()
+        if stop():
+            return False, n_total
+    tasks = []
+    seen = set()
+    cache = _tmdb_cache_load()
+    helper = _tmdb_helper_index()
+    for i, ch in enumerate(channels):
+        if i % 50 == 0:
+            _tmdb_worker_hb()
+            if stop():
+                return False, n_total
+        task = _tmdb_channel_task(ch, kind, lang, cache, helper)
+        if not task:
+            continue
+        sig = task.get('key') or (
+            task.get('t'), task.get('tid'), task.get('title'),
+            task.get('show'), task.get('season'), task.get('episode'))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        task['lang'] = lang
+        tasks.append(task)
+    if tasks:
+        ok, n_new = _tmdb_run_tasks(tasks, lang, cache, stop_check=stop,
+                                    on_batch=_tmdb_worker_hb, batch_size=20)
+        n_total += n_new
+        if not ok:
+            return False, n_total
+    if n_total:
+        xbmc.log('[{0}] TMDB pairing: {1} new entries cached (kind={2}, lang={3})'.format(
+            AddonID, n_total, kind, lang), 2)
+    return True, n_total
+
+
+def _tmdb_autorefresh():
+    try:
+        folder = xbmc.getInfoLabel('Container.FolderPath') or ''
+        if folder.startswith('plugin://{0}'.format(AddonID)) and xbmc.getCondVisibility('System.IdleTime(5)'):
+            home = xbmcgui.Window(10000)
+            key = 'playlistbee.autorefresh.{0}'.format(
+                hashlib.md5(folder.encode('utf-8')).hexdigest()[:12])
+            last = home.getProperty(key) or ''
+            if not last or time.time() - float(last) > 60:
+                home.setProperty(key, str(time.time()))
+                xbmc.executebuiltin('Container.Refresh()')
+    except Exception:
+        pass
+
+
+def _tmdb_worker():
+    """Background worker (mode=92): one process handles jobs sequentially,
+    picks the newest request first and preempts the current job when a newer
+    list/group request arrives. Each job scans the whole list, with the
+    currently opened group's items first."""
+    if not _tmdb_worker_claim():
+        return
+    xbmc.log('[{0}] TMDB worker started'.format(AddonID), 1)
+    try:
+        while True:
+            job = _tmdb_pick_job()
+            if not job:
+                break
+            _tmdb_worker_hb()
+            try:
+                done, n_total = _tmdb_run_job(job)
+            except Exception as ex:
+                xbmc.log('[{0}] TMDB job failed: {1}'.format(AddonID, ex), 3)
+                done, n_total = True, 0
+            if done:
+                _tmdb_job_remove(job)
+                if n_total:
+                    _tmdb_autorefresh()
+            elif not _tmdb_job_superseded(job):
+                break
+        try:
+            cache = _tmdb_cache_load()
+            _tmdb_cache_prune(cache)
+            _tmdb_cache_save(cache)
         except Exception:
             pass
     except Exception as ex:
-        xbmc.log('[{0}] TMDB pairing background failed: {1}'.format(AddonID, ex), 3)
+        xbmc.log('[{0}] TMDB worker failed: {1}'.format(AddonID, ex), 3)
     finally:
         try:
-            os.unlink(_TMDB_FLAG_FILE)
+            os.unlink(_TMDB_WORKER_LOCK)
+        except Exception:
+            pass
+        try:
+            os.unlink(_TMDB_WORKER_HB)
+        except Exception:
+            pass
+        try:
+            if _tmdb_jobs_read():
+                xbmc.executebuiltin('RunPlugin({0}?mode=92)'.format(sys.argv[0]))
         except Exception:
             pass
 
@@ -1775,12 +3407,123 @@ def _dedupe_channels(chList):
     return out
 
 
-def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
+def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, show_group='', season_filter=None):
     meta = None
 
     chList = _dedupe_channels(LoadM3u(url, cache))
-    tmdb_kind = _tmdb_list_kind(url, globals().get('name') or '') if (mode == 2 or mode == 10) else None
-    tmdb_lang = _tmdb_list_lang(globals().get('name') or '', url) if tmdb_kind else ''
+    tmdb_kind = _tmdb_list_kind(url, globals().get('name') or '') if mode in (2, 10, 11, 12) else None
+    if tmdb_kind is None and mode in (2, 10):
+        # lista noua (nume/URL necunoscut): tipul se recunoaste dupa continut,
+        # ca setContent sa dea toate view-urile de video si sinopsisul TMDB
+        tmdb_kind = _tmdb_kind_from_channels(chList)
+    elif tmdb_kind is None and mode in (11, 12):
+        tmdb_kind = 'tv'
+    tmdb_lang = _tmdb_list_lang(globals().get('name') or '', url, tmdb_kind) if tmdb_kind else ''
+    if season_filter not in (None, ''):
+        try:
+            season_filter = int(season_filter)
+        except (TypeError, ValueError):
+            season_filter = None
+    else:
+        season_filter = None
+    if show_filter:
+        chList = [c for c in chList if _show_key(c) == show_filter
+                  and (not show_group or c.get('group_title', c.get('display_name')) == show_group)]
+        if season_filter is not None:
+            chList = [c for c in chList if _episode_season(c) == season_filter]
+    _flat = bool(show_filter)
+    _set_type = 'episodes' if show_filter else None
+    if show_filter and season_filter is None and mode == 11:
+        # serialul: un folder per sezon, episoadele se deschid inauntru (mode 12)
+        _seasons = {}
+        _plain_eps = []
+        for _c in chList:
+            _ss = _episode_season(_c)
+            if _ss is None:
+                _plain_eps.append(_c)
+            else:
+                _seasons.setdefault(_ss, []).append(_c)
+        if len(_seasons) > 1:
+            # mai multe sezoane: foldere; un singur sezon: direct episoadele
+            _image = next((c.get('tvg_logo') for c in chList if c.get('tvg_logo')), '')
+            _sid = next(((c.get('tvg_tmdbid') or '').strip() for c in chList if (c.get('tvg_tmdbid') or '').strip()), '')
+            for _ss in sorted(_seasons):
+                AddDir('Sezonul {0}'.format(_ss), url, 12, iconimage=_image or '', cacheMin=cache,
+                       show=show_filter, sgroup=show_group, season=str(_ss),
+                       label2='{0} episoade'.format(len(_seasons[_ss])), isFolder=True,
+                       info={'season': _ss, 'mediatype': 'season'},
+                       tmdbid=_sid, dbtype='season' if _sid else '')
+            chList = _plain_eps
+            _set_type = 'seasons'
+    if show_filter and (season_filter is not None or mode == 11):
+        # o singura cerere pentru tot sezonul: fiecare episod primeste descrierea lui
+        _tid = next(((c.get('tvg_tmdbid') or '').strip() for c in chList if (c.get('tvg_tmdbid') or '').strip()), '')
+        _ss = season_filter
+        if _ss is None:
+            _all = {_episode_season(c) for c in chList} - {None}
+            _ss = _all.pop() if len(_all) == 1 else None
+        if _tid and _ss is not None:
+            try:
+                _tmdb_prefetch_season(_tmdb_cache_load(), _tid, _ss, tmdb_lang or 'en-US')
+            except Exception:
+                pass
+            # Auto-trigger series recap trailer (one time only)
+            # La sezonul 1: nimic se întâmplă
+            # La sezonul > 1: trailerul recap se pornește o singură dată la primul acces la sezonul 2+
+            if tmdb_kind == 'tv' and _ss is not None:
+                if _ss == 1:
+                    # Sezonul 1: niciun trailer automată
+                    pass
+                else:
+                    # Sezonul N > 1: trailer recap, o singură dată la primul acces la sezonul 2+
+                    prop_key = 'plugin.video.playlistbee.trailer_shown.{0}'.format(_tid)
+                    try:
+                        prop_val = xbmc.getInfoLabel('Window.Property({0})'.format(prop_key))
+                    except Exception:
+                        prop_val = ''
+                    if not prop_val or prop_val == '':
+                        try:
+                            xbmc.executebuiltin('RunPlugin({0}?mode=93&tmdbid={1}&dbtype=tv&season=&episode=)'.format(sys.argv[0], _tid))
+                            xbmc.setInfoLabel('Window.Property({0})'.format(prop_key), 'true')
+                        except Exception:
+                            pass
+    if tmdb_kind == 'tv' and not show_filter and (not makeGroups or gListIndex > -1):
+        # seriale: un folder per serial, episoadele se deschid inauntru (mode 11)
+        if makeGroups and gListIndex > -1:
+            _titles = []
+            for _c in chList:
+                _g = _c.get('group_title', _c.get('display_name'))
+                if _g not in _titles:
+                    _titles.append(_g)
+            _gctx = _titles[gListIndex] if 0 <= gListIndex < len(_titles) else ''
+            _view = [c for c in chList if c.get('group_title', c.get('display_name')) == _gctx]
+        else:
+            _gctx = ''
+            _view = chList
+        _shows = {}
+        _plain = []
+        for _c in _view:
+            _sname, _ss, _ee = _tmdb_parse_episode(_c.get('display_name') or '')
+            if IsVodChannel(_c) and _ss is not None and _ee is not None:
+                _shows.setdefault(_show_key(_c), []).append(_c)
+            else:
+                _plain.append(_c)
+        for _key in sorted(_shows):
+            _eps = _shows[_key]
+            _sname = _tmdb_show_display_name(_eps[0].get('display_name') or '') or _tmdb_parse_episode(_eps[0].get('display_name') or '')[0] or _key
+            _image = next((c.get('tvg_logo') for c in _eps if c.get('tvg_logo')), '')
+            _id_counts = {}
+            for _c in _eps:
+                _v = (_c.get('tvg_tmdbid') or '').strip()
+                if _v:
+                    _id_counts[_v] = _id_counts.get(_v, 0) + 1
+            _sid = max(_id_counts, key=_id_counts.get) if _id_counts else ''
+            AddDir(_sname, url, 11, iconimage=_image or '', cacheMin=cache, show=_key, sgroup=_gctx,
+                   label2='{0} episoade'.format(len(_eps)), isFolder=True,
+                   tmdbid=_sid, dbtype='tvshow' if _sid else '')
+        chList = _plain
+        _flat = True
+        _set_type = 'tvshows'
     if tmdb_kind:
         # Movies/TV containers unlock the content-gated views (e.g. the
         # TriPanel, view 55, whose list is only visible for
@@ -1788,6 +3531,8 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
         try:
             if tmdb_kind == 'movie':
                 xbmcplugin.setContent(int(sys.argv[1]), 'movies')
+            elif _set_type:
+                xbmcplugin.setContent(int(sys.argv[1]), _set_type)
             elif gListIndex > -1 or not makeGroups:
                 xbmcplugin.setContent(int(sys.argv[1]), 'episodes')
             else:
@@ -1795,28 +3540,23 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
         except Exception:
             pass
     fastEpg = None
-    _use_epg = _epg_enabled()
-    if not _use_epg:
-        epg = ''
-    # EPG doar pentru canale IPTV: listele pur VOD (filme/seriale) nu il ating deloc
+    # EPG doar pentru canalele TV si doar pentru tarile bifate in Setari:
+    # nicio tara bifata = fara EPG; una/mai multe bifate = se descarca doar acelea.
+    # Listele pur VOD (filme/seriale) nu il ating deloc.
     _live_only = [c for c in chList if not IsVodChannel(c)] if (mode == 2 or mode == 10) else []
-    if _use_epg and (mode == 2 or mode == 10) and not epg and _live_only:
-        # order: the list's EPG -> #EXTM3U url-tvg="..." -> default EPG (epgshare01 ALL_SOURCES1)
-        epg = M3uHeaderEpg(url) or DEFAULT_EPG_URL
-    if _use_epg and (mode == 2 or mode == 10) and epg is not None and epg != '':
+    if _epg_enabled() and (mode == 2 or mode == 10) and _live_only:
         # the EPG is not needed at group level; it is loaded only when channels are shown
         if not makeGroups or mode == 10:
             list_name = globals().get('name') or ''  # list name from the plugin parameters
             list_label = CleanName(list_name).strip('[]') if mode == 2 else ''
-            if _live_only:
-                fastEpg = FastEpg(epg, _live_only, list_key=url, list_label=list_label)
+            fastEpg = _epg_for_countries([u for cc in _epg_countries() for u in _epg_country_urls(cc)], _live_only, list_key=url, list_label=list_label)
 
 
     groupChannels = []
     group_pos = {}   # group title -> position in groupChannels (O(1) lookup)
 
     for channel in chList:
-        if makeGroups:
+        if makeGroups and not _flat:
             gkey = channel.get("group_title", channel["display_name"])
             pos = group_pos.get(gkey)
             if pos is not None:
@@ -1825,6 +3565,21 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
             group_pos[gkey] = len(groupChannels)
         groupChannels.append([channel])
 
+    # Synchronous parallel prefetch for the VOD items about to be shown in
+    # this directory, so synopses appear on the first open (bounded budget;
+    # the rest of the list is filled by the background worker).
+    try:
+        if tmdb_kind == 'movie' and mode in (2, 10) and (not makeGroups or gListIndex > -1):
+            if makeGroups and gListIndex > -1:
+                _disp = groupChannels[gListIndex] if 0 <= gListIndex < len(groupChannels) else []
+            else:
+                _disp = chList
+            _tmdb_prefetch_channels(_disp, 'movie', tmdb_lang or 'en-US')
+        elif tmdb_kind == 'tv' and show_filter and _set_type != 'seasons' and chList:
+            _tmdb_prefetch_channels(chList, 'tv', tmdb_lang or 'en-US')
+    except Exception as ex:
+        xbmc.log('[{0}] TMDB prefetch failed: {1}'.format(AddonID, ex), 3)
+
     for idx, channels in enumerate(groupChannels):
         if gListIndex > -1 and gListIndex != idx:
             continue
@@ -1832,7 +3587,14 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
         chs = [channels[0]] if isGroupChannel else channels
 
         for channel in chs:
-            name = common.GetEncodeString(channel["display_name"]) if not isGroupChannel else common.GetEncodeString(channel.get("group_title", channel["display_name"]))
+            _raw_name = common.GetEncodeString(channel["display_name"]) if not isGroupChannel else common.GetEncodeString(channel.get("group_title", channel["display_name"]))
+            if tmdb_kind and not isGroupChannel and IsVodChannel(channel):
+                try:
+                    name = _tmdb_display_name(_raw_name, tmdb_kind)
+                except Exception:
+                    name = _raw_name
+            else:
+                name = _raw_name
             plot = "" if meta is None else meta[channel["group_title"]]["overview"] if channel["group_title"] in meta else ""
             fanart = "" if meta is None else meta[channel["group_title"]]["fanarts"][0] if (channel["group_title"] in meta and len(meta[channel["group_title"]]["fanarts"]) > 0) else ""
 
@@ -1854,27 +3616,24 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
                     if image == "" and epg_icon:
                         image = epg_icon
                     if now_next:
-                        title2nd = ''
-                        t2len = 0
+                        # EPG in the synopsis (ListItem.Plot) for info-panel views,
+                        # plus a compact "Now" in Label2, which (almost) every list
+                        # view in every skin shows in the row - no skin change needed.
+                        # The channel name itself stays clean.
                         for n, (start, stop, title) in enumerate(now_next):
                             title = title.replace('&quot;', '`').replace('&amp;', ' & ')
                             ebgn = time.strftime('%H:%M', time.localtime(start))
                             eend = time.strftime('%H:%M', time.localtime(stop))
                             stmp = '%s–%s' % (ebgn, eend)
-                            t2len += len(stmp) + len(title) + 10
                             # Same colours/format as the Bee TV widget EPG
                             # (StreamsPro): Acum darkorange, Urmeaza gold.
-                            # EPG shown as the name's second line (initial
-                            # location, visible in the list layouts) and also
-                            # in Label2/Plot for templates that render them.
                             if n == 0:
-                                title2nd += ' [COLOR darkorange]Now: %s[/COLOR]' % title
                                 plot += '[COLOR darkorange]Now: %s  %s[/COLOR]' % (stmp, title)
-                                epg_label2 = '[COLOR darkorange]Now: %s[/COLOR]' % title
                             else:
-                                title2nd += ' [COLOR gold]Next: %s[/COLOR]' % title
                                 plot += '\n[COLOR gold]Next: %s  %s[/COLOR]' % (stmp, title)
-                        name = '[B]%s[/B]\n%s' % (name.ljust(int(t2len * 1.65)), title2nd)
+                        _s0, _e0, _t0 = now_next[0]
+                        _t0 = _t0.replace('&quot;', '`').replace('&amp;', ' & ')
+                        epg_label2 = 'Now: %s  %s' % (time.strftime('%H:%M', time.localtime(_s0)), _t0[:42].rstrip())
 
                 if logos is not None and logos != '' and image != "" and not image.startswith('http'):
                     image = logos + image
@@ -1883,8 +3642,41 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
                 tmdb_dbtype = ''
                 tmdb_season = ''
                 tmdb_episode = ''
-                if tmdb_kind and IsVodChannel(channel):
-                    rec = _tmdb_lookup(channel, tmdb_kind)
+                tmdb_attr = (channel.get('tvg_tmdbid') or '').strip()
+                if tmdb_attr.isdigit() and tmdb_kind in ('movie', 'tv') and IsVodChannel(channel):
+                    # ID TMDB explicit in lista: se foloseste direct (UniqueID),
+                    # fara cautare - TMDbHelper il citeste ca UniqueId(tmdb)
+                    tmdb_id = tmdb_attr
+                    tmdb_info = {}
+                    if tmdb_kind == 'movie':
+                        tmdb_dbtype = 'movie'
+                        tmdb_info['mediatype'] = 'movie'
+                        _tmdb_title, _tmdb_year = _tmdb_parse_movie(channel.get('display_name') or '')
+                        if _tmdb_year:
+                            tmdb_info['year'] = _tmdb_year
+                    else:
+                        _show, _season, _episode = _tmdb_parse_episode(channel.get('display_name') or '')
+                        _season = _season if _season is not None else (channel.get('tvg_season') or None)
+                        _episode = _episode if _episode is not None else (channel.get('tvg_episode') or None)
+                        if _season is not None and _episode is not None:
+                            tmdb_dbtype = 'episode'
+                            tmdb_season = str(_season)
+                            tmdb_episode = str(_episode)
+                            tmdb_info['mediatype'] = 'episode'
+                            tmdb_info['season'] = int(_season)
+                            tmdb_info['episode'] = int(_episode)
+                        else:
+                            tmdb_dbtype = 'tvshow'
+                            tmdb_info['mediatype'] = 'tvshow'
+                        if _show:
+                            tmdb_info['tvshowtitle'] = _tmdb_parse_movie(_show)[0]
+                    _rec = _tmdb_lookup(channel, tmdb_kind, tmdb_lang) or {}
+                    if str(_rec.get('tmdb_id') or '') == tmdb_id:
+                        tmdb_info.update(_tmdb_info_labels(_rec, tmdb_kind, channel))
+                        if not fanart and _rec.get('backdrop'):
+                            fanart = _rec['backdrop']
+                if tmdb_kind and IsVodChannel(channel) and not tmdb_id:
+                    rec = _tmdb_lookup(channel, tmdb_kind, tmdb_lang)
                     if rec:
                         tmdb_info = _tmdb_info_labels(rec, tmdb_kind, channel)
                         tmdb_id = str(rec.get('tmdb_id') or '')
@@ -1912,13 +3704,20 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1):
     if tmdb_kind:
         # Default view for Movies/ShowTV selections: TriPanel (55). The
         # skin onload in MyVideoNav guarantees it after a skin reload;
-        # this makes it apply on the very next directory open.
+        # this makes it apply on the very next directory open. Daca folderul
+        # are deja un view salvat in Kodi (inclusiv cel ales de utilizator),
+        # nu fortam nimic - altfel alegerea s-ar pierde la fiecare redeschidere.
         try:
-            xbmc.executebuiltin('Container.SetViewMode(55)')
+            _folder = (sys.argv[0] or '') + (sys.argv[2] if len(sys.argv) > 2 else '')
+            if _view_mode_saved(_folder) is None:
+                xbmc.executebuiltin('Container.SetViewMode(55)')
         except Exception:
             pass
-    if tmdb_kind and (mode == 10 or not makeGroups):
-        _tmdb_start_background(tmdb_kind, url, tmdb_lang, gListIndex if mode == 10 else -1)
+    if tmdb_kind:
+        if mode in (2, 10):
+            _tmdb_start_background(tmdb_kind, url, tmdb_lang, gListIndex if mode == 10 else -1)
+        elif mode in (11, 12):
+            _tmdb_start_background(tmdb_kind, url, tmdb_lang, -1, soft=True)
 
 
 def DismissPlaybackError(seconds=12):
@@ -2614,10 +4413,16 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_tr
 
 def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uuid='0', isFolder=True, IsPlayable=False,
            background=None, cacheMin='0', plot="", fanart="", addToVdir=True, listurl='', label2='', info=None,
-           tmdbid='', tmdbquery='', dbtype='', season='', episode=''):
+           tmdbid='', tmdbquery='', dbtype='', season='', episode='', show='', sgroup=''):
     urlParams = {'name': name, 'url': url, 'mode': mode, 'iconimage': iconimage, 'logos': logos, 'epg': epg, 'cache': cacheMin, 'uuid': uuid}
     if listurl:
         urlParams['listurl'] = listurl
+    if show:
+        urlParams['show'] = show
+    if sgroup:
+        urlParams['sgroup'] = sgroup
+    if season and mode in (11, 12):
+        urlParams['season'] = season
 
     liz = xbmcgui.ListItem(name, iconimage, iconimage)
     if label2:
@@ -3014,6 +4819,15 @@ try:
     elif mode == 2 or mode == 10:
         m3uCategory(url, logos, epg, cache, mode, index)
 
+    elif mode == 11:
+        m3uCategory(url, logos, epg, cache, 11, index,
+                    show_filter=params.get('show'), show_group=params.get('sgroup') or '')
+
+    elif mode == 12:
+        m3uCategory(url, logos, epg, cache, 12, index,
+                    show_filter=params.get('show'), show_group=params.get('sgroup') or '',
+                    season_filter=params.get('season'))
+
     elif mode == 3 or mode == 32:
         try:
             _addr_try = int(params.get('addr_try') or 0)
@@ -3127,23 +4941,8 @@ try:
         if _epg_enabled():
             BuildFastEpg(epg or DEFAULT_EPG_URL)
 
-    elif mode == 91:
-        # "Update EPG now" -> Yes/No: Yes = install/update EPG, No = work without EPG
-        _epg_now = _epg_enabled()
-        _choice = xbmcgui.Dialog().yesno(
-            "Update EPG now",
-            "EPG is currently: {0}\n\nYes = install and use EPG (update now)\nNo = work without EPG".format("Yes" if _epg_now else "No"),
-            nolabel="No", yeslabel="Yes")
-        if _choice:
-            Addon.setSetting("epgEnabled", "true")
-            BuildFastEpg(DEFAULT_EPG_URL, force=True)
-        else:
-            Addon.setSetting("epgEnabled", "false")
-            xbmcgui.Dialog().notification(AddonName, "EPG disabled. The addon works without EPG.", icon, 4000, False)
-        xbmc.executebuiltin("Container.Refresh()")
-
     elif mode == 92:
-        _tmdb_background(params.get('kind', 'movie'), params.get('url', ''), params.get('lang', 'en-US'), int(params.get('group') or -1))
+        _tmdb_worker()
 
     elif mode == 93:
         PlayTrailer(params)

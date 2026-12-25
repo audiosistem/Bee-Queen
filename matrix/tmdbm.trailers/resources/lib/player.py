@@ -199,8 +199,25 @@ def _rewrite_hls(text, base, port):
 
 
 _VTT_CENTER_SETTINGS = 'align:center'
+# Kodi renders WebVTT through a 1920x1080 ASS track (SubtitlesStyle.h) and, for
+# bottom cues, pins the text 75px above the bottom edge no matter what the
+# Subtitles margin setting says - which is why these captions sat higher than
+# the subtitles of other add-ons. An explicit ASS position inside the cue text
+# lowers them to ~45px from the edge, only for this add-on's subtitles.
+_VTT_POSITION_TAG = '{\\an2\\pos(960,1035)}'
 _VTT_TIMING_RE = __import__('re').compile(
     r'^((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})\s*-->\s*((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})')
+
+
+def _drop_speaker_lines(lines):
+    """Scoate liniile care sunt doar numele vorbitorului (ex. "Peter Parker")."""
+    import re as _re
+    name = _re.compile(r"^[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}$")
+    kept = [ln for ln in (lines or []) if ln.strip()]
+    if len(kept) < 2:
+        return kept
+    return [ln for i, ln in enumerate(kept)
+            if not (i < len(kept) - 1 and name.match(ln.strip()))]
 
 
 def _clean_caption_line(text):
@@ -220,6 +237,20 @@ def _clean_caption_line(text):
     s = _re.sub(r'[\u266a\u266b\u2669\u266c\u266d\u266f]+', ' ', s)
     s = _re.sub(r'>{2,}', ' ', s)
     s = _re.sub(r'(^|\s)>+\s*', ' ', s)
+    # numele vorbitorului nu face parte din replica (ex. "JOHN:", "NARRATOR:")
+    s = _re.sub(r"^\s*([A-Z][A-Z0-9 .'&/-]{1,24}):\s*", "", s)
+    # acelasi lucru pentru nume normale la inceput ("Peter:", "Peter Parker:", "Ned:")
+    _m = _re.match(r"^\s*([A-Z][a-z]+(?: [A-Z][a-z]+){0,2})\s*:\s+(\S.*)$", s)
+    if _m and _m.group(1).lower() not in (
+            'no', 'yes', 'wait', 'hey', 'look', 'listen', 'ok', 'okay', 'well',
+            'oh', 'ah', 'hmm', 'stop', 'sorry', 'thanks', 'please', 'why', 'what',
+            'who', 'where', 'how', 'now', 'one', 'two', 'three', 'man', 'dude',
+            'guys', 'but', 'and', 'so', 'later', 'first', 'second', 'final',
+            'hello', 'hi', 'bye', 'goodbye', 'welcome', 'morning', 'night',
+            'tonight', 'today', 'tomorrow', 'yesterday', 'attention', 'note',
+            'warning', 'important', 'congratulations', 'finally', 'again',
+            'question', 'answer', 'name', 'date', 'time', 'place'):
+        s = _m.group(2)
     s = _re.sub(r'\s+', ' ', s).strip().strip(' -\u2013\u2014,;:')
     s = _re.sub(r'\s+', ' ', s).strip()
     if not s or not _re.search(r'[^\W_]', s, _re.UNICODE):
@@ -276,12 +307,13 @@ def _sanitize_vtt_text(text):
             value = _clean_caption_line(line)
             if value and (not cleaned or cleaned[-1] != value):
                 cleaned.append(value)
+        cleaned = _drop_speaker_lines(cleaned)
         if prev_last and cleaned and cleaned[0] == prev_last:
             cleaned = cleaned[1:]
         if not cleaned:
             continue
         prev_last = cleaned[-1]
-        out.append(timing_line + '\n' + '\n'.join(cleaned))
+        out.append(timing_line + '\n' + _VTT_POSITION_TAG + '\n'.join(cleaned))
     if not out:
         return text
     if not out[0].upper().startswith('WEBVTT'):
@@ -1652,6 +1684,48 @@ _TMDB_API_KEY = '8ad3c21a92a64da832c559d58cc63ab4'
 SUBTITLE_OFF = 0
 SUBTITLE_ORIGINAL = 1
 SUBTITLE_PREFERRED = 2
+# beeflix: subtitrare in limba din Kodi (blocul de constante)
+_BEEFLIX_SUB_LANG = None
+_BEEFLIX_SUB_TS = 0.0
+
+
+def _beeflix_kodi_subtitle_lang():
+    """Limba de subtitrare aleasa in Kodi (Player > Language > Subtitle
+    language), ca ISO 639-1. Cand nu e setata o limba anume (none, original,
+    forced_only, default sau gol) se foloseste engleza."""
+    global _BEEFLIX_SUB_LANG, _BEEFLIX_SUB_TS
+    now = time.time()
+    if _BEEFLIX_SUB_TS and now - _BEEFLIX_SUB_TS < 1.0:
+        return _BEEFLIX_SUB_LANG or 'en'
+    _BEEFLIX_SUB_TS = now
+    raw = ''
+    try:
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Settings.GetSettingValue',
+            'params': {'setting': 'locale.subtitlelanguage'}})) or '{}')
+        raw = str((reply.get('result') or {}).get('value') or '').strip()
+    except Exception:
+        raw = ''
+    code = ''
+    if raw and raw.lower() not in ('none', 'original', 'forced_only',
+                                   'default', 'forced', 'off'):
+        try:
+            code = str(xbmc.convertLanguage(raw, xbmc.ISO_639_1) or '').strip()
+        except Exception:
+            code = ''
+    _BEEFLIX_SUB_LANG = code or 'en'
+    return _BEEFLIX_SUB_LANG
+
+
+def _beeflix_kodi_subtitle_fallback():
+    """Pentru care piste se foloseste traducerea de rezerva (Google) cand
+    YouTube nu serveste tlang=: ASR / pista originala in limba clipului, cand
+    limba ceruta difera de limba clipului."""
+    try:
+        return bool(_beeflix_kodi_subtitle_lang()) and _same_language(
+            _clip_language(raw_tracks, audio_language), preferred)
+    except Exception:
+        return False
 # Mirrors the Content language enum in settings.xml. Kept local so this module
 # never depends on the browsing package.
 _CONTENT_LANGUAGES = ('pt-PT', 'pt-BR', 'en', 'es', 'fr', 'de', 'it', 'nl',
@@ -1676,6 +1750,9 @@ def _subtitle_setting(name, default=''):
 
 
 def _subtitle_mode():
+    # beeflix: modul de subtitrare = limba din Kodi (Player > Subtitles)
+    if _beeflix_kodi_subtitle_lang():
+        return SUBTITLE_PREFERRED
     raw = str(_subtitle_setting('subtitles', '') or '').strip().lower()
     if raw in ('original', '1'):
         return SUBTITLE_ORIGINAL
@@ -1703,6 +1780,9 @@ def _allow_hdr():
 
 
 def _preferred_subtitle_lang():
+    # beeflix: limba subtitrarii preferate = limba din Kodi (implicit engleza)
+    if _beeflix_kodi_subtitle_lang():
+        return _beeflix_kodi_subtitle_lang()
     custom = str(_subtitle_setting('subtitle_language', '') or '').strip().replace('_', '-')
     if not custom:
         custom = str(_subtitle_setting('content_language_custom', '') or '').strip().replace('_', '-')
@@ -1990,6 +2070,7 @@ def _translate_vtt_text(text, source_lang, target_lang):
             value = _clean_caption_line(line)
             if value and (not parts or parts[-1] != value):
                 parts.append(value)
+        parts = _drop_speaker_lines(parts)
         if prev_last and parts and parts[0] == prev_last:
             parts = parts[1:]
         if not parts:
@@ -2195,7 +2276,8 @@ def _probe_subtitle_track(url):
             ok = body.startswith(b'WEBVTT')
         if ok:
             _store_probed_subs(url, payload)
-        elif 'tlang=' in url and 'fmt=ttml' not in url:
+        elif ('tlang=' in url or _beeflix_kodi_subtitle_fallback()) and 'fmt=ttml' not in url:
+            # beeflix: traducere de rezerva si fara tlang
             if (_warm_subtitle_translation(url, status)
                     or _translate_subtitle_fallback(url, status)):
                 ok = True
@@ -2383,7 +2465,16 @@ def _captions_for_mode(raw_tracks, audio_language=''):
     if exact:
         add(exact, default=True)
     elif asr:
-        add(asr, default=True)
+        # beeflix: si subtitrarea auto-generata se traduce in limba preferata
+        # cand YouTube o serveste; altfel ramane originalul
+        if (not _same_language(asr.get('languageCode'), preferred)
+                and _probe_subtitle_track(_subtitle_url(asr, preferred))):
+            add(asr, translate_to=preferred, default=True)
+        elif not _same_language(asr.get('languageCode'), preferred):
+            # beeflix: traducere automata cand YouTube nu serveste tlang
+            add(asr, translate_to=preferred, default=True)
+        else:
+            add(asr, default=True)
     elif translatable:
         skip_translation = False
         if skip_same and _same_language(translatable.get('languageCode'), preferred):
@@ -2394,6 +2485,9 @@ def _captions_for_mode(raw_tracks, audio_language=''):
         # Otherwise the original track is the default, so subtitles still show.
         if (not skip_translation
                 and _probe_subtitle_track(_subtitle_url(translatable, preferred))):
+            add(translatable, translate_to=preferred, default=True)
+        elif not skip_translation:
+            # beeflix: traducere automata a pistei originale
             add(translatable, translate_to=preferred, default=True)
         else:
             add(original, default=True)

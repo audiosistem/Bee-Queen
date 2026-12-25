@@ -22,8 +22,35 @@ image_extensions, video_extensions, levels = (
 	'vc1', 'h264', 'rcv', 'rss', 'mpls', 'mpl', 'webm', 'bdmv', 'bdm', 'wtv', 'trp', 'f4v', 'pvr', 'disc'
 ), ['../../../..', '../../..', '../..', '..']
 
+def factory(params):
+	action = params.get('action')
+	if action == 'image': image_downloader(params)
+	elif 'meta' in action: meta_downloader(params)
+	else: Downloader(params).run()
+
+def image_downloader(params):
+	for item in ('thumb_url', 'image_url'):
+		url = params.pop(item)
+		Downloader({**params, 'url': url, 'mediatype': item}).run()
+
+def meta_downloader(params):
+	source, meta = json.loads(params['source']), json.loads(params['meta'])
+	if 'file' in params['action']: pack_choices = [
+		{'link': source.get('url_dl') or source.get('url'),
+		 'size': source['size'] * (1024 * 1024 * 1024),
+		 'filename': source['name']}
+	]
+	else: pack_choices = debrid.Source(source, meta).browse_packs(download=True)
+	if not pack_choices: return kodi_utils.notification(32692)
+	chosen_list = _select_pack_choices(params, source, pack_choices)
+	if not chosen_list: return
+	size_label = sum(i['size'] for i in chosen_list) / (1024 * 1024)
+	text = '%s[CR]%s' % (ls(32688) % size_label, ls(32689))
+	if not kodi_utils.confirm_dialog(text=text): return
+	_execute_downloads(params, source, meta, chosen_list)
+
 def _select_pack_choices(params, source, pack_choices):
-	if len(pack_choices) <= 1: return next(([i] for i in pack_choices), None)
+	if len(pack_choices) <= 1: return pack_choices
 	heading = clean_file_name(source.get('name'))
 	preselect = list(range(len(pack_choices)))
 	kwargs = {'heading': heading, 'highlight': params['highlight'], 'preselect': preselect}
@@ -42,27 +69,6 @@ def _execute_downloads(params, source, meta, chosen_list):
 				meta = {**meta, 'season': season}
 				item_data['meta'] = json.dumps(meta)
 		Thread(target=Downloader(item_data).run).start()
-
-def meta_downloader(params):
-	source, meta = json.loads(params['source']), json.loads(params['meta'])
-	pack_choices = debrid.Source(source, meta).browse_packs(download=True)
-	if not pack_choices: return kodi_utils.notification(32692)
-	chosen_list = _select_pack_choices(params, source, pack_choices)
-	if not chosen_list: return
-	size_label = sum(i['size'] for i in chosen_list) / (1024 * 1024)
-	text = '%s[CR]%s' % (ls(32688) % size_label, ls(32689))
-	if not kodi_utils.confirm_dialog(text=text): return
-	_execute_downloads(params, source, meta, chosen_list)
-
-def factory(params):
-	action = params.get('action')
-	if 'meta' in action and params.get('magnet_url') != 'None':
-		return meta_downloader(params)
-	if action == 'image':
-		for item in ('thumb_url', 'image_url'):
-			url = params.pop(item)
-			Downloader({**params, 'url': url, 'mediatype': item}).run()
-	else: Downloader(params).run()
 
 class Downloader:
 	def __init__(self, params):
@@ -108,7 +114,7 @@ class Downloader:
 	def get_url_and_headers(self):
 		url = self.params_get('url_dl') or self.params_get('url')
 		if url in (None, 'None', ''):
-			if 'meta' in self.action and 'pack_files' in self.params:
+			if 'pack' in self.action and 'pack_files' in self.params:
 				link = self.params_get('pack_files')['link']
 				debrid_function = debrid.import_debrid(self.provider.split()[-1])
 				url = debrid_function.unrestrict_link(link)
