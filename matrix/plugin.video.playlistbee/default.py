@@ -640,8 +640,8 @@ def _list_country(label, url=''):
 # The list row keeps the original logo (icon/thumb); VOD items are untouched.
 # ---------------------------------------------------------------------------
 _LOGO_CACHE_DIR = os.path.join(addon_data_dir, 'logos')
-_LOGO_PREFETCH_BUDGET = 6.0   # seconds spent preparing posters before listing
-_LOGO_PREFETCH_WORKERS = 8
+_LOGO_PREFETCH_BUDGET = 3.5   # max seconds spent preparing posters before listing
+_LOGO_PREFETCH_WORKERS = 16
 
 
 def _live_logo_poster(image):
@@ -692,20 +692,39 @@ def _prefetch_live_logos(channels):
     if not urls:
         return
     start = time.time()
+    deadline = start + _LOGO_PREFETCH_BUDGET
 
     def _one(u):
-        if time.time() - start > _LOGO_PREFETCH_BUDGET:
+        if time.time() > deadline:
             return
         try:
-            logos.pad_logo(u, _LOGO_CACHE_DIR)
+            logos.pad_logo(u, _LOGO_CACHE_DIR, timeout=5)
         except Exception:
             pass
 
+    ex = None
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=_LOGO_PREFETCH_WORKERS) as ex:
-            list(ex.map(_one, urls))
-    except Exception as ex:
-        xbmc.log('[{0}] logo prefetch failed: {1}'.format(AddonID, str(ex)), 2)
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=_LOGO_PREFETCH_WORKERS)
+        futs = []
+        for u in urls:
+            if time.time() > deadline:
+                break
+            futs.append(ex.submit(_one, u))
+        # wait() intoarce controlul la expirarea bugetului; sarcinile inca in
+        # zbor nu mai blocheaza afisarea listei (nu folosim 'with', care ar
+        # astepta terminarea lor la iesire).
+        concurrent.futures.wait(futs, timeout=max(0.1, deadline - time.time()))
+        try:
+            ex.shutdown(wait=False, cancel_futures=True)
+        except TypeError:   # Python 3.8 (Kodi 19)
+            ex.shutdown(wait=False)
+    except Exception as err:
+        xbmc.log('[{0}] logo prefetch failed: {1}'.format(AddonID, str(err)), 2)
+        if ex is not None:
+            try:
+                ex.shutdown(wait=False)
+            except Exception:
+                pass
 
 
 def _epg_country_urls(cc):
@@ -4311,8 +4330,15 @@ def DismissPlaybackError(seconds=12):
 
 
 def _stream_watcher_active():
-    """StreamWatcher preia reconectarea doar daca merita: e instalat impreuna cu
-    TMDbHelper (cerinta build-ului) si e configurat sa monitorizeze playlistbee."""
+    """Intotdeauna False: playlistbee isi gestioneaza SINGUR reconectarea si
+    failoverul pe cele 3 surse ale aceluiasi canal (StreamMonitor).
+    StreamWatcher exclude explicit plugin.video.playlistbee, deci nu mai exista
+    doi reconectori care sa se calce peste picioare."""
+    return False
+
+
+def _stream_watcher_active_legacy():
+    """Pastra doar ca referinta: conduita veche de predare catre StreamWatcher."""
     try:
         if not xbmc.getCondVisibility('System.AddonIsEnabled(script.stream.watcher)'):
             return False
@@ -4486,7 +4512,17 @@ class StreamMonitor(xbmc.Player):
             moves += 1
             addr_try = 1
             skip = self.origin_url
-        replay = _plugin_replay_url(self.plugin_url, skipurl=skip,
+        # Pastram toate sursele deja incercate (skipurl = 's1||s2...'), altfel
+        # la trecerea pe a 3-a sursa s-ar pierde prima sursa exclusa si am
+        # putea reveni la ea in loc sa epuizam cele 3 locatii ale canalului.
+        try:
+            _pq = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.plugin_url).query))
+            _skips = [s for s in (_pq.get('skipurl') or '').split('||') if s]
+        except Exception:
+            _skips = []
+        if skip and skip not in _skips:
+            _skips.append(skip)
+        replay = _plugin_replay_url(self.plugin_url, skipurl='||'.join(_skips),
                                     addr_try=addr_try, moves=moves)
         if not replay:
             return False
@@ -4877,6 +4913,18 @@ def PlayTrailer(params):
 
 
 def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_try=0, moves=0):
+    # Kodi poate pune in coada TOATE canalele listei cand se apasa un item
+    # (daca "Play next video automatically" include Episodes, iar listele live
+    # folosesc setContent('episodes') pentru TriPanel). La o cadere a conexiunii
+    # Kodi trece automat la canalul urmator din coada inainte ca StreamWatcher /
+    # StreamMonitor sa apuce sa reconecteze acelasi canal. Golim coada video;
+    # ramane doar canalul curent, deci o cadere il reia pe el, nu pe urmatorul.
+    try:
+        _pl = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+        if _pl.size() > 1:
+            _pl.clear()
+    except Exception:
+        pass
     # Failover: probe this address and same-channel alternatives before
     # resolving, so a dead address never reaches Kodi's player (which
     # would show its "Playback failed" dialog). skipurl is the address
@@ -4885,8 +4933,11 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_tr
         _cands = _failover_candidates(name, url, listurl)
     except Exception:
         _cands = [url]
-    if skipurl:
-        _cands = [c for c in _cands if c != skipurl] or [url]
+    # skipurl poate contine mai multe adrese ale aceluiasi canal, separate prin
+    # '||' (transmise de StreamWatcher la fiecare cadere: 3 surse / canal).
+    _skips = [s for s in (skipurl or '').split('||') if s] if skipurl else []
+    if _skips:
+        _cands = [c for c in _cands if c not in _skips] or [url]
     _winner = None
     _t0 = time.time()
     for _cand in _cands:
@@ -4925,6 +4976,14 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_tr
             listitem.setThumbnailImage(iconimage)
     DismissPlaybackError(seconds=12)  # safety net if the winner dies between probe and open
     xbmcplugin.setResolvedUrl(int(sys.argv[1]), True, listitem)
+    # Kodi may re-queue the directory items while resolving: make sure no
+    # "next channel" is left in the playlist after playback starts.
+    try:
+        _pl = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+        if _pl.size() > 1:
+            _pl.clear()
+    except Exception:
+        pass
 
     # The reconnect monitor is created BEFORE tracking, so it stays active during the whole playback
     # Alternative addresses of the same channel (the list has several locations per channel)

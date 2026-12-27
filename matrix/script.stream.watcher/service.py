@@ -7,6 +7,7 @@ Compatibil cu Kodi 19 (Matrix), Kodi 20 (Nexus), Kodi 21 (Omega) și Kodi 22 (Pi
 import re
 import threading
 import time
+import urllib.parse
 import xbmc
 import xbmcgui
 import xbmcaddon
@@ -23,6 +24,22 @@ _EXCLUDED_PLUGIN_PREFIXES = (
     "plugin://plugin.video.youtube/",
     "plugin://tmdbm.trailers/",
 )
+# Pluginuri care au DEJA propriul mecanism de reconectare si failover intre
+# sursele aceluiasi canal (playlistbee: 3 surse / canal, skipurl, 3 incercari
+# pe adresa, apoi trecere la urmatoarea locatie a aceluiasi canal).
+# Daca StreamWatcher le monitorizeaza si pe acestea, doua reconectori se lupta
+# si circuit breaker-ul opreste redarea inainte de failoverul corect.
+_OWN_RECONNECT_PLUGINS = (
+    "plugin://plugin.video.playlistbee/",
+)
+
+
+def _is_own_reconnect_playback(*urls):
+    """True cand fluxul apartine unui plugin cu reconectare proprie."""
+    for u in urls:
+        if u and any(str(u).startswith(p) for p in _OWN_RECONNECT_PLUGINS):
+            return True
+    return False
 # After setResolvedUrl the player no longer reports the plugin:// URL, so the
 # resolved forms must be recognised too: direct googlevideo.com streams (both
 # plugins) and the loopback MPD relays each plugin serves its manifest through
@@ -352,6 +369,11 @@ class StreamWatcher(xbmc.Player):
         self.last_total = 0
         self.resume_pos = 0
         self.drop_times = []   # recent drop timestamps (circuit breaker)
+        # Playlist Bee are 3 surse (MAC-uri) pentru acelasi canal TV. La fiecare
+        # cadere il rugam sa sara peste sursa care a picat si sa o aleaga pe
+        # urmatoarea din lista, nu pe canalul urmator.
+        self.skip_sources = []
+        self.last_channel = ""
 
         self.load_settings()
         xbmc.log("[StreamWatcher] Serviciul de fundal a pornit cu succes.", xbmc.LOGINFO)
@@ -427,6 +449,8 @@ class StreamWatcher(xbmc.Player):
         self.retry_count = 0
         self.resume_pos = 0
         self.drop_times = []
+        self.skip_sources = []
+        self.last_channel = ""
         xbmc.log(
             "[StreamWatcher] Redare exclusa de la reconectare (YouTube / TMDbM Trailers): {0}".format(url),
             xbmc.LOGINFO,
@@ -435,6 +459,22 @@ class StreamWatcher(xbmc.Player):
     def _is_excluded(self, *urls):
         """True only when the setting is enabled and a URL is YouTube/TMDbM."""
         return self.exclude_youtube_trailers and _is_excluded_playback(*urls)
+
+    def _plugin_orig_url(self):
+        """Adresa initiala (din lista IPTV) a canalului redat, din plugin_url."""
+        try:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.plugin_url or "").query)
+            return (q.get("url") or [""])[0]
+        except Exception:
+            return ""
+
+    def _channel_key(self):
+        """Identitatea canalului TV (sursa initiala + numele), pentru a sti
+        cand utilizatorul a schimbat canalul si trebuie resetate sursele sarite."""
+        orig = self._plugin_orig_url()
+        if not orig:
+            orig = (self.plugin_url or "").split("&url=")[0] or self.last_url
+        return "{0}|{1}".format(orig, self.last_name)
 
     def _enter_not_monitored_state(self, url="", reason="in afara selecției din setări"):
         """Mark the current playback as outside the selected reconnect scope.
@@ -454,6 +494,8 @@ class StreamWatcher(xbmc.Player):
         self.retry_count = 0
         self.resume_pos = 0
         self.drop_times = []
+        self.skip_sources = []
+        self.last_channel = ""
         xbmc.log(
             "[StreamWatcher] Redare nemonitorizata ({0}): {1}".format(reason, url),
             xbmc.LOGINFO,
@@ -548,6 +590,14 @@ class StreamWatcher(xbmc.Player):
                 self._enter_excluded_state(active_url)
                 return
 
+            # Playlist Bee isi face singur reconectarea si failoverul pe cele 3
+            # surse ale aceluiasi canal: StreamWatcher nu intervine aici.
+            if _is_own_reconnect_playback(infolabel_file, current_file):
+                self._enter_not_monitored_state(
+                    active_url, "playlistbee își gestionează singur reconectarea"
+                )
+                return
+
             # Selectable scope: this source/plugin is outside monitor_mode
             # (e.g. "Numai pluginurile din lista" and this plugin is not listed,
             # or "Numai fluxuri directe" but playback came from a plugin).
@@ -597,6 +647,15 @@ class StreamWatcher(xbmc.Player):
             self.last_name = title
             self.is_live = self.detect_if_live()
 
+            # Sursele deja incercate se pastreaza cat timp ramanem pe acelasi
+            # canal (chiar daca s-a trecut la alta sursa a lui); se reseteaza
+            # doar cand utilizatorul alege alt canal.
+            _key = self._channel_key()
+            if _key != self.last_channel:
+                self.skip_sources = []
+                self.drop_times = []
+                self.last_channel = _key
+
             # Redarea a pornit cu succes -> deblocăm flag-ul de reconectare
             self.is_reconnecting = False
 
@@ -619,6 +678,18 @@ class StreamWatcher(xbmc.Player):
                 self.getPlayingFile(), xbmc.getInfoLabel("Player.Filenameandpath")
             ):
                 self._enter_excluded_state(self.getPlayingFile())
+                return
+            # Playlist Bee isi gestioneaza singur reconectarea: pastram motivul
+            # explicit si aici, ca sa nu fie inlocuit de cel generic de mai jos.
+            if _is_own_reconnect_playback(
+                getattr(self, "plugin_url", ""),
+                self.getPlayingFile(),
+                xbmc.getInfoLabel("Player.Filenameandpath"),
+            ):
+                self._enter_not_monitored_state(
+                    self.getPlayingFile(),
+                    "playlistbee își gestionează singur reconectarea",
+                )
                 return
             # Same re-check for the selectable scope, now that the resolved
             # labels (and the stored plugin URL) are available.
@@ -827,6 +898,8 @@ class StreamWatcher(xbmc.Player):
             self.retry_count = 0
             self.last_url = ""
             self.plugin_url = ""
+            self.skip_sources = []
+            self.last_channel = ""
             self.is_reconnecting = False
             dismiss_playback_error(self.monitor, seconds=15, watcher=self)  # close the final failure dialog too
             return
@@ -836,10 +909,26 @@ class StreamWatcher(xbmc.Player):
         if self.is_vod and self.last_pos > 30:
             self.resume_pos = self.last_pos
 
+        # Playlist Bee: 3 surse (MAC-uri) pentru acelasi canal. La cadere,
+        # marcăm sursa care a picat ca exclusa si trecem la urmatoarea din lista
+        # (prin skipurl), nu la canalul urmator. O sursa noua inseamna alt
+        # server, deci resetam circuit breaker-ul la rotire.
+        now = time.time()
+        if "plugin.video.playlistbee" in (self.plugin_url or ""):
+            _orig = self._plugin_orig_url()
+            if _orig and _orig not in self.skip_sources:
+                self.skip_sources.append(_orig)
+                self.drop_times = []
+                xbmc.log(
+                    "[StreamWatcher] Sursa {0} a picat pentru '{1}'; se incearca urmatoarea sursa a aceluiasi canal ({2} excluse).".format(
+                        _orig[-24:], self.last_name, len(self.skip_sources)
+                    ),
+                    xbmc.LOGINFO,
+                )
+
         # Circuit breaker: too many drops in a short window = the server keeps refusing
         # this stream. Stop instead of fighting it all evening (the stable-playback reset
         # below alone would restart the retry counter forever on a flapping stream).
-        now = time.time()
         self.drop_times = [t for t in self.drop_times if now - t < 600]
         self.drop_times.append(now)
         if len(self.drop_times) >= 4:
@@ -860,6 +949,8 @@ class StreamWatcher(xbmc.Player):
             self.drop_times = []
             self.last_url = ""
             self.plugin_url = ""
+            self.skip_sources = []
+            self.last_channel = ""
             self.is_reconnecting = False
             dismiss_playback_error(self.monitor, seconds=15, watcher=self)  # close the final failure dialog too
             return
@@ -940,6 +1031,7 @@ class StreamWatcher(xbmc.Player):
             self.excluded
             or getattr(self, "not_monitored", False)
             or self._is_excluded(self.plugin_url, self.last_url)
+            or _is_own_reconnect_playback(self.plugin_url, self.last_url)
             or self._is_not_selected(self.plugin_url, self.last_url)
             or self._content_not_selected()
         ):
@@ -951,6 +1043,17 @@ class StreamWatcher(xbmc.Player):
 
         # 1. Fluxuri din Addon / Plugin (Playlist Bee, etc.)
         if target_plugin:
+            if "plugin.video.playlistbee" in target_plugin and self.skip_sources:
+                try:
+                    _parts = urllib.parse.urlsplit(target_plugin)
+                    _q = dict(urllib.parse.parse_qsl(_parts.query, keep_blank_values=True))
+                    _q["skipurl"] = "||".join(self.skip_sources)
+                    target_plugin = urllib.parse.urlunsplit(
+                        (_parts.scheme, _parts.netloc, _parts.path,
+                         urllib.parse.urlencode(_q), _parts.fragment)
+                    )
+                except Exception:
+                    pass
             safe_plugin_url = target_plugin.replace('"', '\\"')
             xbmc.log("[StreamWatcher] Re-executare prin PlayMedia (plugin): {0}".format(safe_plugin_url), xbmc.LOGINFO)
             xbmc.executebuiltin('PlayMedia("{0}")'.format(safe_plugin_url))

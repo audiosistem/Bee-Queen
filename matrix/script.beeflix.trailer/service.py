@@ -97,6 +97,12 @@ def _blocked():
     return _cond('Player.HasVideo') or _dialog_open()
 
 
+def _user_input_recent():
+    """Actiune reala de telecomanda/tastatura/mouse (Kodi reseteaza idle la
+    terminarea redarii, deci nu folosim fereastra veche de 15s de aici)."""
+    return xbmc.getGlobalIdleTime() < 3
+
+
 _MOVIE_TV_DBTYPES = ('movie', 'tvshow', 'episode', 'season')
 _MOVIE_TV_CONTENT = ('movies', 'tvshows', 'episodes', 'seasons')
 
@@ -1076,6 +1082,7 @@ def main():
     auto_pending = False
     prev_has_video = False
     last_blocked = 0.0
+    trailer_ended_at = 0.0
     restore_focus_id = 0
     restore_pos = None
     last_container = ''
@@ -1094,15 +1101,15 @@ def main():
         _ctx_val = '1' if _setting('contextTrailer') else ''
         if (home_win.getProperty('BeeflixTrailer.ContextMenu') or '') != _ctx_val:
             home_win.setProperty('BeeflixTrailer.ContextMenu', _ctx_val)
-        # La schimbarea listei (alt addon, alt folder) anti-repetarea se reseteaza:
-        # acelasi titlu poate primi trailer din nou in alt context.
-        # Nu resetam insa din cauza schimbarilor facute de redarea trailerului
-        # (containerul se schimba singur la start/stop) - altfel trailerul ar
-        # reporni in bucla. Resetam doar cand utilizatorul navigheaza efectiv.
+        # La schimbarea listei (alt addon, alt folder) anti-repetarea se reseteaza
+        # doar la navigare reala a utilizatorului. La terminarea trailerului Kodi
+        # reincarca directory-ul si reseteaza idle-ul, deci conditia veche
+        # (idle < 15s) stergea garda si pornea trailerul in bucla pe acelasi poster.
         container_now = _info('Container.FolderPath')
         if container_now != last_container:
             last_container = container_now
-            if not auto_pending and xbmc.getGlobalIdleTime() < 15:
+            if (not auto_pending and _user_input_recent()
+                    and time.time() - trailer_ended_at > 8):
                 fired_key = ''
                 fired_tmdb = ''
         # Daca trailerul auto-pornit tocmai s-a terminat/oprit, restaurez
@@ -1120,6 +1127,9 @@ def main():
             except Exception as exc:
                 _log('restaurare focus esuata: {}'.format(exc), xbmc.LOGWARNING)
             auto_pending = False
+            trailer_ended_at = time.time()
+            # Garda anti-repetare ramane pe itemul care tocmai a rulat: daca
+            # utilizatorul nu se misca, trailerul NU se mai repornește.
         prev_has_video = has_video
         try:
             if not _auto_trailer_enabled():
@@ -1144,6 +1154,11 @@ def main():
                     elif lib_key != current_key:
                         current_key = lib_key
                         since = now
+                        # Schimbare reala de selectie: la revenirea pe itemul
+                        # anterior trailerul are voie sa ruleze din nou.
+                        if _user_input_recent():
+                            fired_key = ''
+                            fired_tmdb = ''
                     elif (lib_key != fired_key and now - since >= _delay_secs()
                           and now - last_blocked >= _COOLDOWN
                           and not _cond('Container.IsUpdating')):
@@ -1225,9 +1240,12 @@ def main():
             if key != current_key:
                 current_key = key
                 since = now
-                # fired_key NU se reseteaza aici: ramane garda anti-repetare
-                # si dupa revenirea din playback (altfel trailerul reporneste
-                # singur la ~5s dupa Stop). Se schimba doar cand alt poster trage.
+                # Garda ramane dupa revenirea din playback (stationar = o singura
+                # rulare), dar se re-armeaza la navigare reala, ca la revenirea
+                # pe posterul anterior trailerul sa poata rula din nou.
+                if _user_input_recent():
+                    fired_key = ''
+                    fired_tmdb = ''
                 try:
                     home_win.clearProperty('AutoTrailerYouTube')
                 except Exception:

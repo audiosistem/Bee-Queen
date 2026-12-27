@@ -16,7 +16,7 @@
     </category>
     <category label="Subtitle translation accuracy (opt-in)">
         <setting id="subtitleAdapt" type="bool" label="Adapt translated subtitles (human-like: idioms, register, max 2 lines x 42 chars, CPS)" default="false" />
-        <setting id="subtitleCps" type="integer" label="Max characters per second (15-17)" default="16" />
-        <setting id="subtitleMaxLines" type="integer" label="Max lines on screen" default="2" />
+        <setting id="subtitleCps" type="number" label="Max characters per second (15-17)" default="16" />
+        <setting id="subtitleMaxLines" type="number" label="Max lines on screen" default="2" />
     </category>
 </settings>

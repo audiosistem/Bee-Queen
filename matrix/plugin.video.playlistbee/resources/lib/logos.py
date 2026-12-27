@@ -18,6 +18,8 @@ Este complet independenta de skin: se aplica doar listelor de canale live
 """
 
 import os
+import threading
+import time
 
 try:
     from PIL import Image
@@ -42,6 +44,17 @@ MAX_LOGO_WIDTH = 900
 # Folosita doar pentru diagnoza, ex. logata de apelant.
 LAST_ERROR = None
 
+# Negative cache pentru siglele care nu se mai descarca (404 / timeout / host
+# mort): fara ea, fiecare deschidere de lista reincearca aceleasi URL-uri,
+# ceea ce intarzia navigarea cu mai multe secunde.
+FAIL_TTL = 6 * 3600   # 6 ore
+
+
+def _fail_path(cache_dir, url):
+    import hashlib
+    return os.path.join(cache_dir, 'fail_{0}.txt'.format(
+        hashlib.md5(url.encode('utf-8')).hexdigest()))
+
 
 def _cache_path(cache_dir, url):
     import hashlib
@@ -49,7 +62,7 @@ def _cache_path(cache_dir, url):
         hashlib.md5(url.encode('utf-8')).hexdigest()))
 
 
-def pad_logo(url, cache_dir, download=None, timeout=12):
+def pad_logo(url, cache_dir, download=None, timeout=5):
     """
     Returns the path of a local PNG where the logo is centred on a 2:3
     transparent canvas, or None if the logo could not be prepared
@@ -80,6 +93,24 @@ def pad_logo(url, cache_dir, download=None, timeout=12):
             LAST_ERROR = 'cache remove: %s' % ex
             return None
 
+    fail_path = _fail_path(cache_dir, url)
+    try:
+        if os.path.isfile(fail_path) and time.time() - os.path.getmtime(fail_path) < FAIL_TTL:
+            LAST_ERROR = 'negative cache'
+            return None
+    except Exception:
+        pass
+
+    def _mark_fail(reason):
+        global LAST_ERROR
+        LAST_ERROR = reason
+        try:
+            with open(fail_path, 'w', encoding='utf-8') as f:
+                f.write(str(int(time.time())))
+        except Exception:
+            pass
+        return None
+
     if not os.path.isdir(cache_dir):
         try:
             os.makedirs(cache_dir, exist_ok=True)
@@ -108,11 +139,9 @@ def pad_logo(url, cache_dir, download=None, timeout=12):
                            'Chrome/120.0 Safari/537.36')
             data = urllib.request.urlopen(req, timeout=timeout).read()
     except Exception as ex:
-        LAST_ERROR = 'download: %s' % ex
-        return None
+        return _mark_fail('download: %s' % ex)
     if not data:
-        LAST_ERROR = 'empty download'
-        return None
+        return _mark_fail('empty download')
 
     try:
         import io
@@ -120,8 +149,7 @@ def pad_logo(url, cache_dir, download=None, timeout=12):
         logo.load()
         logo = logo.convert('RGBA')
     except Exception as ex:
-        LAST_ERROR = 'decode: %s' % ex
-        return None
+        return _mark_fail('decode: %s' % ex)
 
     # Sigla este deja portrait (mai inalta decat lata, ex. poster) - nu are
     # nevoie de planare, imaginea se foloseste asa cum este. O sigla
@@ -154,9 +182,28 @@ def pad_logo(url, cache_dir, download=None, timeout=12):
                     resized)
         # Scriem intai intr-un fisier temporar si abia apoi il redenumim,
         # ca un PNG pe jumatate scris sa nu ramana niciodata in cache.
-        tmp = path + '.tmp'
-        canvas.save(tmp, 'PNG')
-        os.replace(tmp, path)
+        # Nume unic per thread: mai multi workeri pot pregati aceeasi sigla
+        # simultan fara sa se calce peste acelasi fisier .tmp (WinError 32).
+        tmp = '%s.%d.tmp' % (path, threading.get_ident())
+        # compress_level=1: PNG-ul e scris de 3-5x mai repede (si citit la fel
+        # de repede in Kodi), important la prima deschidere a unei liste cu
+        # zeci de sigle.
+        canvas.save(tmp, 'PNG', compress_level=1)
+        # Pe Windows, inlocuirea poate esua scurt daca Kodi citeste inca
+        # PNG-ul vechi; incercam de cateva ori inainte sa abandonam.
+        for _attempt in range(4):
+            try:
+                os.replace(tmp, path)
+                break
+            except OSError:
+                if _attempt == 3:
+                    raise
+                time.sleep(0.03 * (_attempt + 1))
+        try:
+            if os.path.isfile(fail_path):
+                os.remove(fail_path)
+        except Exception:
+            pass
     except Exception as ex:
         LAST_ERROR = 'compose/save: %s' % ex
         return None
