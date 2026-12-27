@@ -1270,7 +1270,7 @@ In addition to what livestreams allowed you to do, you can now,
       <fanart>fanart.png</fanart>
     </assets>
   </extension>
-</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.2.4" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
+</addon><addon id="plugin.video.playlistbee" name="[COLORorangered]Bee[/COLOR]" version="5.2.6" provider-name="AS-inspired by Nux007, Publish3r, Silhouette2022">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.requests" version="2.22.0" />
@@ -3984,9 +3984,10 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 				<icon>icon.png</icon>
 		</assets>
     </extension>
-</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.3.7" provider-name="AS">
+</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.4.4" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
+        <import addon="script.module.requests" version="2.22.0" />
     </requires>
     <extension point="xbmc.python.script" library="default.py" />
     <extension point="xbmc.service" library="service.py" start="startup" />
@@ -3994,7 +3995,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         <menu id="kodi.core.main">
             <item library="default.py" args="ctx=1">
                 <label>Trailer</label>
-                <visible>!String.IsEmpty(ListItem.Trailer) | !String.IsEmpty(ListItem.UniqueId(tmdb))</visible>
+                <visible>!String.IsEmpty(Window(Home).Property(BeeflixTrailer.ContextMenu)) + [!String.IsEmpty(ListItem.Trailer) | !String.IsEmpty(ListItem.UniqueId(tmdb))]</visible>
             </item>
         </menu>
     </extension>

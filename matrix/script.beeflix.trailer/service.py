@@ -5,6 +5,7 @@
 # plugin.video.youtube (fara subtitrari afisate). La terminare sau Stop,
 # intoarcerea pe Home este lasata Kodi/StreamWatcher (fara reluare in bucla
 # prin proprietatea AutoTrailerYouTube verificata de StreamWatcher).
+import os
 import re
 import threading
 import time
@@ -19,10 +20,30 @@ _COOLDOWN = 15
 # Preloaderul de pornire (parcurgerea meniurilor + incalzirea cache-ului) e
 # dezactivat: Home se incarca singur, iar la final meniul din stanga se retrage.
 PRELOAD_WIDGETS = False
+# Pre-incarcarea in fundal a tuturor widgeturilor la pornire (Files.GetDirectory
+# pe fiecare widgetPath) e oprita: la pornire concureaza cu widgeturile vizibile
+# din Home si le intarzie. Poate fi reactivata punand True.
+WARM_WIDGETS = False
+# Primul rand de widgeturi din Home are prioritate la pornire: skinul pune
+# poarta BingieRowsGate (Startup.xml) si arata doar randul 1510 pana are
+# continut; serviciul ridica poarta cand primul rand are elemente, ca sa apara
+# primul sub masca de start si sa nu fie inlocuit de randul 2.
+FIRST_ROW_PRIORITY = True
+FIRST_ROW_WAIT = 6.0            # secunde de la afisarea Home cat il asteptam
+FIRST_ROW_RELOAD_AFTER = 9.0    # daca inca e gol, fortez reincarcarea widgeturilor
 
 
 def _log(msg, level=xbmc.LOGINFO):
     xbmc.log('{} {}'.format(LOG_PREFIX, msg), level)
+
+
+def _setting(name):
+    """Every action of this script is opt-in via addon settings (all false by default)."""
+    try:
+        import xbmcaddon
+        return (xbmcaddon.Addon('script.beeflix.trailer').getSetting(name) or '').strip().lower() == 'true'
+    except Exception:
+        return False
 
 
 def _notify(message, title='Bee Preloader'):
@@ -74,6 +95,19 @@ def _blocked():
     """Posterul a fost selectat (info, meniu contextual, alegere player) sau
     ruleaza deja ceva: numaratoarea pentru trailer nu mai are sens."""
     return _cond('Player.HasVideo') or _dialog_open()
+
+
+_MOVIE_TV_DBTYPES = ('movie', 'tvshow', 'episode', 'season')
+_MOVIE_TV_CONTENT = ('movies', 'tvshows', 'episodes', 'seasons')
+
+
+def _is_movie_or_tv_item():
+    """True doar pentru iteme marcate explicit ca film sau serial."""
+    dbtype = _info('Container.ListItem.DBType').strip().lower()
+    if dbtype in _MOVIE_TV_DBTYPES:
+        return True
+    content = _info('Container.Content').strip().lower()
+    return content in _MOVIE_TV_CONTENT
 
 
 def _read_tmdb_api_key():
@@ -185,6 +219,30 @@ def _tmdb_search_video(title, year, dbtype, content=''):
     return '', ''
 
 
+def _kodi_subtitle_lang():
+    """Limba aleasa in Kodi la Player > Language > Subtitle language, ca ISO
+    639-1 (ex. 'de'); 'en' cand nu e setata o limba anume (none, original,
+    forced_only, default) sau cand limba nu poate fi convertita."""
+    import json
+    raw = ''
+    try:
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Settings.GetSettingValue',
+            'params': {'setting': 'locale.subtitlelanguage'}})) or '{}')
+        raw = str((reply.get('result') or {}).get('value') or '').strip()
+    except Exception:
+        raw = ''
+    if raw and raw.lower() not in ('none', 'original', 'forced_only', 'default',
+                                   'forced', 'off'):
+        try:
+            code = str(xbmc.convertLanguage(raw, xbmc.ISO_639_1) or '').strip()
+        except Exception:
+            code = ''
+        if code and code.isalpha() and len(code) == 2:
+            return code.lower()
+    return 'en'
+
+
 def _resolve_info_tokens(text):
     """Inlocuieste $INFO[...] / $ESCINFO[...] (si variantele URL-encodate)."""
     import urllib.parse
@@ -281,6 +339,209 @@ def _warm_widget_paths(monitor):
             _log('warm {}/{} esuat: {}'.format(index + 1, len(urls), exc), xbmc.LOGWARNING)
         if monitor.waitForAbort(1.5):
             return
+
+
+def _translate(path):
+    try:
+        import xbmcvfs
+        return xbmcvfs.translatePath(path)
+    except Exception:
+        return path
+
+
+def _active_skin():
+    try:
+        return xbmc.getSkinDir() or ''
+    except Exception:
+        return ''
+
+
+def _skin_resolution_folders():
+    """Folderele de rezolutie ale skinului activ, in ordinea din addon.xml."""
+    folders = []
+    try:
+        import xml.etree.ElementTree as ET
+        root = ET.parse(_translate('special://skin/addon.xml')).getroot()
+        for res in root.iter('res'):
+            folder = (res.get('folder') or '').strip()
+            if folder and folder not in folders:
+                folders.append(folder)
+    except Exception:
+        pass
+    for fallback in ('1080i', '16x9', '720p'):
+        if fallback not in folders:
+            folders.append(fallback)
+    return folders
+
+
+def _skin_include_file(filename='script-skinshortcuts-includes.xml'):
+    """Fisierul de include al skinului activ, indiferent de rezolutie."""
+    try:
+        import xbmcvfs
+        for folder in _skin_resolution_folders():
+            path = xbmcvfs.translatePath(
+                'special://skin/{}/{}'.format(folder, filename))
+            if xbmcvfs.exists(path):
+                return path
+    except Exception:
+        pass
+    return ''
+
+
+def _skin_marker_file():
+    folder = _translate('special://profile/addon_data/script.beeflix.trailer/')
+    return folder, os.path.join(folder, 'last_skin.txt')
+
+
+def _load_skin_marker():
+    try:
+        _, marker = _skin_marker_file()
+        with open(marker, 'r', encoding='utf-8') as fh:
+            return fh.read().strip()
+    except Exception:
+        return ''
+
+
+def _save_skin_marker(current):
+    try:
+        folder, marker = _skin_marker_file()
+        if not os.path.isdir(folder):
+            os.makedirs(folder)
+        with open(marker, 'w', encoding='utf-8') as fh:
+            fh.write(current)
+    except Exception:
+        pass
+
+
+def _signal_skin_change(previous, current):
+    """Anunta schimbarea skinului si curata proprietatile skinului vechi (opt-in)."""
+    if not _setting('skinChangeNotify'):
+        return
+    if not previous or not current or previous == current:
+        return
+    _log('Skin schimbat: {} -> {}'.format(previous, current))
+    try:
+        xbmcgui.Dialog().notification(
+            'Skin schimbat', '{} -> {}'.format(previous, current),
+            xbmcgui.NOTIFICATION_INFO, 4000)
+    except Exception:
+        pass
+    try:
+        home = xbmcgui.Window(10000)
+        for prop in ('BingieRowsGate', 'BingieFirstWidgetId'):
+            home.clearProperty(prop)
+    except Exception:
+        pass
+
+
+def _first_home_widget():
+    """(id, path) pentru primul rand de widgeturi din Home.
+
+    Randurile sunt generate de script.skinshortcuts in
+    script-skinshortcuts-includes.xml; primul include widget_base cu
+    condition="true" din template-ul Widgets este primul rand din Home.
+    """
+    try:
+        import xml.etree.ElementTree as ET
+        includes = _skin_include_file()
+        if not includes:
+            raise OSError(
+                'script-skinshortcuts-includes.xml lipseste in skinul {}'.format(
+                    _active_skin()))
+        root = ET.parse(includes).getroot()
+        for inc in root.iter('include'):
+            name = inc.get('name') or ''
+            if not name.startswith('skinshortcuts-template-Widgets-'):
+                continue
+            for child in inc.findall('include'):
+                if (child.get('content') != 'widget_base'
+                        or child.get('condition') != 'true'):
+                    continue
+                params = dict((p.get('name'), p.get('value') or '')
+                              for p in child.findall('param'))
+                wid = params.get('widgetid', '').strip()
+                path = params.get('widgetPath', '').strip()
+                if wid and path:
+                    return wid, path
+    except Exception as exc:
+        _log('primul rand: nu pot citi include-urile skinului: {}'.format(exc),
+             xbmc.LOGWARNING)
+    return '', ''
+
+
+def _warmable_path(path):
+    """Path-ul widgetului fara parametrul reload (depinde de o proprietate)."""
+    path = path.replace('&amp;', '&')
+    return re.sub(r'[&?]reload=\$INFO\[[^\]]*\]', '', path)
+
+
+def _boost_first_row(monitor):
+    """Primul rand de widgeturi apare primul la pornire, sub masca de start.
+
+    1. skinul pune la pornire poarta BingieRowsGate, care arata doar primul
+       rand de widgeturi pana are continut (fara concurenta celorlalte
+       randuri, deci se incarca primul);
+    2. cand primul rand are elemente (sau dupa FIRST_ROW_WAIT) ridic poarta
+       (ClearProperty BingieRowsGate), deci apar si celelalte randuri;
+    3. daca primul rand a ramas gol, forteaza reincarcarea widgeturilor TMDb.
+    """
+    try:
+        wid, path = _first_home_widget()
+        if not wid:
+            _log('primul rand: nu am gasit primul widget in skin')
+            return
+        xbmc.executebuiltin('SetProperty(BingieFirstWidgetId,{},home)'.format(wid))
+        _log('primul rand: widget {} ({})'.format(wid, _warmable_path(path)[:90]))
+        for _ in range(240):
+            if monitor.abortRequested():
+                return
+            if _cond('Window.IsVisible(Home)'):
+                break
+            if monitor.waitForAbort(0.25):
+                return
+        else:
+            return
+        t_home = time.time()
+        released = False
+        reloaded = False
+        while not monitor.abortRequested():
+            try:
+                items = int(_info('Container({}).NumItems'.format(wid)) or 0)
+            except (TypeError, ValueError):
+                items = 0
+            elapsed = time.time() - t_home
+            if items > 0:
+                if not released:
+                    xbmc.executebuiltin('ClearProperty(BingieRowsGate,home)')
+                    _log('primul rand: {} elemente dupa {:.2f}s, dau drumul la restul'
+                         .format(items, elapsed))
+                break
+            if not released and elapsed >= FIRST_ROW_WAIT:
+                xbmc.executebuiltin('ClearProperty(BingieRowsGate,home)')
+                released = True
+                _log('primul rand: inca gol dupa {:.1f}s, dau drumul la restul'
+                     .format(elapsed))
+            if released and not reloaded and elapsed >= FIRST_ROW_RELOAD_AFTER:
+                try:
+                    xbmc.executebuiltin('SetProperty(TMDbHelper.Widgets.Reload,{},home)'
+                                        .format(int(time.time())))
+                    _log('primul rand: reincarcare fortata (gol dupa {:.1f}s)'
+                         .format(elapsed))
+                except Exception as exc:
+                    _log('primul rand: reincarcare esuata: {}'.format(exc),
+                         xbmc.LOGWARNING)
+                reloaded = True
+            if elapsed >= FIRST_ROW_RELOAD_AFTER + 6.0:
+                _log('primul rand: a ramas gol dupa {:.1f}s'.format(elapsed))
+                break
+            if monitor.waitForAbort(0.25):
+                return
+    except Exception as exc:
+        _log('primul rand: eroare: {}'.format(exc), xbmc.LOGWARNING)
+        try:
+            xbmc.executebuiltin('ClearProperty(BingieRowsGate,home)')
+        except Exception:
+            pass
 
 
 def _preload_home_widgets(monitor):
@@ -390,11 +651,53 @@ def _preload_home_widgets(monitor):
         _log('preload widgeturi esuat: {}'.format(exc), xbmc.LOGWARNING)
 
 
+def _first_widget_id():
+    """Id-ul primului rand de widgeturi din Home (setat de skin la pornire)."""
+    wid = ''
+    try:
+        wid = xbmc.getInfoLabel('Window(Home).Property(BingieFirstWidgetId)').strip()
+    except Exception:
+        wid = ''
+    return wid or '1510'
+
+
+def _startup_ready(menu):
+    """Incarcarea si update-ul s-au terminat: putem retrage meniul.
+
+    Conditii: Home afisat, fara dialoguri/busy, widgeturile nu se mai
+    actualizeaza, poarta de pornire e ridicata (primul rand are continut),
+    primul rand are elemente si utilizatorul nu a atins comenzile.
+    """
+    try:
+        if not xbmc.getCondVisibility('Window.IsVisible(Home)'):
+            return False
+        if (xbmc.getCondVisibility('Window.IsVisible(busydialog)')
+                or xbmc.getCondVisibility('Window.IsVisible(busydialognocancel)')
+                or xbmc.getCondVisibility('Window.IsVisible(DialogProgressBG.xml)')
+                or xbmc.getCondVisibility('System.HasActiveModalDialog')
+                or xbmc.getCondVisibility('Window.IsVisible(DialogVideoInfo.xml)')
+                or xbmc.getCondVisibility('Window.IsVisible(DialogConfirm.xml)')):
+            return False
+        if xbmc.getCondVisibility('Container(993100).IsUpdating'):
+            return False
+        if not xbmc.getCondVisibility('String.IsEmpty(Window(Home).Property(BingieRowsGate))'):
+            return False
+        wid = _first_widget_id()
+        if not xbmc.getCondVisibility('Integer.IsGreater(Container({}).NumItems,0)'.format(wid)):
+            return False
+        if not xbmc.getCondVisibility('System.IdleTime(2)'):
+            return False
+        return True
+    except Exception:
+        return False
+
+
 def _retract_home_menu(monitor, menu):
     """Retrage meniul din stanga: muta focusul in zona de widgeturi.
 
     Comanda "dreapta" din meniu intra in widgeturi: meniul se retrage si
-    widgeturile raman pe tot ecranul.
+    widgeturile raman pe tot ecranul, cu primul poster din primul rand
+    focusat (onright-ul meniului din skin face SetFocus(1510)).
     """
     try:
         # asteapta lista de widgeturi stabilizata, ca o reincarcare sa
@@ -427,21 +730,38 @@ def _retract_home_menu(monitor, menu):
             xbmc.executebuiltin('Action(Right)')
             pressed += 1
             monitor.waitForAbort(2.0)
-        _log('retragere meniu: {} comanda/zi, focus={}'.format(
+        # primul poster din primul rand trebuie sa ramana focusat
+        wid = _first_widget_id()
+        if (not xbmc.getCondVisibility('Control.HasFocus({})'.format(wid))
+                and not xbmc.getCondVisibility('Control.HasFocus({})'.format(menu))
+                and xbmc.getCondVisibility('Window.IsVisible(Home)')):
+            # focusul a ajuns in widgeturi dar nu pe primul rand: il asez explicit
+            try:
+                xbmc.executebuiltin('SetFocus({},0,absolute)'.format(wid))
+                monitor.waitForAbort(0.5)
+            except Exception:
+                pass
+        try:
+            ctrl = xbmc.getInfoLabel('System.CurrentControlID')
+        except Exception:
+            ctrl = '?'
+        _log('retragere meniu: {} comanda/zi, focus={} (control {})'.format(
             pressed, 'widgeturi' if (
                 xbmc.getCondVisibility('ControlGroup(3000).HasFocus()')
                 or not xbmc.getCondVisibility(
-                    'Control.HasFocus({})'.format(menu))) else 'NEREUSIT'))
+                    'Control.HasFocus({})'.format(menu))) else 'NEREUSIT', ctrl))
     except Exception as exc:
         _log('retragere meniu esuata: {}'.format(exc), xbmc.LOGWARNING)
 
 
 def _retract_menu_after_startup(monitor):
-    """Dupa update si incarcarea completa, retrage meniul din stanga.
+    """Dupa incarcare si update, retrage meniul din stanga.
 
-    Preloaderul nu mai parcurge meniurile la pornire: Home se incarca in
-    ritmul lui, iar cand totul e gata (dialoguri inchise, widgeturi stabile)
-    intram in zona de widgeturi, ca meniul sa se retraga.
+    Ordinea la pornire: se incarca Home si widgeturile (primul rand primul),
+    se termina update-urile/dialogurile, meniul primeste focus (dupa 3 s in
+    Bingie), apoi comanda "dreapta" il retrage din cadru si primul poster
+    ramane focusat; trailerul automat porneste de acolo dupa dwell.
+    Meniul reapare doar la comanda "stanga" din zona de widgeturi.
     """
     try:
         if xbmc.getSkinDir() == 'skin.bee.queen.silvo':
@@ -468,23 +788,29 @@ def _retract_menu_after_startup(monitor):
         if not menu:
             _log('retragere meniu sarita: meniul nu s-a incarcat')
             return
-        # update-ul si incarcarea completa: fara dialoguri, widgeturi stabile
-        for _ in range(180):
+        # asteapta incarcarea + update-ul + focusul pe meniu (pana la 60 s)
+        deadline = time.time() + 60.0
+        focus_waited = 0.0
+        while time.time() < deadline:
             if monitor.abortRequested() or xbmc.getCondVisibility('Player.HasVideo'):
                 return
-            busy = (xbmc.getCondVisibility('Window.IsVisible(busydialog)')
-                    or xbmc.getCondVisibility('Window.IsVisible(busydialognocancel)')
-                    or xbmc.getCondVisibility('Window.IsVisible(DialogProgressBG.xml)')
-                    or xbmc.getCondVisibility('System.HasActiveModalDialog'))
-            if (not busy
-                    and not xbmc.getCondVisibility('Container(993100).IsUpdating')
-                    and xbmc.getCondVisibility('System.IdleTime(2)')):
-                break
-            if monitor.waitForAbort(1):
+            if _startup_ready(menu):
+                if xbmc.getCondVisibility('Control.HasFocus({})'.format(menu)):
+                    break
+                # widgeturile sunt gata, dar meniul inca nu are focus:
+                # il asteptam (Bingie il focuseaza la 3 s dupa Home)
+                focus_waited += 0.5
+                if focus_waited >= 8.0:
+                    _log('retragere meniu sarita: meniul nu a primit focus')
+                    return
+            else:
+                focus_waited = 0.0
+            if monitor.waitForAbort(0.5):
                 return
         else:
             _log('retragere meniu sarita: incarcarea nu s-a terminat la timp')
             return
+        _log('retragere meniu: incarcarea s-a terminat, mut focusul in widgeturi')
         _retract_home_menu(monitor, menu)
     except Exception as exc:
         _log('retragere meniu esuata: {}'.format(exc), xbmc.LOGWARNING)
@@ -517,15 +843,167 @@ def _video_id_from(text):
     return m.group(1) if m else ''
 
 
-def _fire_trailer(trailer_url, tmdb_id, tvshow_id, dbtype, season, episode):
+def _fire_trailer(trailer_url, tmdb_id, tvshow_id, dbtype, season, episode, recap=False):
     video_id = _video_id_from(trailer_url)
     url = 'https://www.youtube.com/watch?v={}'.format(video_id) if video_id else ''
     xbmc.executebuiltin(
         'RunScript(script.beeflix.trailer,url={},tmdbid={},tvshowid={},dbtype={},'
-        'season={},episode={},bg=0)'.format(
-            url, tmdb_id, tvshow_id, dbtype, season, episode))
-    _log('pornesc trailer din biblioteca: tmdb={} tvshow={} dbtype={} s{}e{} video={}'.format(
-        tmdb_id, tvshow_id, dbtype, season, episode, video_id or 'TMDB'))
+        'season={},episode={},recap={},bg=0)'.format(
+            url, tmdb_id, tvshow_id, dbtype, season, episode,
+            '1' if recap else '0'))
+    _log('pornesc {} din biblioteca: tmdb={} tvshow={} dbtype={} s{}e{} video={}'.format(
+        'recap' if recap else 'trailer', tmdb_id, tvshow_id, dbtype,
+        season, episode, video_id or 'TMDB'))
+
+
+# ---------------------------------------------------------------------------
+# Recap pentru sezoane (preluat din plugin.video.tmdbmovies):
+# - serial (tvshow) -> trailerul serialului (logica existenta)
+# - sezonul 1 -> nimic
+# - sezonul N (N>=2) -> recap al sezonului N-1 (daca exista)
+# - episoade -> nimic
+# Valabil pentru ORICE plugin video cu seriale, nu doar TMDbHelper.
+# ---------------------------------------------------------------------------
+_RECAP_FN = None
+
+
+def _recap_fn():
+    """Importa o singura data get_season_recaps din plugin.video.tmdbmovies."""
+    global _RECAP_FN
+    if _RECAP_FN is not None:
+        return _RECAP_FN
+    for base in ('special://home/addons/plugin.video.tmdbmovies',
+                 'special://profile/addons/plugin.video.tmdbmovies'):
+        try:
+            path = _translate(base)
+            if not os.path.isdir(path):
+                continue
+            if path not in __import__('sys').path:
+                __import__('sys').path.insert(0, path)
+            lib = os.path.join(path, 'resources', 'lib')
+            if lib not in __import__('sys').path:
+                __import__('sys').path.insert(0, lib)
+            from resources.lib.context.extended_info_mod import get_season_recaps
+            _RECAP_FN = get_season_recaps
+            _log('functia Recap preluata din plugin.video.tmdbmovies')
+            return _RECAP_FN
+        except Exception as exc:
+            _log('recap: import din tmdbmovies esuat ({}): {}'.format(base, exc),
+                 xbmc.LOGWARNING)
+    return None
+
+
+def _dbtype_now():
+    return _info('Container.ListItem.DBType').strip().lower()
+
+
+def _content_now():
+    return _info('Container.Content').strip().lower()
+
+
+def _is_season_item():
+    return _dbtype_now() == 'season' or _content_now() == 'seasons'
+
+
+def _is_episode_item():
+    return _dbtype_now() == 'episode' or _content_now() == 'episodes'
+
+
+def _season_number():
+    for label in ('Container.ListItem.Season', 'ListItem.Season'):
+        val = _info(label).strip()
+        if val.isdigit():
+            return int(val)
+    for label in ('Container.ListItem.Title', 'Container.ListItem.Label'):
+        val = _info(label) or ''
+        m = re.search(r'\b(?:season|sezon(?:ul)?|s)\s*0?(\d{1,2})\b', val, re.I)
+        if m:
+            return int(m.group(1))
+    return 0
+
+
+def _show_name_for_recap():
+    for label in ('Container.ListItem.TVShowTitle', 'ListItem.TVShowTitle',
+                  'Container.ListItem.Title', 'Container.FolderName'):
+        raw = (_info(label) or '').strip()
+        raw = re.sub(r'\s*[-–|]?\s*(?:season|sezon(?:ul)?|s)\s*\d{1,2}\s*$', '', raw, flags=re.I).strip()
+        if raw and not raw.isdigit() and raw.lower() not in ('..', 'seasons', 'sezoane'):
+            return raw
+    return ''
+
+
+def _tmdb_show_meta(tv_id, season_num):
+    """(show_name, air_date) de pe TMDb pentru filtrul anti-spoiler."""
+    key = _read_tmdb_api_key()
+    if not key or not str(tv_id).isdigit():
+        return '', ''
+    import json
+    import urllib.request
+    out = ['', '']
+    for path, idx in (('/3/tv/{}'.format(tv_id), 0),
+                      ('/3/tv/{}/season/{}'.format(tv_id, season_num), 1)):
+        try:
+            url = 'https://api.themoviedb.org{}?api_key={}&language=en-US'.format(path, key)
+            req = urllib.request.Request(url, headers={'User-Agent': 'Kodi'})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode('utf-8', 'replace'))
+            if idx == 0:
+                out[0] = data.get('name') or ''
+            else:
+                out[1] = data.get('air_date') or ''
+        except Exception:
+            pass
+    return out[0], out[1]
+
+
+def _recap_video_id(tv_id, show_name, season_num):
+    """Intoarce YouTube video_id pentru recap-ul sezonului precedent."""
+    fn = _recap_fn()
+    if fn is None:
+        _log('recap sarit: plugin.video.tmdbmovies nu e instalat')
+        return ''
+    if season_num <= 1:
+        return ''
+    tv_id = str(tv_id or '').strip()
+    show = (show_name or '').strip()
+    air_date = ''
+    if tv_id.isdigit():
+        meta_name, air_date = _tmdb_show_meta(tv_id, season_num)
+        show = show or meta_name
+    if not show and tv_id.isdigit():
+        _, found = _tmdb_search_video(show, '', 'tvshow', 'tvshows')
+        tv_id = found or tv_id
+    if not show:
+        _log('recap sarit: nume serial necunoscut pentru sezonul {}'.format(season_num))
+        return ''
+    try:
+        items = fn(tv_id, show, season_num, air_date=air_date, max_items=5)
+    except Exception as exc:
+        _log('recap eroare pentru {} S{}: {}'.format(show, season_num, exc), xbmc.LOGWARNING)
+        return ''
+    if not items:
+        _log('recap: niciun recap gasit pentru {} S{} (S{})'.format(
+            show, season_num, season_num - 1))
+        return ''
+    # Alegem doar versiunea cea mai apreciata (vizualizari maxime, cu avantaj
+    # moderat pentru canalul oficial), indiferent de limbă: traducerea se
+    # asigura separat in bridge, nu sacrificam calitatea clipului pentru ea.
+    def _views(text):
+        m = re.search(r'(\d+(?:\.\d+)?)\s*([KMB])?',
+                      str(text or '').lower().replace(',', ''))
+        if not m:
+            return 0
+        mult = {'k': 1000, 'm': 1000000, 'b': 1000000000}.get(m.group(2) or '', 1)
+        return int(float(m.group(1)) * mult)
+
+    best = max(items, key=lambda it: _views(it.get('views_text'))
+               * (1.5 if it.get('official') else 1.0))
+    vid = best.get('key') or _video_id_from(best.get('url', ''))
+    if vid:
+        _log('recap pentru {} S{} -> S{}: {} | {} | {} ({})'.format(
+            show, season_num, season_num - 1, (best.get('name') or '')[:60],
+            best.get('channel') or '', best.get('views_text') or '', vid))
+    return vid
 
 
 def _auto_trailer_enabled():
@@ -535,6 +1013,8 @@ def _auto_trailer_enabled():
     background' pusa pe false. Daca skinul nu are bifa (ex. Aeon), ramane
     pornit implicit.
     """
+    if not (_setting('autoTrailer') or _setting('autoRecap')):
+        return False
     if _cond('Skin.HasSetting(Disable.AutoTrailerTMDBM)'):
         return False
     try:
@@ -558,30 +1038,35 @@ def _auto_trailer_enabled():
 
 
 def main():
-    try:
-        import tmdbm_patch
-        # sincron, la start="startup": patch-ul trebuie sa fie pe disc inainte
-        # ca serviciul tmdbm.trailers sa isi importe player.py
-        tmdbm_patch.ensure_patched()
-    except Exception as exc:
-        _log('patch tmdbm indisponibil: {}'.format(exc), xbmc.LOGWARNING)
+    if _setting('tmdbmPatch'):
+        try:
+            import tmdbm_patch
+            tmdbm_patch.ensure_patched()
+        except Exception as exc:
+            _log('patch tmdbm indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     monitor = xbmc.Monitor()
     try:
-        # preincarcarea widgeturilor in fundal (fara sa miste focusul)
-        threading.Thread(target=_warm_widget_paths, args=(monitor,),
-                         daemon=True).start()
-        if PRELOAD_WIDGETS:
-            # preload complet la pornire (widgeturi incarcate in avans)
+        if _setting('warmWidgets'):
+            threading.Thread(target=_warm_widget_paths, args=(monitor,),
+                             daemon=True).start()
+        if _setting('preloadWidgets'):
             threading.Thread(target=_preload_home_widgets, args=(monitor,),
                              daemon=True).start()
-        else:
-            # preloader dezactivat: dupa incarcarea completa doar retragem meniul
-            _log('preloader dezactivat la pornire')
+        elif _setting('menuRetract'):
             threading.Thread(target=_retract_menu_after_startup, args=(monitor,),
+                             daemon=True).start()
+        if _setting('firstRowPriority'):
+            threading.Thread(target=_boost_first_row, args=(monitor,),
                              daemon=True).start()
     except Exception as exc:
         _log('thread de pornire indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     home_win = xbmcgui.Window(10000)
+    _current_skin = _active_skin()
+    if _setting('skinChangeNotify'):
+        _signal_skin_change(_load_skin_marker(), _current_skin)
+    _save_skin_marker(_current_skin)
+    home_win.setProperty('BeeflixTrailer.ContextMenu',
+                         '1' if _setting('contextTrailer') else '')
     current_key = ''
     since = 0
     fired_key = ''
@@ -594,10 +1079,21 @@ def main():
     restore_focus_id = 0
     restore_pos = None
     last_container = ''
-    _log('serviciu auto-trailer pornit')
+    _log('serviciu pornit (opt-in: trailer={}, recap={}, ctx={})'.format(
+        _setting('autoTrailer'), _setting('autoRecap'), _setting('contextTrailer')))
     while not monitor.abortRequested():
         if monitor.waitForAbort(0.5):
             break
+        # skinul se poate schimba si fara repornirea Kodi
+        _now_skin = _active_skin()
+        if _now_skin and _now_skin != _current_skin:
+            if _setting('skinChangeNotify'):
+                _signal_skin_change(_current_skin, _now_skin)
+            _save_skin_marker(_now_skin)
+            _current_skin = _now_skin
+        _ctx_val = '1' if _setting('contextTrailer') else ''
+        if (home_win.getProperty('BeeflixTrailer.ContextMenu') or '') != _ctx_val:
+            home_win.setProperty('BeeflixTrailer.ContextMenu', _ctx_val)
         # La schimbarea listei (alt addon, alt folder) anti-repetarea se reseteaza:
         # acelasi titlu poate primi trailer din nou in alt context.
         # Nu resetam insa din cauza schimbarilor facute de redarea trailerului
@@ -638,7 +1134,8 @@ def main():
                 view = _current_view_id()
                 if (_cond('Window.IsActive(MyVideoNav.xml)')
                         and (not view
-                             or _cond('Skin.HasSetting(View{}_DetailsAutoTrailer)'.format(view)))):
+                             or _cond('Skin.HasSetting(View{}_DetailsAutoTrailer)'.format(view)))
+                        and _is_movie_or_tv_item()):
                     lib_key = (_info('Container.ListItem.UniqueId(tmdb)')
                                or _info('Container.ListItem.FileNameAndPath'))
                     now = time.time()
@@ -657,6 +1154,28 @@ def main():
                         episode = _info('Container.ListItem.Episode')
                         content = _info('Container.Content')
                         fired_key = lib_key
+                        # Reguli Recap: episoadele nu pornesc nimic; sezonul 1
+                        # nimic; sezonul N>=2 -> recap al sezonului N-1.
+                        if _is_episode_item():
+                            _log('episod la marcare: nimic (s{}e{})'.format(season, episode))
+                            continue
+                        if _is_season_item():
+                            if not _setting('autoRecap'):
+                                continue
+                            _snum = _season_number()
+                            if _snum <= 1:
+                                _log('sezonul 1 la marcare: nimic')
+                                continue
+                            _vid = _recap_video_id(
+                                tvshow_id or tmdb_id, _show_name_for_recap(), _snum)
+                            if _vid:
+                                _fire_trailer(
+                                    'https://www.youtube.com/watch?v={}'.format(_vid),
+                                    tvshow_id or tmdb_id, tvshow_id, 'tvshow',
+                                    _snum - 1, '', recap=True)
+                            continue
+                        if not _setting('autoTrailer'):
+                            continue
                         ident = tmdb_id or tvshow_id
                         if ident.isdigit():
                             # acelasi titlu nu mai reporneste trailerul automat
@@ -693,6 +1212,9 @@ def main():
             if not tmdb_now.isdigit() and not tvshow_now.isdigit():
                 current_key = ''
                 continue
+            if not _is_movie_or_tv_item():
+                current_key = ''
+                continue
             key = _info('Container.ListItem.UniqueId(tmdb)')
             if not key:
                 key = _info('Container.ListItem.FileNameAndPath')
@@ -715,7 +1237,8 @@ def main():
                 # — warm-up-ul prin GetDirectory provoca "Multiple busy dialogs
                 # active" si bloca pornirea la dwell).
                 _tmdb_now = _info('Container.ListItem.UniqueId(tmdb)')
-                if _tmdb_now and _tmdb_now.isdigit():
+                if (_tmdb_now and _tmdb_now.isdigit()
+                        and not _is_season_item() and not _is_episode_item()):
                     _dbt_now = _info('Container.ListItem.DBType')
 
                     def _warm(_key=key, _tmdb=_tmdb_now, _dbt=_dbt_now):
@@ -736,12 +1259,31 @@ def main():
                 continue
             tmdb_id = _info('Container.ListItem.UniqueId(tmdb)')
             dbtype = _info('Container.ListItem.DBType')
-            if warm_key == key and warm_video_id:
+            tvshow_id = _info('Container.ListItem.UniqueId(tvshow.tmdb)')
+            fired_key = key
+            season_num = 0
+            if _is_episode_item():
+                _log('episod la marcare: nimic')
+                continue
+            if _is_season_item():
+                if not _setting('autoRecap'):
+                    continue
+                season_num = _season_number()
+                if season_num <= 1:
+                    _log('sezonul 1 la marcare: nimic')
+                    continue
+                video_id = _recap_video_id(
+                    tvshow_id or tmdb_id, _show_name_for_recap(), season_num)
+                if video_id:
+                    _log('dwell atins pentru sezonul {}, recap S{}: {}'.format(
+                        season_num, season_num - 1, video_id))
+            elif not _setting('autoTrailer'):
+                continue
+            elif warm_key == key and warm_video_id:
                 video_id = warm_video_id
                 _log('video_id din cache de la focus: {}'.format(video_id))
             else:
                 video_id = _resolve_video_id(tmdb_id, dbtype)
-            fired_key = key
             if not video_id:
                 _log('niciun trailer gasit pentru tmdb_id={}'.format(tmdb_id))
                 continue
@@ -776,9 +1318,13 @@ def main():
                         restore_pos = int(_v)
                         break
             auto_pending = True
-            xbmc.executebuiltin(
-                'RunScript(script.beeflix.trailer,url=https://www.youtube.com/watch?v={},tmdbid={},dbtype={},bg=0)'.format(
-                    video_id, tmdb_id, dbtype))
+            _cmd = 'RunScript(script.beeflix.trailer,url=https://www.youtube.com/watch?v={},tmdbid={},dbtype={}'.format(
+                video_id, (tvshow_id or tmdb_id) if season_num else tmdb_id,
+                'tvshow' if season_num else dbtype)
+            if season_num:
+                _cmd += ',tvshowid={},season={},recap=1'.format(tvshow_id, season_num - 1)
+            _cmd += ',bg=0)'
+            xbmc.executebuiltin(_cmd)
         except Exception as exc:
             _log('eroare bucla auto-trailer: {}'.format(exc), xbmc.LOGWARNING)
     _log('serviciu auto-trailer oprit')

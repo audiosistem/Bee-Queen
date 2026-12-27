@@ -3,6 +3,12 @@
 
 tmdbm.trailers ramane stock pe disc. La pornirea Kodi, serviciul acestui addon
 verifica player.py din tmdbm si aplica, in ordine, patch-urile care lipsesc:
+- limba subtitrarii preferate = limba setata in Kodi la Player > Subtitles
+  (locale.subtitlelanguage); cand in Kodi nu e setata o limba anume, engleza;
+- trailerul pornit prin acest bridge are mereu subtitrarea in acea limba:
+  pista existenta in limba respectiva sau traducerea automata a subtitrarii
+  auto-generate (ASR) / a celei originale, inclusiv cand YouTube nu serveste
+  tlang= si se foloseste traducerea de rezerva;
 - subtitrarea auto-generata (ASR) este si ea tradusa in limba preferata;
 - numele vorbitorului nu apare in replica ("JOHN:", "Peter:", "Ned");
 - liniile care sunt doar numele vorbitorului sunt scoase din cue.
@@ -30,6 +36,129 @@ TARGET = 'special://home/addons/tmdbm.trailers/resources/lib/player.py'
 
 # (marker deja aplicat, text vechi, text nou, descriere)
 PATCHES = [
+    ('beeflix: subtitrare in limba din Kodi (blocul de constante)',
+     """SUBTITLE_OFF = 0
+SUBTITLE_ORIGINAL = 1
+SUBTITLE_PREFERRED = 2
+""",
+     """SUBTITLE_OFF = 0
+SUBTITLE_ORIGINAL = 1
+SUBTITLE_PREFERRED = 2
+# beeflix: subtitrare in limba din Kodi (blocul de constante)
+_BEEFLIX_SUB_LANG = None
+_BEEFLIX_SUB_TS = 0.0
+
+
+def _beeflix_kodi_subtitle_lang():
+    \"\"\"Limba de subtitrare aleasa in Kodi (Player > Language > Subtitle
+    language), ca ISO 639-1. Cand nu e setata o limba anume (none, original,
+    forced_only, default sau gol) se foloseste engleza.\"\"\"
+    global _BEEFLIX_SUB_LANG, _BEEFLIX_SUB_TS
+    now = time.time()
+    if _BEEFLIX_SUB_TS and now - _BEEFLIX_SUB_TS < 1.0:
+        return _BEEFLIX_SUB_LANG or 'en'
+    _BEEFLIX_SUB_TS = now
+    raw = ''
+    try:
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Settings.GetSettingValue',
+            'params': {'setting': 'locale.subtitlelanguage'}})) or '{}')
+        raw = str((reply.get('result') or {}).get('value') or '').strip()
+    except Exception:
+        raw = ''
+    code = ''
+    if raw and raw.lower() not in ('none', 'original', 'forced_only',
+                                   'default', 'forced', 'off'):
+        try:
+            code = str(xbmc.convertLanguage(raw, xbmc.ISO_639_1) or '').strip()
+        except Exception:
+            code = ''
+    _BEEFLIX_SUB_LANG = code or 'en'
+    return _BEEFLIX_SUB_LANG
+
+
+def _beeflix_kodi_subtitle_fallback():
+    \"\"\"Pentru care piste se foloseste traducerea de rezerva (Google) cand
+    YouTube nu serveste tlang=: ASR / pista originala in limba clipului, cand
+    limba ceruta difera de limba clipului.\"\"\"
+    try:
+        return bool(_beeflix_kodi_subtitle_lang()) and _same_language(
+            _clip_language(raw_tracks, audio_language), preferred)
+    except Exception:
+        return False
+""",
+     'limba de subtitrare din Kodi'),
+    ('beeflix: modul de subtitrare = limba din Kodi',
+     """    raw = str(_subtitle_setting('subtitles', '') or '').strip().lower()
+    if raw in ('original', '1'):
+        return SUBTITLE_ORIGINAL
+""",
+     """    # beeflix: modul de subtitrare = limba din Kodi (Player > Subtitles)
+    if _beeflix_kodi_subtitle_lang():
+        return SUBTITLE_PREFERRED
+    raw = str(_subtitle_setting('subtitles', '') or '').strip().lower()
+    if raw in ('original', '1'):
+        return SUBTITLE_ORIGINAL
+""",
+     'modul de subtitrare'),
+    ('beeflix: limba subtitrarii preferate = limba din Kodi',
+     """def _preferred_subtitle_lang():
+    custom = str(_subtitle_setting('subtitle_language', '') or '').strip().replace('_', '-')
+""",
+     """def _preferred_subtitle_lang():
+    # beeflix: limba subtitrarii preferate = limba din Kodi (implicit engleza)
+    if _beeflix_kodi_subtitle_lang():
+        return _beeflix_kodi_subtitle_lang()
+    custom = str(_subtitle_setting('subtitle_language', '') or '').strip().replace('_', '-')
+""",
+     'limba subtitrarii preferate'),
+    ('beeflix: traducere de rezerva si fara tlang',
+     """        elif 'tlang=' in url and 'fmt=ttml' not in url:
+            if (_warm_subtitle_translation(url, status)
+""",
+     """        elif ('tlang=' in url or _beeflix_kodi_subtitle_fallback()) and 'fmt=ttml' not in url:
+            # beeflix: traducere de rezerva si fara tlang
+            if (_warm_subtitle_translation(url, status)
+""",
+     'traducere de rezerva si fara tlang'),
+    ('beeflix: traducere automata cand YouTube nu serveste tlang',
+     """        if (not _same_language(asr.get('languageCode'), preferred)
+                and _probe_subtitle_track(_subtitle_url(asr, preferred))):
+            add(asr, translate_to=preferred, default=True)
+        else:
+            add(asr, default=True)
+    elif translatable:
+""",
+     """        if (not _same_language(asr.get('languageCode'), preferred)
+                and _probe_subtitle_track(_subtitle_url(asr, preferred))):
+            add(asr, translate_to=preferred, default=True)
+        elif not _same_language(asr.get('languageCode'), preferred):
+            # beeflix: traducere automata cand YouTube nu serveste tlang
+            add(asr, translate_to=preferred, default=True)
+        else:
+            add(asr, default=True)
+    elif translatable:
+""",
+     'traducere automata ASR'),
+    ('beeflix: traducere automata a pistei originale',
+     """        if (not skip_translation
+                and _probe_subtitle_track(_subtitle_url(translatable, preferred))):
+            add(translatable, translate_to=preferred, default=True)
+        else:
+            add(original, default=True)
+    if not picked and original:
+""",
+     """        if (not skip_translation
+                and _probe_subtitle_track(_subtitle_url(translatable, preferred))):
+            add(translatable, translate_to=preferred, default=True)
+        elif not skip_translation:
+            # beeflix: traducere automata a pistei originale
+            add(translatable, translate_to=preferred, default=True)
+        else:
+            add(original, default=True)
+    if not picked and original:
+""",
+     'traducere automata pista originala'),
     ('add(asr, translate_to=preferred',
      """    elif asr:
         add(asr, default=True)

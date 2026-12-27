@@ -551,6 +551,163 @@ def _epg_enabled():
     return len(_epg_countries()) > 0
 
 
+# ---------------------------------------------------------------------------
+# EPG country of a playlist. The EPG is matched ONLY against the playlist's
+# own country (e.g. Bulgaria -> epg_ripper_BG1), so a list always shows that
+# country's programmes and language. Without this, a channel name that exists
+# in several countries ("NOVA", "HBO", "MAX SPORT 1", "Eurosport 1", ...) took
+# the EPG of the first selected country whose source happened to contain it
+# (Romanian/Albanian/Czech programmes in the Bulgarian list).
+# Lists not tied to one country (Ex-Yu = several countries, ChristMas, custom
+# lists) keep using all selected countries, the majority country winning.
+# ---------------------------------------------------------------------------
+_LIST_COUNTRY_WORDS = {
+    'albania': 'al', 'austria': 'at',
+    'belgia': 'be', 'belgium': 'be',
+    'bosnia': 'ba', 'bosniaihercegovina': 'ba', 'bosniaherzegovina': 'ba',
+    'bulgaria': 'bg',
+    'canada': 'ca',
+    'cehia': 'cz', 'czech': 'cz', 'czechia': 'cz', 'czechrepublic': 'cz',
+    'croatia': 'hr', 'hrvatska': 'hr',
+    'danemarca': 'dk', 'denmark': 'dk',
+    'finlanda': 'fi', 'finland': 'fi',
+    'france': 'fr', 'franta': 'fr',
+    'germania': 'de', 'germany': 'de', 'deutschland': 'de',
+    'grecia': 'gr', 'greece': 'gr',
+    'ungaria': 'hu', 'ungary': 'hu', 'hungary': 'hu',
+    'italia': 'it', 'italy': 'it',
+    'macedonia': 'mk',
+    'olanda': 'nl', 'netherlands': 'nl', 'netherland': 'nl', 'holland': 'nl',
+    'norvegia': 'no', 'norway': 'no',
+    'polonia': 'pl', 'poland': 'pl', 'polska': 'pl',
+    'portugal': 'pt', 'portugalia': 'pt',
+    'romania': 'ro',
+    'rusia': 'ru', 'russia': 'ru',
+    'serbia': 'rs', 'srbija': 'rs',
+    'slovenia': 'si', 'slovenija': 'si',
+    'spania': 'es', 'spain': 'es', 'espana': 'es',
+    'suedia': 'se', 'sweden': 'se', 'sverige': 'se',
+    'elvetia': 'ch', 'switzerland': 'ch', 'schweiz': 'ch',
+    'turcia': 'tr', 'turkey': 'tr', 'turkiye': 'tr',
+    'ucraina': 'ua', 'ukraine': 'ua', 'ukraina': 'ua',
+    'uk': 'uk', 'unitedkingdom': 'uk', 'greatbritain': 'uk',
+    'usa': 'us', 'us': 'us', 'unitedstates': 'us',
+}
+# multi-country playlists: EPG is taken from the selected countries among these
+_LIST_COUNTRY_GROUPS = {
+    'exyu': ('ba', 'hr', 'rs', 'si', 'me', 'mk'),
+}
+
+
+def _list_country_key(text):
+    s = unicodedata.normalize('NFKD', (text or '').lower())
+    s = ''.join(ch for ch in s if not unicodedata.combining(ch))
+    s = re.sub(r'[^a-z]+', '', s)
+    return re.sub(r'\d+$', '', s)
+
+
+def _list_country(label, url=''):
+    """EPG country of a playlist ('bg', or a tuple for multi-country lists
+    like Ex-Yu), or None when the list is not tied to a country.
+    The URL file name is checked first (Bulgaria.m3u8, BULGARIA2.m3u8,
+    Danemarca.m3u8 ...), then the list label."""
+    cands = []
+    if url:
+        try:
+            path = urllib.parse.urlsplit(url).path
+            stem = urllib.parse.unquote(path.rstrip('/').rsplit('/', 1)[-1])
+            stem = re.sub(r'\.(m3u8?|txt|plx)$', '', stem, flags=re.IGNORECASE)
+            cands.append(stem)
+        except Exception:
+            pass
+    if label:
+        cands.append(label)
+    for raw in cands:
+        key = _list_country_key(raw)
+        if key in _LIST_COUNTRY_WORDS:
+            return _LIST_COUNTRY_WORDS[key]
+        if key in _LIST_COUNTRY_GROUPS:
+            return _LIST_COUNTRY_GROUPS[key]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Live TV channel logo -> 2:3 poster (resources/lib/logos.py).
+# A channel logo is a wide image, but TriPanel/info panels show it in a tall
+# (~2:3) frame with aspectratio "scale", so the logo gets stretched and
+# cropped. The plugin composites the logo, centred and fitted, onto a
+# transparent 2:3 canvas and exposes that PNG as ListItem.Art(poster).
+# The list row keeps the original logo (icon/thumb); VOD items are untouched.
+# ---------------------------------------------------------------------------
+_LOGO_CACHE_DIR = os.path.join(addon_data_dir, 'logos')
+_LOGO_PREFETCH_BUDGET = 6.0   # seconds spent preparing posters before listing
+_LOGO_PREFETCH_WORKERS = 8
+
+
+def _live_logo_poster(image):
+    """
+    Returns the path of a local 2:3 PNG with the channel logo centred, or ''
+    if it could not be prepared (the caller then keeps the original art).
+    """
+    if not image or not image.lower().startswith('http'):
+        return ''
+    try:
+        import resources.lib.logos as logos
+        out = logos.pad_logo(image, _LOGO_CACHE_DIR)
+        if out:
+            return out
+        if logos.LAST_ERROR:
+            xbmc.log('[{0}] logo poster skipped ({1}): {2}'.format(
+                AddonID, logos.LAST_ERROR, image[:90]), 2)
+    except Exception as ex:
+        xbmc.log('[{0}] logo padding failed: {1}'.format(AddonID, str(ex)), 2)
+    return ''
+
+
+def _prefetch_live_logos(channels):
+    """
+    Prepares the 2:3 poster PNGs for the live channels about to be listed,
+    in parallel and within a short time budget; whatever is not ready in
+    time keeps the original logo and is built on the next open (the PNGs
+    are cached in addon_data/logos).
+    """
+    if not channels:
+        return
+    try:
+        import resources.lib.logos as logos
+    except Exception:
+        return
+    if not logos._HAS_PIL:
+        return
+    urls = []
+    seen = set()
+    for c in channels:
+        if IsVodChannel(c):
+            continue
+        u = (c.get('tvg_logo') or c.get('logo') or '').strip()
+        if not u.lower().startswith('http') or u in seen:
+            continue
+        seen.add(u)
+        urls.append(u)
+    if not urls:
+        return
+    start = time.time()
+
+    def _one(u):
+        if time.time() - start > _LOGO_PREFETCH_BUDGET:
+            return
+        try:
+            logos.pad_logo(u, _LOGO_CACHE_DIR)
+        except Exception:
+            pass
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=_LOGO_PREFETCH_WORKERS) as ex:
+            list(ex.map(_one, urls))
+    except Exception as ex:
+        xbmc.log('[{0}] logo prefetch failed: {1}'.format(AddonID, str(ex)), 2)
+
+
 def _epg_country_urls(cc):
     if cc in _EPG_URLS:
         return list(_EPG_URLS[cc])
@@ -562,9 +719,13 @@ def _epg_for_countries(epg_urls, channels, list_key='', list_label=''):
         return None
     if len(epg_urls) == 1:
         return FastEpg(epg_urls[0], channels, list_key, list_label)
-    merged = FastEpg(epg_urls[0], channels, list_key, list_label)
-    for _u in epg_urls[1:]:
-        _other = FastEpg(_u, channels, list_key, list_label)
+    parts = [FastEpg(_u, channels, list_key, list_label) for _u in epg_urls]
+    # majority country of the list first: for a channel present in several
+    # sources, the programme of the country that matched most channels of
+    # this list wins (not simply the first country selected in Settings)
+    parts.sort(key=lambda p: -len(p.match))
+    merged = parts[0]
+    for _other in parts[1:]:
         for _k, _v in _other.match.items():
             merged.match.setdefault(_k, _v)
         merged.progs.update(_other.progs)
@@ -578,8 +739,9 @@ DEFAULT_EPG_URL = "https://epgshare01.online/epgshare01/epg_ripper_ALL_SOURCES1.
 EPG_DIR = os.path.join(cacheDir, "epg_fast")
 EPG_REFRESH_HOURS = 6      # refresh interval in hours (background)
 EPG_WINDOW_HOURS = 14      # how many hours of programmes are kept
-EPG_MAX_PER_CHANNEL = 10   # how many programmes are kept per channel
-EPG_INDEX_VERSION = 4     # bump when channel matching changes -> automatic rebuild
+EPG_MAX_PER_CHANNEL = 60   # programmes kept per channel (covers the window even for 15-min shows)
+EPG_INDEX_VERSION = 6     # bump when channel matching/index content changes -> automatic rebuild
+EPG_MATCH_KEEP = 12       # match caches kept per EPG source (one per opened list)
 EPG_LOCK_MINUTES = 2       # the lock expires if the download shows no activity
 EPG_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
@@ -594,6 +756,18 @@ _PREFIX_RE = re.compile(r'^\s*[a-z]{2,3}\s*[:|\-]\s*')
 # country tags at the end: "(FR)", "[NL]", "(DE)" -> used as a country hint, not as a name
 _CC_TAG_RE = re.compile(r'[\s\-|]*[\(\[]\s*([a-z]{2,3})\s*[\)\]]\s*$')
 _LOOSE_WORDS = set(['tv', 'channel', 'kanal', 'canal', 'television', 'televizija', 'televizioni', 'the', 'and'])
+# Brand names spelled differently in the country's EPG (international/abbreviated
+# name -> the EPG's own normalized name, in the local script). Only used when
+# the normal matching found nothing, so it cannot override an exact match.
+_EPG_ALIASES = {
+    'bulgariaonair': ('българияонеър',),
+    'nova': ('нователевизия',),
+    'diemafamily': ('диемафемили',),
+    'ngc': ('nationalgeographicchannel',),
+    'ngcwild': ('natgeowild',),
+    'natgeowild': ('natgeowild',),
+    'natgeo': ('nationalgeographicchannel',),
+}
 _TRANSLIT = {
     'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e', 'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y',
     'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f',
@@ -811,15 +985,19 @@ def BuildFastEpg(epg_url, force=False):
     try:
         xbmc.log("[{0}] Fast EPG: starting download {1}".format(AddonID, epg_url), 2)
         if epg_url.startswith('http'):
-            # download only if the upstream file changed (ETag / Last-Modified)
+            # download only if the upstream file changed (ETag / Last-Modified);
+            # the conditional headers are used only when the existing index was
+            # built by this same EPG_INDEX_VERSION - after a version bump the
+            # file must be parsed again (e.g. more programmes kept per channel)
             hdrs = dict(EPG_HEADERS)
             try:
                 with open(meta_file, 'r', encoding='utf-8') as f:
                     _old = json.load(f)
-                if _old.get('etag'):
-                    hdrs['If-None-Match'] = _old['etag']
-                if _old.get('lastmod'):
-                    hdrs['If-Modified-Since'] = _old['lastmod']
+                if _old.get('v', 1) == EPG_INDEX_VERSION:
+                    if _old.get('etag'):
+                        hdrs['If-None-Match'] = _old['etag']
+                    if _old.get('lastmod'):
+                        hdrs['If-Modified-Since'] = _old['lastmod']
             except Exception:
                 pass
             resp = requests.get(epg_url, stream=True, timeout=(15, 60), headers=hdrs)
@@ -1140,6 +1318,18 @@ class FastEpg(object):
                             if not _pref and len(_suff) == 1:
                                 lst = _suff[0]
                                 break
+                    if not lst:
+                        # brand names written differently in the local EPG
+                        # ("BULGARIA ON AIR" vs "България он еър", "NGC" vs
+                        # "National Geographic Channel")
+                        for _lk in (lk_d, lk_t):
+                            for _alias in _EPG_ALIASES.get(_lk, ()):
+                                _hit = names.get(_alias) or names.get('~' + _alias)
+                                if _hit:
+                                    lst = _hit
+                                    break
+                            if lst:
+                                break
                 if lst:
                     hint = _epg_cc_hint(dname)
                     if hint:
@@ -1167,8 +1357,17 @@ class FastEpg(object):
                 with open(_tmp, 'w', encoding='utf-8') as f:
                     json.dump(self.match, f, ensure_ascii=False, separators=(',', ':'))
                 os.replace(_tmp, _match_file)
-                for _old in os.listdir(base):
-                    if _old.startswith("match_") and _old.endswith(".json") and _old != os.path.basename(_match_file):
+                # Pastram mai multe fisiere de potrivire (unul per lista): la
+                # revenirea pe o lista deja deschisa potrivirea e instant (HIT),
+                # nu se mai recitesc names.json-urile tuturor tarilor EPG.
+                _matches = [_f for _f in os.listdir(base)
+                            if _f.startswith("match_") and _f.endswith(".json")]
+                if len(_matches) > _EPG_MATCH_KEEP:
+                    try:
+                        _matches.sort(key=lambda _f: os.path.getmtime(os.path.join(base, _f)))
+                    except Exception:
+                        pass
+                    for _old in _matches[:-_EPG_MATCH_KEEP]:
                         try:
                             os.remove(os.path.join(base, _old))
                         except Exception:
@@ -3633,6 +3832,20 @@ def _tmdb_worker():
             pass
 
 
+def _list_has_groups(chList):
+    """True if at least one channel has a non-empty group-title.
+
+    Some country playlists (e.g. Bulgaria, Hungary, Denmark, Finland,
+    Macedonia, Norway) carry no group-title at all; their channels must be
+    listed directly, with EPG and the TriPanel layout, exactly like a group
+    that is already opened.
+    """
+    for c in chList or []:
+        if (c.get('group_title') or '').strip():
+            return True
+    return False
+
+
 def IsVodChannel(channel):
     u = (channel.get("url") or "").lower()
     path = u.split('?')[0]
@@ -3838,12 +4051,28 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
     # nicio tara bifata = fara EPG; una/mai multe bifate = se descarca doar acelea.
     # Listele pur VOD (filme/seriale) nu il ating deloc.
     _live_only = [c for c in chList if not IsVodChannel(c)] if (mode == 2 or mode == 10) else []
+    # Lista fara niciun group-title (ex. Bulgaria, Hungary): se afiseaza direct
+    # canalele, deci se comporta ca o lista "fara grupuri" - EPG + TriPanel.
+    _no_groups = bool(_live_only) and not _list_has_groups(_live_only)
+    if _no_groups:
+        _flat = True
     if _epg_enabled() and (mode == 2 or mode == 10) and _live_only:
         # the EPG is not needed at group level; it is loaded only when channels are shown
-        if not makeGroups or mode == 10:
+        if not makeGroups or _flat or mode == 10:
             list_name = globals().get('name') or ''  # list name from the plugin parameters
             list_label = CleanName(list_name).strip('[]') if mode == 2 else ''
-            fastEpg = _epg_for_countries([u for cc in _epg_countries() for u in _epg_country_urls(cc)], _live_only, list_key=url, list_label=list_label)
+            _epg_ccs = _epg_countries()
+            _list_cc = _list_country(list_label or list_name, url)
+            if _list_cc:
+                # only the list's own country: right programmes, right language
+                _wanted = _list_cc if isinstance(_list_cc, (tuple, list, set)) else (_list_cc,)
+                _epg_ccs = [cc for cc in _epg_ccs if cc in _wanted]
+                if not _epg_ccs:
+                    xbmc.log("[{0}] Fast EPG: list '{1}' is '{2}', not enabled in Settings -> no EPG".format(
+                        AddonID, list_label or list_name, _list_cc), 2)
+            _epg_urls = [u for cc in _epg_ccs for u in _epg_country_urls(cc)]
+            if _epg_urls:
+                fastEpg = _epg_for_countries(_epg_urls, _live_only, list_key=url, list_label=list_label)
 
 
     groupChannels = []
@@ -3879,6 +4108,10 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
             continue
         isGroupChannel = gListIndex < 0 and len(channels) > 1
         chs = [channels[0]] if isGroupChannel else channels
+        if tmdb_kind is None and not isGroupChannel:
+            # Live channels: build the 2:3 logo posters in parallel first, so
+            # the loop below only picks up cached files.
+            _prefetch_live_logos(chs)
 
         for channel in chs:
             _raw_name = common.GetEncodeString(channel["display_name"]) if not isGroupChannel else common.GetEncodeString(channel.get("group_title", channel["display_name"]))
@@ -4002,12 +4235,16 @@ def m3uCategory(url, logos, epg, cache, mode, gListIndex=-1, show_filter=None, s
                     _grp = (channel.get('group_title') or '').strip()
                     if _grp and _grp.lower() != (channel.get('display_name') or '').strip().lower():
                         tmdb_info = {'studio': _grp}
+                # Live channel only: 2:3 poster made from the channel logo, so
+                # the whole logo fits the tall frame of any skin. Row icons and
+                # thumbs keep the original logo; movie/series lists untouched.
+                _poster_fit = _live_logo_poster(image) if (tmdb_kind is None and not IsVodChannel(channel)) else ''
                 AddDir(name, chUrl, 3, image, epg=epg, index=-1, isFolder=False, IsPlayable=True, plot=plot, fanart=fanart, listurl=url, label2=epg_label2, info=tmdb_info,
                        tmdbid=tmdb_id, tmdbquery=(channel.get('display_name') or '') if tmdb_kind else '',
-                       dbtype=tmdb_dbtype, season=tmdb_season, episode=tmdb_episode)
+                       dbtype=tmdb_dbtype, season=tmdb_season, episode=tmdb_episode, poster=_poster_fit)
 
 
-    _live_view = (mode == 10 or (mode == 2 and not makeGroups)) and tmdb_kind is None and bool(_live_only)
+    _live_view = (mode == 10 or (mode == 2 and (not makeGroups or _flat))) and tmdb_kind is None and bool(_live_only)
     if _live_view:
         # Live TV (IPTV) gets the same TriPanel layout as movies: channels
         # list on the left, channel logo in the middle, EPG on the right.
@@ -4735,7 +4972,7 @@ def PlayUrl(name, url, iconimage=None, resume=0, listurl='', skipurl='', addr_tr
 
 def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uuid='0', isFolder=True, IsPlayable=False,
            background=None, cacheMin='0', plot="", fanart="", addToVdir=True, listurl='', label2='', info=None,
-           tmdbid='', tmdbquery='', dbtype='', season='', episode='', show='', sgroup='', props=None):
+           tmdbid='', tmdbquery='', dbtype='', season='', episode='', show='', sgroup='', props=None, poster=''):
     urlParams = {'name': name, 'url': url, 'mode': mode, 'iconimage': iconimage, 'logos': logos, 'epg': epg, 'cache': cacheMin, 'uuid': uuid}
     if listurl:
         urlParams['listurl'] = listurl
@@ -4749,7 +4986,10 @@ def AddDir(name, url, mode, iconimage='', logos='', epg='', index=-1, move=0, uu
     liz = xbmcgui.ListItem(name, iconimage, iconimage)
     if label2:
         liz.setLabel2(label2)
-    liz.setArt({'icon': iconimage, 'thumb': iconimage})
+    art = {'icon': iconimage, 'thumb': iconimage}
+    if poster:
+        art['poster'] = poster
+    liz.setArt(art)
     labels = {"Title": name, "plot": plot, "plotoutline": '', "tagline": ''}
     if info:
         for k, v in info.items():

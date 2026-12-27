@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.3.7" provider-name="AS">
+<addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.4.4" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
+        <import addon="script.module.requests" version="2.22.0"/>
     </requires>
     <extension point="xbmc.python.script" library="default.py"/>
     <extension point="xbmc.service" library="service.py" start="startup"/>
@@ -9,7 +10,7 @@
         <menu id="kodi.core.main">
             <item library="default.py" args="ctx=1">
                 <label>Trailer</label>
-                <visible>!String.IsEmpty(ListItem.Trailer) | !String.IsEmpty(ListItem.UniqueId(tmdb))</visible>
+                <visible>!String.IsEmpty(Window(Home).Property(BeeflixTrailer.ContextMenu)) + [!String.IsEmpty(ListItem.Trailer) | !String.IsEmpty(ListItem.UniqueId(tmdb))]</visible>
             </item>
         </menu>
     </extension>

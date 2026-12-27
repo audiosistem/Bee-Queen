@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+    <category label="Auto-trailer / Recap (all off by default)">
+        <setting id="autoTrailer" type="bool" label="Auto-trailer on dwell (movies and TV shows)" default="false" />
+        <setting id="autoRecap" type="bool" label="Auto-recap on seasons S2+ (most appreciated version of the previous season)" default="false" />
+        <setting id="recapTranslate" type="bool" label="Translate recap subtitles to Kodi's subtitle language (adapted, when no native track exists)" default="false" />
+        <setting id="contextTrailer" type="bool" label="Show 'Trailer' in the context menu" default="false" />
+    </category>
+    <category label="Startup and skin actions (all off by default)">
+        <setting id="menuRetract" type="bool" label="Retract the left menu after startup" default="false" />
+        <setting id="firstRowPriority" type="bool" label="First Home widget row priority (BingieRowsGate)" default="false" />
+        <setting id="warmWidgets" type="bool" label="Preload widget paths in the background" default="false" />
+        <setting id="preloadWidgets" type="bool" label="Preload Home menus at startup" default="false" />
+        <setting id="tmdbmPatch" type="bool" label="Patch tmdbm.trailers player at startup" default="false" />
+        <setting id="skinChangeNotify" type="bool" label="Notify and clean old properties on skin change" default="false" />
+    </category>
+    <category label="Subtitle translation accuracy (opt-in)">
+        <setting id="subtitleAdapt" type="bool" label="Adapt translated subtitles (human-like: idioms, register, max 2 lines x 42 chars, CPS)" default="false" />
+        <setting id="subtitleCps" type="integer" label="Max characters per second (15-17)" default="16" />
+        <setting id="subtitleMaxLines" type="integer" label="Max lines on screen" default="2" />
+    </category>
+</settings>

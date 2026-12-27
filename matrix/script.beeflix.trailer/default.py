@@ -1,11 +1,15 @@
+import os
 import re
 import sys
+import time
 
 import xbmc
 import xbmcaddon
 import xbmcgui
+import xbmcvfs
 
 LOG_PREFIX = '[beeflix-trailer]'
+ADDON = xbmcaddon.Addon('script.beeflix.trailer')
 
 
 def _log(msg, level=xbmc.LOGINFO):
@@ -124,6 +128,25 @@ def _zoom_until_stop():
         pass
 
 
+def _kodi_subtitle_lang():
+    """Limba setata in Kodi la Player > Language > Subtitle language, ca ISO
+    639-1; 'en' cand nu e setata o limba anume (none/original/forced/default)."""
+    try:
+        import json
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Settings.GetSettingValue',
+            'params': {'setting': 'locale.subtitlelanguage'}})) or '{}')
+        raw = str((reply.get('result') or {}).get('value') or '').strip()
+        if raw and raw.lower() not in ('none', 'original', 'forced_only',
+                                       'default', 'forced', 'off'):
+            code = str(xbmc.convertLanguage(raw, xbmc.ISO_639_1) or '').strip()
+            if code:
+                return code
+    except Exception:
+        pass
+    return 'en'
+
+
 def _prewarm_mpd(video_id):
     """Warm the tmdbm shared-proxy MPD cache so the player's first demux probe
     does not race the handler's first-hit manifest generation."""
@@ -238,6 +261,204 @@ def _tmdb_trailer_video_id(tmdb_id, dbtype):
     return best
 
 
+def _setting(name, default=False):
+    """Addon setting citit la apelare (nu se bazeaza pe cache-ul invoker-ului)."""
+    try:
+        raw = (ADDON.getSetting(name) or '').strip().lower()
+        if raw in ('', 'default'):
+            return default
+        return raw == 'true'
+    except Exception:
+        return default
+
+
+def _setting_int(name, default):
+    try:
+        return int(ADDON.getSetting(name) or default)
+    except Exception:
+        return default
+
+
+def _adapted_subs_cache_path(video_id, sub_lang):
+    """Calea cache-ului de subtitrari folosit de player (doar date, nu cod)."""
+    import xbmcvfs
+    return xbmcvfs.translatePath('special://temp/yt_subs/{}_{}_v3.vtt'.format(
+        video_id, str(sub_lang or 'ro').split('-')[0].lower()))
+
+
+def _own_subs_dir():
+    import xbmcvfs
+    path = xbmcvfs.translatePath(
+        'special://profile/addon_data/script.beeflix.trailer/subs')
+    try:
+        if not os.path.isdir(path):
+            os.makedirs(path)
+    except Exception:
+        pass
+    return path
+
+
+def _caption_track_urls(video_id, lang='en'):
+    """BaseUrl-urile semnate ale pistelor de subtitrare, din playerul YouTube."""
+    import json
+    import urllib.request
+    lang = (lang or 'en').split('-')[0].lower()
+    payload = {
+        'context': {'client': {
+            'clientName': 'IOS', 'clientVersion': '20.20.7',
+            'deviceMake': 'Apple', 'deviceModel': 'iPhone16,2',
+            'osName': 'iOS', 'osVersion': '18.5.0.22F76',
+            'platform': 'MOBILE', 'hl': 'en', 'gl': 'US',
+        }},
+        'videoId': video_id,
+        'contentCheckOk': True,
+        'racyCheckOk': True,
+    }
+    headers = {
+        'Origin': 'https://m.youtube.com',
+        'User-Agent': ('com.google.ios.youtube/20.20.7 (iPhone16,2; U; '
+                       'CPU iOS 18.5.0.22F76 like Mac OS X)'),
+        'X-YouTube-Client-Name': '5',
+        'X-YouTube-Client-Version': '20.20.7',
+        'Content-Type': 'application/json',
+    }
+    try:
+        req = urllib.request.Request(
+            'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+            data=json.dumps(payload).encode('utf-8'), headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = json.loads(resp.read().decode('utf-8', 'replace'))
+        tracks = (((body.get('captions') or {}).get('playerCaptionsTracklistRenderer') or {})
+                  .get('captionTracks') or [])
+        out = []
+        for tr in tracks:
+            code = str(tr.get('languageCode') or '').split('-')[0].lower()
+            base = str(tr.get('baseUrl') or '').replace('&amp;', '&')
+            if base and code == lang:
+                base = '&'.join(p for p in base.split('&') if not p.startswith('xosf='))
+                out.append(base)
+        # prefera pista non-ASR (traducere umana), apoi ASR
+        out.sort(key=lambda u: 1 if 'kind=asr' in u else 0)
+        return out
+    except Exception as exc:
+        _log('caption tracks failed: {}'.format(str(exc)[:100]), xbmc.LOGWARNING)
+        return []
+
+
+def _fetch_source_vtt(video_id, lang='en'):
+    """Ia subtitrarea originala (VTT) de pe YouTube, fara cheie API."""
+    import urllib.request
+    headers = {'User-Agent': ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                              'AppleWebKit/537.36 (KHTML, like Gecko) '
+                              'Chrome/131.0.0.0 Safari/537.36')}
+    urls = [u + ('&' if '?' in u else '?') + 'fmt=vtt'
+            for u in _caption_track_urls(video_id, lang)]
+    base = 'https://www.youtube.com/api/timedtext?v={}&fmt=vtt'.format(video_id)
+    urls += [base + '&lang=' + lang, base + '&lang=' + lang + '&kind=asr']
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = resp.read()
+            text = data.decode('utf-8', 'replace').lstrip('\ufeff')
+            if 'WEBVTT' in text.upper() and '-->' in text:
+                return text
+        except Exception:
+            continue
+    return ''
+
+
+def _prepare_adapted_subtitles(video_id, sub_lang, is_recap=False):
+    """Pregateste VTT adaptat (traducator uman) in cache-ul playerului.
+
+    Se ruleaza intr-un thread, inainte de _play: playerul citeste acelasi fisier
+    de cache si il serveste ca pista tradusa, fara sa atingem codul sau.
+    """
+    import threading
+    if not video_id or not sub_lang:
+        return
+    if not (_setting('subtitleAdapt') or (is_recap and _setting('recapTranslate'))):
+        return
+    dst = str(sub_lang).split('-')[0].lower()
+    cps_max = max(12, min(18, _setting_int('subtitleCps', 16)))
+    max_lines = max(1, min(3, _setting_int('subtitleMaxLines', 2)))
+    dest = _adapted_subs_cache_path(video_id, dst)
+    own = os.path.join(_own_subs_dir(), '{}_{}.vtt'.format(video_id, dst))
+    if not dest:
+        return
+    try:
+        if not os.path.isdir(os.path.dirname(dest)):
+            os.makedirs(os.path.dirname(dest))
+    except Exception:
+        pass
+    # Daca avem deja adaptarea in cache-ul nostru, o punem la dispozitie imediat
+    try:
+        if (os.path.isfile(own) and os.path.getsize(own) > 0
+                and time.time() - os.path.getmtime(own) < 30 * 86400):
+            with open(own, 'rb') as fh:
+                data = fh.read()
+            tmp = dest + '.tmp'
+            with open(tmp, 'wb') as fh:
+                fh.write(data)
+            os.replace(tmp, dest)
+            return
+    except Exception:
+        pass
+
+    ready = threading.Event()
+
+    def worker():
+        try:
+            from resources.lib import subtitle_quality
+            # Daca exista o pista umana in limba dorita, o preferam pe ea.
+            if any('kind=asr' not in u for u in _caption_track_urls(video_id, dst)):
+                _log('subtitle adapt: native {} captions exist, keeping them'.format(dst))
+                return
+            src = _fetch_source_vtt(video_id, 'en')
+            if not src:
+                _log('subtitle adapt: no source VTT for {}'.format(video_id))
+                return
+            # Pistele ASR „rolling” (ex. recap-uri) au fragmente de cuvinte,
+            # nu replici: traducerea/segmentarea noastra ar introduce pauze si
+            # majuscule artificiale. Le lasam playerului (timecode exacte,
+            # text continuu, fluent), si stergem adaptarea veche daca exista.
+            if subtitle_quality._is_rolling_asr(src):
+                for path in (own, dest):
+                    try:
+                        if os.path.isfile(path):
+                            os.remove(path)
+                    except Exception:
+                        pass
+                _log('subtitle adapt {} ({}): rolling ASR, las traducerea sincronizata a playerului'.format(
+                    video_id, dst))
+                return
+            vtt, stats = subtitle_quality.build_adapted_vtt(
+                src, 'en', dst, cps_max=cps_max, max_lines=max_lines)
+            if not vtt:
+                _log('subtitle adapt: translation failed for {}'.format(video_id))
+                return
+            data = vtt.encode('utf-8')
+            for path in (own, dest):
+                try:
+                    tmp = path + '.tmp'
+                    with open(tmp, 'wb') as fh:
+                        fh.write(data)
+                    os.replace(tmp, path)
+                except Exception as exc:
+                    _log('subtitle adapt write failed {}: {}'.format(path, exc),
+                         xbmc.LOGWARNING)
+            _log('subtitle adapt {} ({}): {} cues, avg {:.1f} CPS, max {:.1f} CPS, over={}'.format(
+                video_id, dst, stats.get('cues', 0), stats.get('cps_avg', 0),
+                stats.get('cps_max', 0), stats.get('over', 0)))
+        except Exception as exc:
+            _log('subtitle adapt error: {}'.format(exc), xbmc.LOGWARNING)
+        finally:
+            ready.set()
+
+    threading.Thread(target=worker, name='beeflix-sub-adapt', daemon=True).start()
+    ready.wait(2.5)
+
+
 def main():
     _main()
 
@@ -257,6 +478,7 @@ def _main():
     tvshow_id = (params.get('tvshowid') or params.get('tvshow_id') or '').strip()
     season = (params.get('season') or '').strip()
     episode = (params.get('episode') or '').strip()
+    is_recap = (params.get('recap') or '').strip().lower() in ('1', 'true', 'yes')
     if not tmdb_id:
         m = re.search(r'tmdb_id=(\d+)', url)
         if m:
@@ -330,7 +552,11 @@ def _main():
         built += '&season={}'.format(season)
     if episode.isdigit():
         built += '&episode={}'.format(episode)
+    # limba subtitrarii ceruta explicit (Kodi > Player > Subtitles); tmdbm
+    # foloseste aceeasi limba si cand isi alege singur pista
+    built += '&sub_lang={}'.format(_kodi_subtitle_lang())
     _set_home_props(built, url, video_id)
+    _prepare_adapted_subtitles(video_id, _kodi_subtitle_lang(), is_recap)
     _log('playing via tmdbm.trailers: {}'.format(built))
     _prewarm_mpd(video_id)
     _play(built, background)
