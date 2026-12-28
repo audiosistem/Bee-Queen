@@ -1547,6 +1547,7 @@ def manager(name, imdb, tmdb, content):
         else:
             items.append(('Add to [B]Watchlist[/B]', '/sync/watchlist'))
         items.append(('Add to [B]new List[/B]', '/users/me/lists/%s/items'))
+        addable, removable = [], []
         result = getTraktAsJsonPaged('/users/me/lists') or []
         for entry in result:
             try:
@@ -1555,29 +1556,29 @@ def manager(name, imdb, tmdb, content):
             except Exception:
                 continue
             in_list = _item_in_personal_list(slug, content, ids)
+            row = (ensure_str(list_name), slug)
             if in_list is True:
-                items.append((
-                    ensure_str('Remove from [B]%s[/B]' % list_name),
-                    '/users/me/lists/%s/items/remove' % slug
-                ))
+                removable.append(row)
             elif in_list is False:
-                items.append((
-                    ensure_str('Add to [B]%s[/B]' % list_name),
-                    '/users/me/lists/%s/items' % slug
-                ))
+                addable.append(row)
             else:
-                items.append((
-                    ensure_str('Add to [B]%s[/B]' % list_name),
-                    '/users/me/lists/%s/items' % slug
-                ))
-                items.append((
-                    ensure_str('Remove from [B]%s[/B]' % list_name),
-                    '/users/me/lists/%s/items/remove' % slug
-                ))
+                addable.append(row)
+                removable.append(row)
+        if addable:
+            items.append(('Add To [B]Trakt List[/B]...', 'picker:add'))
+        if removable:
+            items.append(('Remove From [B]Trakt List[/B]...', 'picker:remove'))
         select = control.selectDialog([i[0] for i in items], 'Trakt Lists Manager')
         if select == -1:
             return
         path = items[select][1]
+        if path in ('picker:add', 'picker:remove'):
+            pool = addable if path == 'picker:add' else removable
+            pick = control.selectDialog([row[0] for row in pool], 'Trakt Lists')
+            if pick < 0:
+                return
+            slug = pool[pick][1]
+            path = '/users/me/lists/%s/items' % slug if path == 'picker:add' else '/users/me/lists/%s/items/remove' % slug
         if '%s' in path:
             t = 'Add to [B]new List[/B]'
             k = control.keyboard('', t)

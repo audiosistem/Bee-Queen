@@ -154,6 +154,33 @@ except Exception:
     log_utils.log('Force 2.1.2 providers failed.', 1)
 
 
+# New providers in 2.2.4. Set once so an update turns them on. A later
+# untick is left alone.
+_NEW_PROVIDERS_224 = (
+    'anihq', 'internet_archive',
+)
+try:
+    if control.setting('providers.forced.224') != 'true':
+        for _name in _NEW_PROVIDERS_224:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.224', 'true')
+except Exception:
+    log_utils.log('Force 2.2.4 providers failed.', 1)
+
+# Dead providers in 2.2.4. Set once so an update turns them off, including a
+# source list saved earlier. A later tick is left alone.
+_OFF_PROVIDERS_224 = (
+    'cinetaro', 'dulo', 'movieuniverse', 'myvideolinks_net', 'vidlove',
+)
+try:
+    if control.setting('providers.forced.off.224') != 'true':
+        for _name in _OFF_PROVIDERS_224:
+            control.setSetting('provider.' + _name, 'false')
+        control.setSetting('providers.forced.off.224', 'true')
+except Exception:
+    log_utils.log('Force 2.2.4 providers off failed.', 1)
+
+
 # Enable Fanart.tv Artwork. Set once so an update turns it on. A later untick is left alone.
 try:
     if control.setting('fanart.artwork.forced.200') != 'true':

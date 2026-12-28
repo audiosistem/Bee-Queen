@@ -1,0 +1,229 @@
+# -*- coding: utf-8 -*-
+
+import re
+import unicodedata
+from datetime import date, timedelta
+from six.moves.urllib_parse import parse_qs, urlencode, urljoin, urlparse
+
+from resources.lib.modules import client
+from resources.lib.modules import scrape_sources
+from resources.lib.modules import source_utils
+from resources.lib.modules import tmdb_utils
+
+try:
+    from html import unescape as html_unescape
+except ImportError:
+    from six.moves.html_parser import HTMLParser
+    html_unescape = HTMLParser().unescape
+
+
+SITE = 'https://anihq.cc'
+_WATCH = SITE + '/watch/'
+_TIMEOUT = '8'
+_DL_ITEM = re.compile(
+    r'<a\b([^>]*\bdownload-section-item-link\b[^>]*)>(.*?)</a>', re.I | re.S)
+_HREF = re.compile(r'''href=["']([^"']+)["']''', re.I)
+_LABEL = re.compile(r'(?:Download-\d+|Pixeldrain)\s*\((Sub|Dub)\)', re.I)
+_PIXEL = re.compile(r'https://pixeldrain\.com/u/([A-Za-z0-9]{8})/?', re.I)
+_HEADING = re.compile(r'<h1\b[^>]*>(.*?)</h1>', re.I | re.S)
+# TMDB season/episode, first air date, optional hiatus, AniHQ installment slug.
+_SPLIT_SEASONS = {
+    ('209867', 1): ((29, 38, '2026-01-16', (34, 1), 'sousou-no-frieren-2nd-season'),),
+    ('94664', 1): ((12, 23, '2021-10-04', None, 'mushoku-tensei-isekai-ittara-honki-dasu-part-2'),),
+    ('94664', 2): (
+        (1, 12, '2023-07-10', None, 'mushoku-tensei-ii-isekai-ittara-honki-dasu'),
+        (13, 24, '2024-04-08', (19, 1), 'mushoku-tensei-ii-isekai-ittara-honki-dasu-part-2'),
+    ),
+    ('65942', 1): (
+        (26, 38, '2020-07-08', None, 'rezero-kara-hajimeru-isekai-seikatsu-2nd-season'),
+        (39, 50, '2021-01-06', None, 'rezero-kara-hajimeru-isekai-seikatsu-2nd-season-part-2'),
+        (51, 66, '2024-10-02', (59, 10), 'rezero-kara-hajimeru-isekai-seikatsu-3rd-season'),
+        (67, 85, '2026-04-08', (78, 7), 'rezero-kara-hajimeru-isekai-seikatsu-4th-season'),
+    ),
+    ('82684', 2): ((13, 24, '2021-07-06', None, 'tensei-shitara-slime-datta-ken-2nd-season-part-2'),),
+    ('102088', 1): ((14, 26, '2022-01-09', None, 'genjitsu-shugi-yuusha-no-oukoku-saikenki-part-2'),),
+}
+
+
+def _slug(title):
+    text = unicodedata.normalize('NFKD', title or '').encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+', '-', text).strip('-')
+
+
+def _plain(html):
+    text = re.sub(r'<[^>]+>', ' ', html or '')
+    return ' '.join(html_unescape(text).split())
+
+
+def _tmdb(path):
+    url = 'https://api.themoviedb.org/3/%s?api_key=%s&language=en-US' % (
+        path.lstrip('/'), tmdb_utils._tmdb_api_key())
+    data = client.request(url, timeout=_TIMEOUT, output='json')
+    return data if isinstance(data, dict) else {}
+
+
+def _titles(tmdb, title, localtitle, aliases):
+    seen = []
+    info = _tmdb('tv/%s' % tmdb)
+    for name in (title, localtitle, info.get('name'), info.get('original_name')):
+        if name and name not in seen:
+            seen.append(name)
+    extra = _tmdb('tv/%s/alternative_titles' % tmdb)
+    for row in extra.get('results') or []:
+        name = row.get('title') if isinstance(row, dict) else ''
+        if name and name not in seen:
+            seen.append(name)
+    if isinstance(aliases, list):
+        for row in aliases:
+            name = row.get('title') if isinstance(row, dict) else row
+            if name and name not in seen:
+                seen.append(name)
+    return seen
+
+
+def _episode_pages(tmdb, titles, season, episode):
+    for first, last, premiere, hiatus, slug in _SPLIT_SEASONS.get((str(tmdb), int(season)), ()):
+        if first <= int(episode) <= last:
+            offset = int(episode) - first
+            weeks = offset
+            if hiatus and int(episode) >= hiatus[0]:
+                weeks += hiatus[1]
+            expected = date.fromisoformat(premiere) + timedelta(weeks=weeks)
+            meta = _tmdb('tv/%s/season/%s/episode/%s' % (tmdb, season, episode))
+            if meta.get('episode_number') == int(episode) and meta.get('air_date') == expected.isoformat():
+                page = '%s-episode-%s' % (slug, offset + 1)
+                heading = page.replace('rezero-', 're-zero-', 1) if str(tmdb) == '65942' else page
+                yield page, {page, heading}
+            return
+    suffix = 'th' if 11 <= int(season) % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(int(season) % 10, 'th')
+    seen = set()
+    for name in titles:
+        title = _slug(name)
+        if not title or title in seen:
+            continue
+        seen.add(title)
+        season_slugs = ['%s-%s%s-season' % (title, season, suffix), '%s-season-%s' % (title, season)]
+        if int(season) == 1:
+            season_slugs.insert(0, title)
+        valid = {'%s-episode-%s' % (slug, episode) for slug in season_slugs}
+        for slug in season_slugs:
+            yield '%s-episode-%s' % (slug, episode), valid
+
+
+def _files(html):
+    found = []
+    for attrs, inner in _DL_ITEM.findall(html or ''):
+        label = _LABEL.search(_plain(inner))
+        href = _HREF.search(attrs)
+        if not label or not href:
+            continue
+        found.append((label.group(1).lower(), html_unescape(href.group(1)).strip()))
+    return found
+
+
+def _pixel_id(href):
+    match = _PIXEL.search(href or '')
+    if match:
+        return match.group(1)
+    link = href if href.startswith('http') else urljoin(SITE + '/', href)
+    host = (urlparse(link).hostname or '').lower()
+    if host not in ('anihq.cc', 'www.anihq.cc'):
+        return ''
+    go = link if 'go=1' in link else (link + ('&' if '?' in link else '?') + 'go=1')
+    landed = client.request(go, headers={'User-Agent': client.UserAgent, 'Referer': SITE + '/'},
+                            timeout=_TIMEOUT, output='geturl') or ''
+    match = _PIXEL.search(landed)
+    return match.group(1) if match else ''
+
+
+class source:
+    def __init__(self):
+        self.results = []
+        self.genre_filter = ['animation']
+        self.domains = ['anihq.cc']
+        self.base_link = SITE
+        self.probe_link = _WATCH + 'sousou-no-frieren-episode-1/'
+        self.headers = {
+            'User-Agent': client.UserAgent,
+            'Referer': SITE + '/',
+        }
+        self.probe_headers = dict(self.headers)
+
+
+    def tvshow(self, imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year):
+        if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
+            return
+        packed = aliases if isinstance(aliases, str) else repr(aliases or [])
+        return urlencode({
+            'tmdb': tmdb, 'title': tvshowtitle or '', 'localtitle': localtvshowtitle or '',
+            'aliases': packed, 'year': year or '',
+        })
+
+
+    def episode(self, url, imdb, tmdb, tvdb, title, premiered, season, episode):
+        if not url:
+            return
+        data = parse_qs(url)
+        data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
+        data['season'], data['episode'] = season, episode
+        return urlencode(data)
+
+
+    def sources(self, url, hostDict):
+        try:
+            if not url:
+                return self.results
+            data = parse_qs(url)
+            data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
+            tmdb = str(data.get('tmdb') or '')
+            season, episode = data.get('season'), data.get('episode')
+            if not tmdb.isdigit() or not str(season).isdigit() or not str(episode).isdigit():
+                return self.results
+            if int(season) < 1 or int(episode) < 1:
+                return self.results
+            try:
+                aliases = eval(data.get('aliases') or '[]')
+            except Exception:
+                aliases = []
+            titles = _titles(tmdb, data.get('title'), data.get('localtitle'), aliases)
+            for slug, valid in _episode_pages(tmdb, titles, season, episode):
+                page = _WATCH + slug + '/'
+                opened = client.request(page, headers=self.headers, timeout=_TIMEOUT, output='extended')
+                if not opened:
+                    continue
+                html, _hdrs, _resp, _cookie, final = opened
+                if (urlparse(final or '').path or '').rstrip('/') != urlparse(page).path.rstrip('/'):
+                    continue
+                found = _HEADING.search(html or '')
+                heading = _slug(_plain(found.group(1) if found else ''))
+                if heading not in valid:
+                    continue
+                rows = _files(html)
+                if not rows:
+                    continue
+                labels = {'sub': 'AniHQ Subbed', 'dub': 'AniHQ Dubbed'}
+                seen = set()
+                for language, href in rows:
+                    file_id = _pixel_id(href)
+                    if not file_id or (language, file_id) in seen:
+                        continue
+                    seen.add((language, file_id))
+                    play = 'https://pixeldrain.com/api/file/' + file_id
+                    item = scrape_sources.make_direct_item(
+                        hostDict, play, host='Direct', info=labels.get(language, 'AniHQ'),
+                        quality='1080p')
+                    if not item.get('url'):
+                        continue
+                    item['source'] = 'AniHQ'
+                    if scrape_sources.check_host_limit(item['source'], self.results):
+                        continue
+                    self.results.append(item)
+                if self.results:
+                    return self.results
+            return self.results
+        except Exception:
+            return self.results
+
+
+    def resolve(self, url):
+        return url

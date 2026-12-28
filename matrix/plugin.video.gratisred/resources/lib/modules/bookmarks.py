@@ -132,6 +132,9 @@ def _simkl_resume(media_type, imdb, season, episode, tmdb=None):
     if not simkl.getSimklCredentialsInfo():
         return 0, 0
     try:
+        if media_type == 'episode' and simkl.getIndicatorsProvider() == 'simkl' and simkl.anthology_case(tmdb):
+            _media, tmdb, season, episode = simkl.anthology_mark_target('episode', tmdb, season, episode)
+            imdb = None
         imdb_n = simkl._normalize_imdb(imdb)
         tmdb_n = str(tmdb or '0')
         media_filter = 'episodes' if media_type == 'episode' else 'movies'
@@ -277,6 +280,23 @@ def get_resume(media_type, imdb, season, episode, local=False, tmdb=None):
 
 def get(media_type, imdb, season, episode, local=False, tmdb=None):
     offset, _percent = get_resume(media_type, imdb, season, episode, local=local, tmdb=tmdb)
+    return offset
+
+
+def resume_within_mark(offset, duration):
+    """Drop a local resume once the saved time is already at the watch mark."""
+    try:
+        offset = float(offset or 0)
+    except Exception:
+        return 0
+    if offset <= 0:
+        return 0
+    try:
+        duration = float(duration or 0)
+    except Exception:
+        duration = 0
+    if duration > 0 and (offset / duration) * 100.0 >= watched_percent():
+        return 0
     return offset
 
 

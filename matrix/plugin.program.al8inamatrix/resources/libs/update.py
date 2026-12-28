@@ -68,6 +68,13 @@ def wizard_update():
                     logging.log_notify(CONFIG.ADDONTITLE,
                                        '[COLOR {0}]Wizard update failed. Please try again later.[/COLOR]'.format(CONFIG.COLOR2))
                     return
+                # Snapshot credentials BEFORE the new wizard version is extracted.
+                try:
+                    from resources.libs import credman
+                    credman.capture(force=True)
+                except Exception as e:
+                    logging.log("[Auto Update Wizard] Credential snapshot failed: {0}".format(e),
+                                level=xbmc.LOGWARNING)
                 progress_dialog.update(0, "", "Installing {0} update".format(CONFIG.ADDONTITLE))
                 percent, errors, error = extract.all(lib, CONFIG.ADDONS, True)
                 progress_dialog.close()
@@ -77,8 +84,15 @@ def wizard_update():
                 logging.log_notify(CONFIG.ADDONTITLE,
                                    '[COLOR {0}]Add-on updated[/COLOR]'.format(CONFIG.COLOR2))
                 logging.log("[Auto Update Wizard] Wizard updated to v{0}".format(ver))
-                tools.remove_file(os.path.join(CONFIG.ADDON_DATA, 'settings.xml'))
-                window.show_save_data_settings()
+                # Keep the wizard's settings.xml: it holds the keep-* toggles,
+                # saved-user markers and the credential snapshot reference.
+                CONFIG.reload_settings()
+                try:
+                    from resources.libs import credman
+                    credman.restore()
+                except ImportError:
+                    logging.log('[Auto Update Wizard] Credential manager not loaded in this session; '
+                                'credentials will be restored on next restart', level=xbmc.LOGINFO)
             else:
                 logging.log("[Auto Update Wizard] Install New Wizard Ignored: {0}".format(ver))
         else:

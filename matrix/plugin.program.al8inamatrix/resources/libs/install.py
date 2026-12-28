@@ -41,24 +41,17 @@ def wipe():
     from resources.libs.common import tools
     from resources.libs import update
 
-    if CONFIG.KEEPTRAKT == 'true':
-        from resources.libs import traktit
-
-        traktit.auto_update('all')
-        CONFIG.set_setting('traktnextsave', str(tools.get_date(days=3, formatted=True)))
-    if CONFIG.KEEPDEBRID == 'true':
-        from resources.libs import debridit
-
-        debridit.auto_update('all')
-        CONFIG.set_setting('debridnextsave', str(tools.get_date(days=3, formatted=True)))
-    if CONFIG.KEEPLOGIN == 'true':
-        from resources.libs import loginit
-
-        loginit.auto_update('all')
-        CONFIG.set_setting('loginnextsave', str(tools.get_date(days=3, formatted=True)))
+    # Capture ALL user credentials before wiping anything.  Both the wizard's
+    # own addon_data folder and the external credential vault are excluded from
+    # the wipe, so the snapshot survives fresh installs and rebuilds.
+    from resources.libs import credman
+    credman.capture(force=True)
 
     exclude_dirs = list(CONFIG.EXCLUDES)
     exclude_dirs.append('My_Builds')
+    exclude_dirs.append('al8ina_credentials')
+    if CONFIG.ADDON_ID not in exclude_dirs:
+        exclude_dirs.append(CONFIG.ADDON_ID)
     
     progress_dialog = xbmcgui.DialogProgress()
     
@@ -170,21 +163,9 @@ def fresh_start(install=None, over=False):
 
     dialog = xbmcgui.Dialog()
     
-    if CONFIG.KEEPTRAKT == 'true':
-        from resources.libs import traktit
-
-        traktit.auto_update('all')
-        CONFIG.set_setting('traktnextsave', str(tools.get_date(days=3, formatted=True)))
-    if CONFIG.KEEPDEBRID == 'true':
-        from resources.libs import debridit
-
-        debridit.auto_update('all')
-        CONFIG.set_setting('debridnextsave', str(tools.get_date(days=3, formatted=True)))
-    if CONFIG.KEEPLOGIN == 'true':
-        from resources.libs import loginit
-
-        loginit.auto_update('all')
-        CONFIG.set_setting('loginnextsave', str(tools.get_date(days=3, formatted=True)))
+    # Always capture credentials before a fresh start, even if a restore toggle is off.
+    from resources.libs import credman
+    credman.capture(force=True)
 
     if over:
         yes_pressed = 1
@@ -214,7 +195,7 @@ def fresh_start(install=None, over=False):
         elif install:
             from resources.libs.wizard import Wizard
 
-            Wizard().build('normal', install, over=True)
+            Wizard().build(install, over=True)
         else:
             dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2))
             from resources.libs import update

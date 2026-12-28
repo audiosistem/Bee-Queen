@@ -27,6 +27,12 @@ class source:
             'User-Agent': client.UserAgent,
             'Referer': self.base_link + '/',
         }
+        # The ajax menu 404s unless the request looks like the site XHR.
+        self.probe_headers = {
+            'User-Agent': client.UserAgent,
+            'Referer': self.base_link + '/',
+            'X-Requested-With': 'XMLHttpRequest',
+        }
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):

@@ -663,7 +663,7 @@ def directory_playing_movies():
             percent = float(item.get('progress') or 0)
         except (TypeError, ValueError):
             percent = 0
-        if percent <= 1:
+        if percent <= 1 or percent >= _WATCH_POINT:
             continue
         item = dict(item)
         item['paused_at'] = re.sub(r'[^0-9]+', '', str(item.get('tracked_at') or '')) or '0'
@@ -732,6 +732,36 @@ def user_lists():
     rows = [i for i in _rows(_api('GET', '/sync/lists', params={'sort': 'name', 'dir': 'asc'})) if isinstance(i, dict) and i.get('id')]
     rows.sort(key=lambda item: (item.get('name') or '').lower())
     return rows
+
+
+def _catalogue_lists(path):
+    if not getWeTrakrCredentialsInfo():
+        return []
+    rows = [i for i in _rows(_api('GET', path, params={'sort': 'name', 'dir': 'asc'})) if isinstance(i, dict) and i.get('id')]
+    rows.sort(key=lambda item: (item.get('name') or '').lower())
+    return rows
+
+
+def liked_lists():
+    return _catalogue_lists('/sync/lists/liked')
+
+
+def followed_lists():
+    return _catalogue_lists('/sync/lists/followed')
+
+
+def make_new_list():
+    keyboard = control.keyboard('', 'Please Choose a Name for the New WeTrakr List')
+    keyboard.doModal()
+    list_name = keyboard.getText() if keyboard.isConfirmed() else None
+    if not list_name:
+        return None
+    result = _api('POST', '/sync/lists', data={'name': list_name, 'privacy': 'private'})
+    list_id = result.get('id') if isinstance(result, dict) else None
+    if list_id in (None, '', 0, '0') or (isinstance(result, dict) and (result.get('_locked') or result.get('_missing'))):
+        control.infoDialog('Could not create list.', sound=True, icon='ERROR')
+        return None
+    return list_id, (result.get('name') if isinstance(result, dict) else None) or list_name
 
 
 def prepare_user_lists(lists):
@@ -942,7 +972,7 @@ def playback_episode_items():
     out = []
     for item in _playing_rows('episodes'):
         try:
-            if float(item.get('progress') or 0) <= 1:
+            if float(item.get('progress') or 0) <= 1 or float(item.get('progress') or 0) >= _WATCH_POINT:
                 continue
         except (TypeError, ValueError):
             continue
@@ -1644,12 +1674,20 @@ def manager(name, imdb, tmdb, content):
         else:
             choices.append(('Add to [B]Favorites[/B]', 'add_favorite', ''))
         item_id = _resolve_media(tmdb, media_type)
+        writable = []
         for entry in _lists_for_item(media_type, item_id):
-            label = entry.get('name') or 'List'
-            if entry.get('included'):
-                choices.append(('Remove from [B]%s[/B]' % label, 'remove_list', entry.get('id')))
-            else:
-                choices.append(('Add to [B]%s[/B]' % label, 'add_list', entry.get('id')))
+            if str(entry.get('kind') or '').strip().lower() == 'dynamic':
+                continue
+            if isinstance(entry.get('dynamic'), dict):
+                continue
+            writable.append(entry)
+        in_lists = [entry for entry in writable if entry.get('included')]
+        out_lists = [entry for entry in writable if not entry.get('included')]
+        if out_lists:
+            choices.append(('Add To [B]WeTrakr List[/B]...', 'add_list_pick', ''))
+        if in_lists:
+            choices.append(('Remove From [B]WeTrakr List[/B]...', 'remove_list_pick', ''))
+        choices.append(('Add To [B]NEW[/B] WeTrakr List...', 'add_list_new', ''))
         choices.append(('Open [B]WeTrakr Lists[/B]', 'open_lists', ''))
         select = control.selectDialog([c[0] for c in choices], 'WeTrakr Lists Manager')
         if select is None or select < 0:
@@ -1672,10 +1710,29 @@ def manager(name, imdb, tmdb, content):
                 ok = bool(item) and _plays_removed_ok(_api('POST', '/sync/tracking/remove/all', data={key: [item]}))
             else:
                 ok = _post_group('/sync/tracking/remove', media_type, tmdb, imdb, extra)
-        elif action == 'add_list':
-            ok = _post_group('/sync/lists/%s/items' % extra, media_type, tmdb, imdb)
-        elif action == 'remove_list':
-            ok = _post_group('/sync/lists/%s/items/remove' % extra, media_type, tmdb, imdb)
+        elif action == 'add_list_new':
+            created = make_new_list()
+            if not created:
+                return
+            ok = _post_group('/sync/lists/%s/items' % created[0], media_type, tmdb, imdb)
+        elif action in ('add_list_pick', 'remove_list_pick'):
+            pool = out_lists if action == 'add_list_pick' else in_lists
+            labels = []
+            for entry in pool:
+                count = entry.get('itemCount') or entry.get('item_count') or entry.get('items_count') or entry.get('total_items') or 0
+                try:
+                    count = int(count)
+                except Exception:
+                    count = 0
+                labels.append('%s (x%s)' % (entry.get('name') or 'List', count))
+            pick = control.selectDialog(labels, 'WeTrakr Lists')
+            if pick is None or pick < 0:
+                return
+            list_id = pool[pick].get('id')
+            path = '/sync/lists/%s/items' % list_id
+            if action == 'remove_list_pick':
+                path += '/remove'
+            ok = _post_group(path, media_type, tmdb, imdb)
         elif action in ('add_library', 'remove_library'):
             path = '/sync/library' if action == 'add_library' else '/sync/library/remove'
             result = _library_write(path, media_type, tmdb, imdb)

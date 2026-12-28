@@ -123,6 +123,7 @@ class tvshows:
         self.tmdb_amazonorig_link = self.tmdb_userlists_link % ('47714')
         self.tmdb_favorites_link = tmdb_utils.get_tvshow_favorites()
         self.tmdb_watchlist_link = tmdb_utils.get_tvshow_watchlist()
+        self.tmdb_rated_link = tmdb_utils.get_tvshow_rated()
 
         self.trakt_search_link = self.trakt_link + '/search/show?query=%s&limit=%s&page=1' % ('%s', self.items_per_page)
         self.trakt_history_link = self.trakt_link + '/users/me/history/shows?limit=%s&page=1' % self.items_per_page
@@ -1939,14 +1940,14 @@ class tvshows:
                     if aired in (None, '', '0', 0):
                         if str(i.get('status') or '').lower() in ('ended', 'canceled', 'cancelled'):
                             aired = i.get('episode_count')
-                    overlay = int(playcount.getTVShowOverlay(indicators, imdb, tmdb, i.get('status'), aired))
+                    overlay = int(playcount.getTVShowOverlay(indicators, imdb, tmdb, i.get('status'), aired, anthology=anthology))
                     if overlay == 7:
                         meta.update({'playcount': 1, 'overlay': 7})
                     else:
                         meta.update({'playcount': 0, 'overlay': 6})
                 except:
                     pass
-                has_progress = playcount.showWatchedCount(indicators, tmdb, imdb) > 0
+                has_progress = playcount.showWatchedCount(indicators, tmdb, imdb, anthology=anthology) > 0
                 playcount.append_watched_cm(
                     cm, watchedMenu, unwatchedMenu,
                     'RunPlugin(%s?action=tvshows_playcount&name=%s&imdb=%s&tmdb=%s&query=7%s)' % (sysaddon, systitle, imdb, tmdb, anth),

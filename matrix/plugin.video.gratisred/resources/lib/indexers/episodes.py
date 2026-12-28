@@ -1426,7 +1426,12 @@ class episodes:
     def _append_anthology_progress(self, i, tmdb, imdb, tvdb, hit):
         premiered = hit.get('premiered') or '0'
         unaired = ''
-        if aired.episode_unaired(premiered, i.get('status'), self.today_date):
+        # The seed has no status. A missing date follows the TMDb show Simkl treats as this season.
+        status = i.get('status')
+        if not aired.has_air_date(premiered):
+            from resources.lib.modules import simkl as simkl_mod
+            status = (simkl_mod.anthology_show_art(tmdb, hit.get('season')) or {}).get('status') or status
+        if aired.episode_unaired(premiered, status, self.today_date):
             unaired = 'true'
             if self.showunaired != 'true':
                 return True
@@ -1549,12 +1554,10 @@ class episodes:
                         return
                 _episode = str(int(i['enum']) + 1)
                 _season = str(int(i['snum']) + 1)
-                url = self.tmdb_episode_link % (tmdb, i['snum'], _episode)
-                item = client.scrapePage(url, timeout='30').json()
-                if item.get('status_code') == 34:
-                    url2 = self.tmdb_episode_link % (tmdb, _season, '1')
-                    item = client.scrapePage(url2, timeout='30').json()
-                    if item.get('status_code') == 34:
+                item = self._progress_episode_info(tmdb, i['snum'], _episode)
+                if not item or item.get('status_code') == 34:
+                    item = self._progress_episode_info(tmdb, _season, '1')
+                    if not item or item.get('status_code') == 34:
                         raise Exception()
                 try:
                     premiered = item.get('air_date') or '0'
@@ -2199,6 +2202,22 @@ class episodes:
         return poster, fanart, banner, clearlogo, clearart, landscape
 
 
+    def _progress_episode_info(self, tmdb, season, episode):
+        """Next-episode TMDb payload for Continue Watching. Cached so a reopen stays local."""
+        try:
+            return cache.get(self._tmdb_progress_episode, 24, str(tmdb), str(season), str(episode))
+        except Exception:
+            return None
+
+
+    def _tmdb_progress_episode(self, tmdb, season, episode):
+        url = self.tmdb_episode_link % (tmdb, season, episode)
+        item = client.scrapePage(url, timeout='30').json()
+        if not item or item.get('status_code') == 34:
+            return None
+        return item
+
+
     def _show_status(self, tmdb, status):
         """Mark Season and library import pass no show meta. An undated episode
         on an Ended show still counts as aired, so read the status from TMDb."""
@@ -2645,7 +2664,7 @@ class episodes:
                     if shelf and float(meta.get('duration') or 0) > 120:
                         offset = shelf / 100.0 * float(meta['duration'])
                     else:
-                        offset = bookmarks.get('episode', imdb, season, episode, True)
+                        offset = bookmarks.resume_within_mark(bookmarks.get('episode', imdb, season, episode, True), meta.get('duration'))
                 except Exception:
                     offset = 0
                 try:

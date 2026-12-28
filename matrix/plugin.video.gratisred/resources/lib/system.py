@@ -190,7 +190,7 @@ def router(_argv):
 
     elif action == 'my_simkl_lists_menu':
         from resources.lib.indexers import navigator
-        navigator.navigator().mysimkllists()
+        navigator.navigator().mysimkllists(params.get('group') or 'owner')
 
 
     elif action == 'my_simkl_list_menu':
@@ -609,7 +609,12 @@ def router(_argv):
 
     elif action == 'my_wetrakr_lists':
         from resources.lib.indexers import navigator
-        navigator.navigator().mywetrakrlists()
+        navigator.navigator().mywetrakrlists(params.get('kind') or 'user')
+
+
+    elif action == 'wetrakr_locked_list':
+        from resources.lib.modules import control
+        control.infoDialog('Followed list contents need WeTrakr VIP.', sound=True)
 
 
     elif action == 'wetrakr_public_lists_menu':

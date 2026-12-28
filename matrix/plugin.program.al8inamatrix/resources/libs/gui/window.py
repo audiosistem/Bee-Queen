@@ -272,7 +272,7 @@ def show_save_data_settings():
                                     self.thumbs]
             self.controlsettings = ['keeptrakt', 'keepdebrid', 'keeplogin',
                                     'keepsources', 'keepprofiles', 'keepplayercore', 'keepguisettings', 'keepadvanced',
-                                    'keepfavourites', 'keeprepos', 'keepsuper',
+                                    'keepfavourites', 'keepsuper', 'keeprepos',
                                     'keepwhitelist', 'clearcache', 'clearpackages',
                                     'clearthumbs']
             for item in self.controllist:
@@ -296,7 +296,11 @@ def show_save_data_settings():
                 if self.getControl(self.whitelist).isSelected() and not self.whitelistcurrent == 'true':
                     from resources.libs import whitelist
                     whitelist.whitelist('edit')
-                
+
+                # Snapshot any credentials already present in the current build.
+                from resources.libs import credman
+                credman.capture()
+
                 self.close()
 
         def onAction(self, action):

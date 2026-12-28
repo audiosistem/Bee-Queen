@@ -44,7 +44,7 @@ SHELF_LABELS = {
 
 SIMKL_SORTABLE = frozenset(('plantowatch', 'watching', 'completed', 'hold', 'dropped'))
 TRAKT_SORTABLE = frozenset(('collection', 'watchlist', 'favorites'))
-TMDB_SORTABLE = frozenset(('favorites', 'watchlist'))
+TMDB_SORTABLE = frozenset(('favorites', 'watchlist', 'rated'))
 MDBLIST_SORTABLE = frozenset(('watchlist', 'collection', 'dropped', 'watched'))
 WETRAKR_SORTABLE = frozenset(('plantowatch', 'library', 'watching', 'waiting', 'paused', 'watched', 'dropped', 'favorites', 'rated'))
 
@@ -146,6 +146,8 @@ def tmdb_shelf_from_url(url):
         return 'favorites'
     if '/watchlist/' in url:
         return 'watchlist'
+    if '/rated/' in url:
+        return 'rated'
     match = re.search(r'/list/(\d+)', url)
     if match:
         return personal_shelf_key(match.group(1))

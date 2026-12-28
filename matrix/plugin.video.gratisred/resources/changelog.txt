@@ -1,11 +1,33 @@
 
+[B]- 2.2.5 (2026-12-28)[/B] Simkl / Continue Watching:
+ * [B]Simkl[/B]: a TMDb open of a show that Simkl keeps as one series counts and marks only that TMDb show. Opening the series from a Simkl list still counts and marks every season. A mark on one of the separate TMDb shows no longer raises the parent show's watched count.
+ * [B]Simkl[/B]: Continue Watching uses the full Simkl watched cache again. A recent-changes pull no longer stands in for that cache when the full snapshot is missing.
+ * [B]Simkl[/B]: Continue Watching after a mark reads the local watched cache.
+ * [B]Continue Watching[/B]: a reopen of Simkl, MDBList, or WeTrakr uses the saved next-episode details.
+
+[B]- 2.2.4 (2026-12-27)[/B] Simkl:
+ * [B]Simkl[/B]: Mark Watched on a TMDb show that Simkl keeps as one season of another series now marks that season. The tick and the resume point stay with that season (thanks Valar_Morghulis).
+
+[B]- 2.2.3 (2026-12-26)[/B] Lists / Watched / Simkl / MDBList / Sources:
+ * [B]My Lists[/B]: Trakt adds [B]Collaborations[/B] after Liked Lists. WeTrakr adds [B]Liked Lists[/B] and [B]Followed Lists[/B] after My Lists. Simkl adds [B]Followed Lists[/B] and [B]Collaborations[/B] after Lists. MDBList adds [B]Curated MDBLists[/B] and [B]Official MDBLists[/B] after Popular. TMDb adds [B]Rated[/B] after Watchlist. A followed WeTrakr list that needs VIP stays locked.
+ * [B]Lists Manager[/B]: Trakt, TMDb, and WeTrakr use one Add / Remove picker instead of a row for every list. Simkl Lists Manager can add and remove titles on your own lists and on collaborations you can edit. MDBList, WeTrakr, and Simkl can make a new list and add the title. Followed and liked lists stay read-only.
+ * [B]WeTrakr[/B]: Playing and In Progress Episodes leave out a row at or above 80%, the same mark resume already uses. A row at that mark was still listed, and opening it started from the beginning.
+ * [B]Watched[/B]: a local resume saved under the old mark is dropped once that saved time is already at 80%.
+ * [B]Simkl[/B]: Continue Watching for a show TMDb splits and Simkl keeps as one series uses that season's TMDb status when the episode has no air date. A missing date on an Ended or Canceled season now shows as aired.
+ * [B]MDBList[/B]: if a stop below 80% fails, a pause saves the resume point.
+ * [B]VidBolt[/B]: uses vidbolt.pro for the site API and player links. vidbolt.xyz stays accepted.
+ * [B]HydraHD[/B]: Vidy, VixSrc, PrimeSrc, and VidLove are left off the server list. A VidBolt .pro or .xyz button is opened with the VidBolt site API. The tester sends the same XHR header as the scrape, so a live ajax menu is not marked dead.
+ * [B]AniHQ[/B]: anime episodes. Sub and Dub stay as separate rows. The download hop is followed to the Pixeldrain file. An update turns it on once.
+ * [B]Internet Archive[/B]: movie files marked as a full movie. Trailers, samples, and files under 40 minutes stay off. An update turns it on once.
+ * [B]Cinetaro / Dulo / MovieUniverse / MyVideoLinks / VidLove[/B]: left off, including a source list saved earlier. Cinetaro and VidLove do not answer, MovieUniverse's watch path is gone, Dulo stops on a Cloudflare challenge, and MyVideoLinks is a parked page. A later tick is left alone.
+
 [B]- 2.2.2 (2026-12-22)[/B] MDBList / Watched / Trakt / TV Shows / Sources / Debugging:
  * [B]MDBList[/B]: playback scrobble uses Scrobble v2. Start and pause no longer mark watched. Pause sends a v2 pause, and resume sends start. The 80% tick stays local while playback continues. The real end sends stop, which records the play at MDBList's 80% mark, or saves resume below that. Once the 80% tick has fired, the play stays watched after a seek back. A play that never started, or stopped before its position was read, sends no stop. A rewind to the start clears resume. A repeat stop within 24 hours is treated as done. The official MDBList scrobbler still owns the play when it is set to scrobble plugin streams.
- * [B]Watched[/B]: playback ticks at 80% for Gratis Red, Trakt, Simkl, MDBList, and WeTrakr. Resume and In Progress use the same mark.
+ * [B]Watched[/B]: playback ticks at 80% for Gratis Red, Trakt, Simkl, MDBList, and WeTrakr. Resume from those services uses the same mark. In Progress for Trakt, Simkl, and MDBList leaves out a row at or above 80%.
  * [B]Trakt[/B]: a play stopped before 1% no longer leaves a resume point in Trakt's Continue Watching. The stop still clears Playing now, then that title's resume point is removed.
  * [B]Watched[/B]: when the official Trakt, Simkl, or MDBList scrobbler add-on records the play, the 80% tick sends nothing to that service. It no longer marks the title watched and then unwatched on that service, which removed earlier watches of a rewatched title.
  * [B]Simkl[/B]: a later season of a show TMDb splits and Simkl keeps as one series, such as Monster or The Haunting, is searched two ways: as the series with Simkl's season number, and as that season's own show with its title, year, and season 1. The saved show link is kept per season, so the season just scraped is not reused. The show row uses that season's description.
- * [B]TV Shows[/B]: an episode with no air date is unaired only while the show is still running. On an Ended or Canceled show, a missing date shows as aired, and the episode stays in the list. A dated episode stays unaired until that air date has passed. Mark Season, library import, and Continue Watching for Simkl, MDBList, and WeTrakr use the same rule.
+ * [B]TV Shows[/B]: an episode with no air date is unaired only while the show is still running. On an Ended or Canceled show, a missing date shows as aired, and the episode stays in the list. A dated episode stays unaired until that air date has passed. Mark Season, library import, and Continue Watching for MDBList and WeTrakr use the same rule. Continue Watching for Simkl uses it on a normal show.
  * [B]TV Shows[/B]: a season is unaired when none of its episodes have aired. The season stays normal when at least one episode has aired, including a season with no air date on an Ended or Canceled show. A season with no air date is listed without a year. On an Ended or Canceled show, every episode counts toward the season watched tick with Gratis Red, Simkl, and MDBList, and toward the show watched tick with Gratis Red, including episodes with no air date.
  * [B]PlavioHD[/B]: Flix-Streams is left off, including a source list saved earlier. The free catalogue now only points at a paid page. PlavioHD stays.
  * [B]2Embed[/B]: an episode link in the /embed/tv/ form is opened as /embedtv/. That form still loads the episode player.

@@ -394,6 +394,8 @@ class navigator:
         self.addDirectoryItem('My Lists', 'my_mdblist_lists&kind=user', 'mdblist.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Liked Lists', 'my_mdblist_lists&kind=liked', 'mdblist.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Popular MDBLists', 'my_mdblist_lists&kind=top', 'mdblist.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Curated MDBLists', 'my_mdblist_lists&kind=curated', 'mdblist.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Official MDBLists', 'my_mdblist_lists&kind=official', 'mdblist.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Refresh MDBList Cache', 'refresh_mdblist_cache', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         self.endDirectory()
 
@@ -444,6 +446,7 @@ class navigator:
         self.addDirectoryItem('My Trakt TV Shows', 'my_trakt_tvshows_menu', 'mytvshows.png', 'DefaultTVShows.png')
         self.addDirectoryItem('My Lists', 'my_trakt_lists&kind=user', 'trakt.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Liked Lists', 'my_trakt_lists&kind=liked', 'trakt.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Collaborations', 'my_trakt_lists&kind=collaborations', 'trakt.png', 'DefaultVideoPlaylists.png')
         # "Refresh Trakt Cache" - manual override for the short-TTL cache
         # (see modules/trakt_cache.py). ``isFolder=False`` — action, not navigation.
         self.addDirectoryItem('Refresh Trakt Cache', 'refresh_trakt_cache', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
@@ -461,11 +464,13 @@ class navigator:
             simkl.refresh_simkl_account_plan()
         if simkl.simkl_custom_lists_allowed():
             self.addDirectoryItem('Lists', 'my_simkl_lists_menu', 'userlists.png', 'DefaultVideoPlaylists.png')
+            self.addDirectoryItem('Followed Lists', 'my_simkl_lists_menu&group=followed', 'userlists.png', 'DefaultVideoPlaylists.png')
+            self.addDirectoryItem('Collaborations', 'my_simkl_lists_menu&group=collaborator', 'userlists.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Refresh Simkl Cache', 'refresh_simkl_cache', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         self.endDirectory()
 
 
-    def mysimkllists(self):
+    def mysimkllists(self, group='owner'):
         if not _simkl_credentials():
             self.addDirectoryItem('Authorise Simkl (QR Code)', 'auth_simkl', 'simkl.png', 'DefaultAddonProgram.png', isFolder=False)
             self.endDirectory()
@@ -482,8 +487,18 @@ class navigator:
             self.endDirectory()
             return
         lists = payload.get('lists') or []
+        group = str(group or 'owner').lower()
+        if group == 'followed':
+            lists = [item for item in lists if simkl.simkl_list_group(item) == 'followed']
+            empty = 'No followed Simkl lists found.'
+        elif group == 'collaborator':
+            lists = [item for item in lists if simkl.simkl_list_group(item) == 'collaborator']
+            empty = 'No Simkl collaborations found.'
+        else:
+            lists = [item for item in lists if simkl.simkl_list_group(item) in ('owner', 'collection')]
+            empty = 'No Simkl custom lists found.'
         if not lists:
-            control.infoDialog('No Simkl custom lists found.', sound=True)
+            control.infoDialog(empty, sound=True)
             self.endDirectory()
             return
         for item in lists:
@@ -631,6 +646,8 @@ class navigator:
         self.addDirectoryItem('My WeTrakr Movies', 'my_wetrakr_movies_menu', 'mymovies.png', 'DefaultMovies.png')
         self.addDirectoryItem('My WeTrakr TV Shows', 'my_wetrakr_tvshows_menu', 'mytvshows.png', 'DefaultTVShows.png')
         self.addDirectoryItem('My Lists', 'my_wetrakr_lists', 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Liked Lists', 'my_wetrakr_lists&kind=liked', 'wetrakr.png', 'DefaultVideoPlaylists.png')
+        self.addDirectoryItem('Followed Lists', 'my_wetrakr_lists&kind=followed', 'wetrakr.png', 'DefaultVideoPlaylists.png')
         self.addDirectoryItem('Refresh WeTrakr Cache', 'refresh_wetrakr_cache', 'tools.png', 'DefaultAddonProgram.png', isFolder=False)
         self.endDirectory()
 
@@ -687,24 +704,39 @@ class navigator:
         self.endDirectory()
 
 
-    def mywetrakrlists(self):
+    def mywetrakrlists(self, kind='user'):
         from resources.lib.modules import wetrakr
         if not _wetrakr_credentials():
             self.addDirectoryItem('Authorise WeTrakr (QR Code)', 'auth_wetrakr', 'wetrakr.png', 'DefaultAddonProgram.png', isFolder=False)
             self.endDirectory()
             return
         from resources.lib.modules import shelf_sort
-        lists = wetrakr.user_lists()
+        kind = str(kind or 'user').lower()
+        if kind == 'liked':
+            lists = wetrakr.liked_lists()
+            empty = 'No liked WeTrakr lists found.'
+        elif kind == 'followed':
+            lists = wetrakr.followed_lists()
+            empty = 'No followed WeTrakr lists found.'
+        else:
+            lists = wetrakr.user_lists()
+            empty = 'No WeTrakr lists found.'
         if not lists:
-            control.infoDialog('No WeTrakr lists found.', sound=True)
+            control.infoDialog(empty, sound=True)
             self.endDirectory()
             return
-        for item in wetrakr.prepare_user_lists(lists):
+        openable = [item for item in lists if not item.get('locked')]
+        prepared = {item.get('id'): item for item in wetrakr.prepare_user_lists(openable)}
+        for item in lists:
             try:
                 list_id = item.get('id')
                 name = item.get('name') or 'List'
                 if list_id in (None, '', 0, '0'):
                     continue
+                if item.get('locked'):
+                    self.addDirectoryItem(name, 'wetrakr_locked_list', 'wetrakr.png', 'DefaultVideoPlaylists.png', isFolder=False)
+                    continue
+                item = prepared.get(list_id) or item
                 action = item.get('action') or 'movies'
                 entry = {
                     'name': name,
@@ -772,6 +804,7 @@ class navigator:
             sort = lambda shelf: ('Set Sort Order', 'tmdb_list_sort&media=movies&status=%s' % shelf)
             self.addDirectoryItem('Favorites', 'movies&url=tmdb_favorites', 'mymovies.png', 'DefaultMovies.png', context=sort('favorites'))
             self.addDirectoryItem('Watchlist', 'movies&url=tmdb_watchlist', 'mymovies.png', 'DefaultMovies.png', context=sort('watchlist'))
+            self.addDirectoryItem('Rated', 'movies&url=tmdb_rated', 'mymovies.png', 'DefaultMovies.png', context=sort('rated'))
         self.endDirectory()
 
 
@@ -782,6 +815,7 @@ class navigator:
             sort = lambda shelf: ('Set Sort Order', 'tmdb_list_sort&media=tvshows&status=%s' % shelf)
             self.addDirectoryItem('Favorites', 'tvshows&url=tmdb_favorites', 'mytvshows.png', 'DefaultTVShows.png', context=sort('favorites'))
             self.addDirectoryItem('Watchlist', 'tvshows&url=tmdb_watchlist', 'mytvshows.png', 'DefaultTVShows.png', context=sort('watchlist'))
+            self.addDirectoryItem('Rated', 'tvshows&url=tmdb_rated', 'mytvshows.png', 'DefaultTVShows.png', context=sort('rated'))
         self.endDirectory()
 
 
@@ -809,6 +843,9 @@ class navigator:
         if kind == 'liked':
             lists_url = base + '/users/likes/lists?limit=1000&page=1'
             empty = 'No Trakt liked lists found.'
+        elif kind == 'collaborations':
+            lists_url = base + '/users/me/lists/collaborations'
+            empty = 'No Trakt collaborations found.'
         else:
             lists_url = base + '/users/me/lists'
             empty = 'No Trakt lists found.'
@@ -877,6 +914,12 @@ class navigator:
         elif kind == 'top':
             lists = mdblist_mod.top_lists()
             empty = 'No popular MDBLists found.'
+        elif kind == 'curated':
+            lists = mdblist_mod.curated_lists()
+            empty = 'No curated MDBLists found.'
+        elif kind == 'official':
+            lists = mdblist_mod.official_lists()
+            empty = 'No official MDBLists found.'
         else:
             lists = mdblist_mod.my_lists()
             empty = 'No MDBList lists found.'

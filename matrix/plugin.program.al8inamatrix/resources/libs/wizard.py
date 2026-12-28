@@ -50,20 +50,8 @@ class Wizard:
             install.wipe()
 
     def build(self, name, over=False):
-        # if action == 'normal':
-            # if CONFIG.KEEPTRAKT == 'true':
-                # from resources.libs import traktit
-                # traktit.auto_update('all')
-                # CONFIG.set_setting('traktnextsave', tools.get_date(days=3, formatted=True))
-            # if CONFIG.KEEPDEBRID == 'true':
-                # from resources.libs import debridit
-                # debridit.auto_update('all')
-                # CONFIG.set_setting('debridnextsave', tools.get_date(days=3, formatted=True))
-            # if CONFIG.KEEPLOGIN == 'true':
-                # from resources.libs import loginit
-                # loginit.auto_update('all')
-                # CONFIG.set_setting('loginnextsave', tools.get_date(days=3, formatted=True))
-
+        # Credentials are captured by install.wipe() (via credman.capture()) and
+        # restored into the freshly extracted build below via credman.restore().
         temp_kodiv = int(CONFIG.KODIV)
         try:
             buildv = int(float(check.check_build(name, 'kodi')))
@@ -121,6 +109,8 @@ class Wizard:
 
             # only reset the current build once the new zip is safely on disk
             CONFIG.clear_setting('build')
+            from resources.libs import credman
+            credman.capture(force=True)
             install.wipe()
                 
             skin.look_and_feel_data('save')
@@ -166,6 +156,11 @@ class Wizard:
 
                 db.addon_database(CONFIG.ADDON_ID, 1)
                 db.force_check_updates(over=True)
+
+                # Inject the user's saved credentials into the newly installed
+                # build (which normally ships with no credentials at all).
+                from resources.libs import credman
+                credman.restore()
 
                 self.dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2))
                 tools.kill_kodi(over=True)
@@ -228,6 +223,8 @@ class Wizard:
             skin.look_and_feel_data('save')
             installed = db.grab_addons(lib)
             db.addon_database(installed, 1, True)
+            from resources.libs import credman
+            credman.restore()
 
             self.dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2))
             tools.kill_kodi(over=True)
@@ -342,6 +339,8 @@ class Wizard:
                 xbmc.executebuiltin("ReloadSkin()")
                 xbmc.sleep(1000)
                 xbmc.executebuiltin("Container.Refresh()")
+            from resources.libs import credman
+            credman.restore()
         else:
             logging.log_notify(CONFIG.ADDONTITLE,
                                '[COLOR {0}]Theme Install: Cancelled![/COLOR]'.format(CONFIG.COLOR2))
@@ -351,7 +350,7 @@ def wizard(action, name, url):
     cls = Wizard()
 
     if action in ['fresh', 'normal']:
-        cls.build(action, name)
+        cls.build(name)
     elif action == 'gui':
         cls.gui(name)
     elif action == 'theme':

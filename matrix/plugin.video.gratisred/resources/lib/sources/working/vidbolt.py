@@ -7,10 +7,13 @@ from resources.lib.modules import scrape_sources
 from resources.lib.modules import source_utils
 
 
-BASE = 'https://vidbolt.xyz'
+BASE = 'https://vidbolt.pro'
 MOVIE_API = 'https://api.movy.lol'
 TV_API = 'https://img.animecurx.tech'
 SCRAPER_API = 'https://scraper.vidbolt.xyz'
+_HOSTS = ('vidbolt.pro', 'vidbolt.xyz')
+_MOVIE_PATH = re.compile(r'/(?:embed/)?movie/(\d+)/?$', re.I)
+_TV_PATH = re.compile(r'/(?:embed/)?tv/(\d+)/(\d+)/(\d+)/?$', re.I)
 MOVIE_KEY = '0f461eaa465bb2a7acd037425217f2f209ef540a3171e1ac'
 TV_KEY = 'streamrip_secret_2026'
 
@@ -25,7 +28,7 @@ def _playable(url):
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['vidbolt.xyz', 'api.movy.lol', 'scraper.vidbolt.xyz']
+        self.domains = ['vidbolt.pro', 'vidbolt.xyz', 'api.movy.lol', 'scraper.vidbolt.xyz']
         self.base_link = BASE
         self.probe_link = BASE + '/api/resolve?type=movie&id=550'
         self.headers = {
@@ -34,6 +37,7 @@ class source:
             'Origin': BASE,
             'Accept': 'application/json',
         }
+        self.probe_headers = dict(self.headers)
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):
@@ -171,3 +175,30 @@ class source:
 
     def resolve(self, url):
         return url
+
+
+def site_streams(url):
+    """Site API rows for a HydraHD VidBolt embed. Accepts .pro and .xyz."""
+    try:
+        parsed = urlparse(url or '')
+        host = (parsed.hostname or '').lower().replace('www.', '')
+        if host not in _HOSTS:
+            return []
+        path = parsed.path or ''
+        movie = _MOVIE_PATH.search(path)
+        tv = _TV_PATH.search(path)
+        inst = source()
+        if movie:
+            payload_media, tmdb, season, episode = 'movie', movie.group(1), None, None
+        elif tv:
+            payload_media, tmdb, season, episode = 'tv', tv.group(1), tv.group(2), tv.group(3)
+        else:
+            return []
+        params = {'type': payload_media, 'id': tmdb}
+        if payload_media == 'tv':
+            params.update(season=season, episode=episode)
+        endpoint = '%s/api/resolve?%s' % (BASE, urlencode(params))
+        payload = client.request(endpoint, headers=inst.headers, timeout='12', output='json')
+        return [(link, headers) for link, headers, _hint in inst._candidates(payload, BASE)]
+    except Exception:
+        return []

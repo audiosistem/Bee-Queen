@@ -18,18 +18,17 @@ except ImportError:
 CRYPTO = 'https://enc-dec.app/api/'
 SKIP_HOSTS = frozenset((
     'cdn.toffee.bz', 'player.videasy.net', 'player.videasy.to', 'vidsrc-embed.ru',
+    'vidy.st', 'www.vidy.st', 'vixsrc.to', 'primesrc.me', 'player.vidlove.cc',
 ))
 HOSTS = {
-    'vidy.st': 'vidy', 'www.vidy.st': 'vidy',
     'vidfast.pro': 'vidfast', 'vidfast.vc': 'vidfast',
     'moviesapi.to': 'moviesapi',
     'player.vidzee.wtf': 'vidzee',
     'vidcore.net': 'vidcore', 'vidcore.io': 'vidcore',
     'vidlink.pro': 'vidlink',
-    'player.vidlove.cc': 'vidlove',
-    'vixsrc.to': 'vixsrc',
     '2embed.cc': 'twoembed', 'www.2embed.cc': 'twoembed',
     'vidsrc.buzz': 'twoembed', 'videm.buzz': 'twoembed',
+    'vidbolt.pro': 'vidbolt', 'vidbolt.xyz': 'vidbolt',
 }
 
 
@@ -325,6 +324,9 @@ def resolve_embed(url, meta=None):
             return [(u, headers or {}) for u in urls]
         if kind == 'vidlove':
             return _vidlove(url)
+        if kind == 'vidbolt':
+            from resources.lib.sources.working import vidbolt
+            return vidbolt.site_streams(url)
         if kind == 'moviesapi':
             return _moviesapi(url)
         if kind == 'vidy':

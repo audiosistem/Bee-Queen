@@ -71,6 +71,7 @@ class Router:
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'togglesetting':  # Toggle a setting
             CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
+            CONFIG.reload_settings()
             xbmc.executebuiltin('Container.Refresh()')
 
         # MENU SECTIONS
@@ -177,7 +178,6 @@ class Router:
             menu.youtube_menu(url)
             self._finish(handle)
         elif mode == 'viewVideo':  # View  Video
-            from resources.libs.common import tools
             tools.play_youtube(url)
         elif mode == 'trakt':  # Save Data -> Keep Trakt Data
             menu.trakt_menu()
@@ -205,16 +205,12 @@ class Router:
             from resources.libs import update
             update.toggle_addon_updates()
         elif mode == 'asciicheck':  # System Tweaks -> Scan for Non-Ascii Files
-            from resources.libs.common import tools
             tools.ascii_check()
         elif mode == 'convertpath':  # System Tweaks -> Convert Special Paths
-            from resources.libs.common import tools
             tools.convert_special(CONFIG.HOME)
         elif mode == 'forceprofile':  # Misc Maintenance -> Reload Profile
-            from resources.libs.common import tools
             tools.reload_profile(tools.get_info_label('System.ProfileName'))
         elif mode == 'forceclose':  # Misc Maintenance -> Force Close Kodi
-            from resources.libs.common import tools
             tools.kill_kodi()
         elif mode == 'forceskin':  # Misc Maintenance -> Reload Skin
             xbmc.executebuiltin("ReloadSkin()")
@@ -293,7 +289,6 @@ class Router:
             from resources.libs import clear
             clear.remove_addon_data(name)
         elif mode == 'resetaddon':  # Addon Tools -> Remove Addon Data -> Remove  Wizard Addon Data
-            from resources.libs.common import tools
 
             tools.clean_house(CONFIG.ADDON_DATA, ignore=True)
             logging.log_notify("[COLOR {0}]{1}[/COLOR]".format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
@@ -323,7 +318,6 @@ class Router:
         elif mode == 'viewerrorlast':  # View last error in log
             logging.error_checking(last=True)
         elif mode == 'clearwizlog':  # Clear the Al8inA Matrix Wizard log
-            from resources.libs.common import tools
             tools.remove_file(CONFIG.WIZLOG)
             logging.log_notify("[COLOR {0}]{1}[/COLOR]".format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
                                "[COLOR {0}]Wizard Log Cleared![/COLOR]".format(CONFIG.COLOR2))
@@ -391,6 +385,31 @@ class Router:
                 save.import_save_data()
             elif name == 'export':
                 save.export_save_data()
+            elif name == 'capturecreds':
+                from resources.libs import credman
+                res = credman.capture(force=True)
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Credentials Saved: {1} sources / {2} keys / {3} files[/COLOR]'.format(
+                                       CONFIG.COLOR2, res['sources'], res['keys'], res['files']))
+            elif name == 'restorecreds':
+                from resources.libs import credman
+                res = credman.restore()
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Credentials Restored: {1} keys / {2} files[/COLOR]'.format(
+                                       CONFIG.COLOR2, res['keys'], res['files']))
+            elif name == 'exportcreds':
+                from resources.libs import credman
+                out = credman.export_portable()
+                if out:
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Credentials Exported: {1}[/COLOR]'.format(CONFIG.COLOR2, out))
+            elif name == 'importcreds':
+                from resources.libs import credman
+                res = credman.import_portable()
+                if res.get('imported'):
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Credentials Imported: {1} keys / {2} files[/COLOR]'.format(
+                                           CONFIG.COLOR2, res['keys'], res['files']))
 
         # TRAKT
         elif mode == 'savetrakt':  # Save Trakt Data

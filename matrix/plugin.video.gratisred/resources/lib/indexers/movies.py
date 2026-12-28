@@ -111,6 +111,7 @@ class movies:
         self.tmdb_jewmovies_link = self.tmdb_userlists_link % ('86696')
         self.tmdb_favorites_link = tmdb_utils.get_movie_favorites()
         self.tmdb_watchlist_link = tmdb_utils.get_movie_watchlist()
+        self.tmdb_rated_link = tmdb_utils.get_movie_rated()
 
         self.trakt_search_link = self.trakt_link + '/search/movie?query=%s&limit=%s&page=1' % ('%s', self.items_per_page)
         self.trakt_person_link = self.trakt_link + '/search/person?query=%s&limit=%s&page=1' % ('%s', self.items_per_page)
@@ -1634,7 +1635,7 @@ class movies:
                     if shelf and float(meta.get('duration') or 0) > 120:
                         offset = shelf / 100.0 * float(meta['duration'])
                     else:
-                        offset = bookmarks.get('movie', imdb, '', '', True)
+                        offset = bookmarks.resume_within_mark(bookmarks.get('movie', imdb, '', '', True), meta.get('duration'))
                 except Exception:
                     offset = 0
                 try:

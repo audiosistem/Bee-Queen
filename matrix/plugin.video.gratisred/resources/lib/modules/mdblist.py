@@ -938,10 +938,37 @@ def top_lists():
     return cache.get(_fetch_lists, _LIST_CACHE_HOURS, 'lists/top') or []
 
 
+def curated_lists():
+    return cache.get(_fetch_lists, _LIST_CACHE_HOURS, 'lists/curated') or []
+
+
+def official_lists():
+    return cache.get(_fetch_lists, _LIST_CACHE_HOURS, 'lists/official') or []
+
+
 def static_lists():
     lists = [i for i in my_lists() if _list_is_static(i)]
     lists.sort(key=lambda k: (k.get('name') or '').lower())
     return lists
+
+
+def make_new_static_list():
+    keyboard = control.keyboard('', 'Please Choose a Name for the New MDBList')
+    keyboard.doModal()
+    list_name = keyboard.getText() if keyboard.isConfirmed() else None
+    if not list_name:
+        return None
+    result = call_mdblist('lists/user/add', json_data={'name': list_name, 'private': True}, method='post')
+    list_id = None
+    if isinstance(result, dict):
+        list_id = result.get('id')
+        if list_id in (None, '', 0, '0') and isinstance(result.get('items'), list) and result['items']:
+            list_id = (result['items'][0] or {}).get('id')
+    if list_id in (None, '', 0, '0'):
+        control.infoDialog('Could not create list.', sound=True, icon='ERROR')
+        return None
+    _bust_list_caches()
+    return list_id, (result.get('name') if isinstance(result, dict) else None) or list_name
 
 
 def _list_payload(list_type, list_id):
@@ -1796,6 +1823,7 @@ def manager(name, imdb, tmdb, content):
         if static:
             choices.append(('Add To [B]Static List[/B]...', 'add_static'))
             choices.append(('Remove from [B]Static List[/B]...', 'remove_static'))
+        choices.append(('Add To [B]NEW[/B] Static List...', 'add_static_new'))
         select = control.selectDialog([c[0] for c in choices], 'MDBList Lists Manager')
         if select < 0:
             return
@@ -1822,6 +1850,14 @@ def manager(name, imdb, tmdb, content):
         elif action == 'undrop':
             ok = call_mdblist('sync/dropped/remove', json_data=payload, method='post') is not None
             message = 'Removed from MDBList Dropped.'
+        elif action == 'add_static_new':
+            created = make_new_static_list()
+            if not created:
+                return
+            list_id, list_name = created
+            path = 'lists/%s/items' % list_id
+            ok = call_mdblist(path, json_data=payload, method='post') is not None
+            message = 'Added to %s.' % list_name
         elif action in ('add_static', 'remove_static'):
             labels = [i.get('name') or str(i.get('id')) for i in static]
             pick = control.selectDialog(labels, 'MDBList Static Lists')

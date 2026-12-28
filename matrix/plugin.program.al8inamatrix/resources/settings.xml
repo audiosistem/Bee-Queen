@@ -13,7 +13,7 @@
         <setting id="show18" type="bool" label="Show Leia (v18.0) Builds" default="true"/>
         <setting id="show19" type="bool" label="Show Matrix (v19.0) Builds" default="true"/>
 		<setting id="show20" type="bool" label="Show Nexus (v20.0) Builds" default="true"/>
-		<setting id="show20" type="bool" label="Show Omega (v21.0) Builds" default="true"/>
+		<setting id="show21" type="bool" label="Show Omega (v21.0) Builds" default="true"/>
         <setting id="separate" type="bool" label="Do not separate based off version" default="true"/>
         
         <!-- Hidden Settings -->
@@ -74,7 +74,26 @@
         <setting id="tmdbhelper" type="text" default="" visible="false"/>
         <setting id="trakt" type="text" default="" visible="false"/>
         <setting id="fen" type="text" default="" visible="false"/>
-        <setting id="asgard" type="text" default="" visible="false"/>		
+        <!-- Saved credential markers used by the credential modules (must exist for setSetting) -->
+        <setting id="pov" type="text" default="" visible="false"/>
+        <setting id="luc_kodi" type="text" default="" visible="false"/>
+        <setting id="tmdbmovies" type="text" default="" visible="false"/>
+        <setting id="tmdbhelper_sync" type="text" default="" visible="false"/>
+        <setting id="resolveurl" type="text" default="" visible="false"/>
+        <setting id="ad" type="text" default="" visible="false"/>
+        <setting id="pm" type="text" default="" visible="false"/>
+        <setting id="povrd" type="text" default="" visible="false"/>
+        <setting id="luc_kodird" type="text" default="" visible="false"/>
+        <setting id="tmdbmoviesrd" type="text" default="" visible="false"/>
+        <setting id="tmdb-pov" type="text" default="" visible="false"/>
+        <setting id="tmdb-luckodi" type="text" default="" visible="false"/>
+        <setting id="fanart-luckodi" type="text" default="" visible="false"/>
+        <setting id="omdb-fen" type="text" default="" visible="false"/>
+        <setting id="tmdb-tmdbmovies" type="text" default="" visible="false"/>
+        <setting id="mdblist-tmdbhelper" type="text" default="" visible="false"/>
+        <setting id="tvdb-tmdbhelper" type="text" default="" visible="false"/>
+        <setting id="tmdbuser-tmdbhelper" type="text" default="" visible="false"/>
+        <setting id="opensub-umbrella" type="text" default="" visible="false"/>
 		<setting id="umbrellaad" type="text" default="" visible="false"/>
         <setting id="umbrellapm" type="text" default="" visible="false"/>
         <setting id="umbrellard" type="text" default="" visible="false"/>
@@ -143,15 +162,18 @@
 
     <category label="Install Settings">
         <setting type="lsep" label="APKs" />
-        <setting type="action" label="Open Kodi Android Updater Settings" action="RunPlugin(plugin://plugin.program.al8inamatrix/?mode=fmchoose)" option="close" />
+        <setting type="action" label="Open Kodi Android Updater Settings" action="RunPlugin(plugin://plugin.program.al8inawizard/?mode=fmchoose)" option="close" />
         <setting id="apk_path" type="folder" label="Choose Download Location" default="/storage/emulated/0/Download/"/>
         <setting type="lsep" label="Save Data When Installing Build:"/>
+        <setting id="preserve_credentials" type="bool" label="Auto-preserve Trakt / Debrid / Login Credentials Across Builds" default="true"/>
+        <setting id="credential_vault_path" type="folder" label="Credential Vault Location (any OS / external storage)" default="special://home/al8ina_credentials"/>
         <setting id="keeptrakt" type="bool" label="Keep My Trakt Data" default="true"/>
         <setting id="traktnextsave" type="text" label="Last Time Trakt Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
-        <setting id="keepdebrid" type="bool" label="Keep My Debrid Data" default="false"/>
+        <setting id="keepdebrid" type="bool" label="Keep My Debrid Data" default="true"/>
         <setting id="debridnextsave" type="text" label="Last Time Debrid Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
-        <setting id="keeplogin" type="bool" label="Keep My Login Data" default="false"/>
+        <setting id="keeplogin" type="bool" label="Keep My Login Data" default="true"/>
         <setting id="loginnextsave" type="text" label="Last Time Login Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
+        <setting id="keepother" type="bool" label="Keep Other Credentials / API Keys" default="true"/>
         <setting type="lsep" label="Keep Settings When Installing Build:"/>
         <setting id="keepfavourites" type="bool" label="Keep My Favourites" default="false"/>
         <setting id="keepsources" type="bool" label="Keep My Sources" default="false"/>

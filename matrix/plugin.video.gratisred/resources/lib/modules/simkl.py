@@ -59,6 +59,7 @@ _SIMKL_ANIME_SYNC_QUERY = 'extended=full_anime_seasons&episode_watched_at=yes&in
 # Bust Continue Watching seeds that defaulted to S01 when Simkl next_to_watch was ignored.
 # aired_v3: parent overlay uses aired-now (not 0-of-0, not total including unaired).
 _SIMKL_TV_INDICATOR_VER = 'aired_v3'
+_SIMKL_TV_FULL_KEY = 'simkl_tv_indicators_full'
 # Phase 2 multi-type: one /sync/all-items?date_from=… (shows + anime + movies).
 _SIMKL_PHASE2_ALL_QUERY = 'extended=full_anime_seasons&episode_watched_at=yes&include_all_episodes=yes'
 
@@ -961,20 +962,31 @@ def _fetch_status(media_kind, status):
     return result
 
 
-def _fetch_tv_status(status):
-    shows = _fetch_status('shows', status)
-    anime = _fetch_status('anime', status)
+def _merge_tv_status_items(shows, anime):
     if not shows and not anime:
         return []
     seen = set()
     merged = []
-    for item in shows + anime:
+    for item in (shows or []) + (anime or []):
         key = item['ids'].get('tmdb') or item['ids'].get('imdb') or item.get('title')
         if key in seen:
             continue
         seen.add(key)
         merged.append(item)
     return merged
+
+
+def _fetch_tv_status(status):
+    return _merge_tv_status_items(_fetch_status('shows', status), _fetch_status('anime', status))
+
+
+def _cached_tv_status(status):
+    """Status shelf from cache only. Continue Watching uses this so a list-cache miss stays local."""
+    shows = _simkl_list_cache_get('shows', status)
+    anime = _simkl_list_cache_get('anime', status)
+    if shows is None and anime is None:
+        return []
+    return _merge_tv_status_items(shows, anime)
 
 
 def _normalize_imdb(imdb):
@@ -1047,7 +1059,7 @@ def _simkl_premium_only(payload):
 
 def _simkl_custom_cache_key(list_id=None, page=None, limit=None):
     if list_id in (None, '', 0, '0'):
-        return 'simkl_custom_lists'
+        return 'simkl_custom_lists_v2'
     if page not in (None, '', 0, '0'):
         return 'simkl_custom_list_v4_%s_p%s_%s' % (list_id, page, limit or 0)
     return 'simkl_custom_list_v4_%s' % list_id
@@ -1075,7 +1087,8 @@ def clear_simkl_custom_list_cache():
     try:
         cur = cache._get_connection_cursor()
         cur.execute('DELETE FROM %s WHERE key = ? OR key LIKE ?' % cache.cache_table,
-                    ['simkl_custom_lists', 'simkl_custom_list_%'])
+                    ['simkl_custom_lists_v2', 'simkl_custom_list_%'])
+        cur.execute('DELETE FROM %s WHERE key = ?' % cache.cache_table, ['simkl_custom_lists'])
         cur.connection.commit()
     except Exception:
         pass
@@ -1098,7 +1111,7 @@ def simkl_get_custom_lists():
         return empty
     lists, page, limit = [], 1, 50
     while page <= 40:
-        path = '/lists/user/%s?limit=%s&page=%s&sort=name&direction=asc' % (user_id, limit, page)
+        path = '/lists/user/%s?limit=%s&page=%s&sort=name&direction=asc&followed=true&collaborants=true' % (user_id, limit, page)
         payload = call_simkl(path, method='get')
         if _simkl_premium_only(payload):
             result = {'lists': [], 'premium_only': payload}
@@ -1130,6 +1143,48 @@ def _simkl_custom_item_type(item):
     if kind in ('tv', 'show', 'shows', 'anime'):
         return 'show'
     return ''
+
+
+def simkl_list_group(item, user_id=None):
+    """owner / followed / collaborator / collection."""
+    if not isinstance(item, dict):
+        return 'owner'
+    if item.get('is_collection') is True or str(item.get('type') or '').lower() == 'collection':
+        return 'collection'
+    role = str(item.get('role') or item.get('user_role') or '').lower()
+    if role in ('collaborator', 'collaborant'):
+        return 'collaborator'
+    if role in ('follower', 'following', 'followed', 'subscriber'):
+        return 'followed'
+    if item.get('is_following') is True and item.get('is_owner') is False:
+        return 'followed'
+    owner = item.get('user') or {}
+    owner_id = owner.get('id') or owner.get('user_id')
+    if user_id in (None, '', 0, '0'):
+        user_id = _simkl_user_id()
+    if user_id not in (None, '', 0, '0') and owner_id not in (None, '', 0, '0') and str(owner_id) != str(user_id):
+        return 'followed'
+    return 'owner'
+
+
+def simkl_custom_list_writable(item, action='add'):
+    """Owner and permitted collaborators. Followed, auto, and recommendation lists stay read-only."""
+    if not isinstance(item, dict):
+        return False
+    kind = str(item.get('type') or '').lower()
+    if kind in ('recommendations', 'auto'):
+        return False
+    group = simkl_list_group(item)
+    if group == 'followed':
+        return False
+    perms = item.get('permissions')
+    if not isinstance(perms, list):
+        return group in ('owner', 'collection', 'collaborator')
+    if 'full' in perms:
+        return True
+    if action == 'remove':
+        return 'delete' in perms
+    return 'add' in perms
 
 
 def custom_list_media(item):
@@ -1628,6 +1683,9 @@ def clearPlayback(imdb=None, tmdb=None, season=None, episode=None, media='movie'
     if not getSimklCredentialsInfo():
         return
     from resources.lib.modules import bookmarks
+    if media != 'movie' and anthology_case(tmdb):
+        _media, tmdb, season, episode = anthology_mark_target('episode', tmdb, season, episode)
+        imdb = None
     imdb_n = _normalize_imdb(imdb)
     tmdb_n = str(tmdb or '0')
     season_set = season not in (None, '', 'None')
@@ -1762,7 +1820,10 @@ def dropped_tmdb_ids():
     stored status is already dropped.
     """
     ids = set()
-    for item in _fetch_tv_status('dropped'):
+    shows = _simkl_list_cache_get('shows', 'dropped')
+    anime = _simkl_list_cache_get('anime', 'dropped')
+    dropped_items = _fetch_tv_status('dropped') if shows is None and anime is None else _merge_tv_status_items(shows, anime)
+    for item in dropped_items:
         tmdb = (item.get('ids') or {}).get('tmdb')
         if tmdb:
             ids.add(str(tmdb))
@@ -1800,10 +1861,16 @@ def progress_seeds():
     """
     if not getSimklCredentialsInfo():
         return []
+    skip_sync = False
     try:
-        syncSimklWatched(silent=True)
+        skip_sync = control.window.getProperty('gratisred.simkl_skip_list_sync_tv') == 'true'
     except Exception:
-        pass
+        skip_sync = False
+    if not skip_sync or not _tv_indicator_cache_ready():
+        try:
+            syncSimklWatched(silent=True)
+        except Exception:
+            pass
     dropped = dropped_tmdb_ids()
     user = control.setting('simkl.user').strip() or 'simkl'
     indicators = _read_sync_cache(syncTVShows, user, _SIMKL_TV_INDICATOR_VER)
@@ -1860,10 +1927,10 @@ def progress_seeds():
             seed['_next_season'] = str(anthology_next['season'])
             seed['_next_episode'] = str(anthology_next['episode'])
         by_tmdb[tmdb] = seed
-    # Prefer titles/ids from Watching + plantowatch shelves when available.
+    # Prefer titles/ids from Watching + plantowatch shelves when those shelves are already cached.
     meta_by_tmdb = {}
     for status in ('watching', 'plantowatch', 'hold', 'completed'):
-        for item in _fetch_tv_status(status):
+        for item in _cached_tv_status(status):
             ids = item.get('ids') or {}
             tmdb = str(ids.get('tmdb') or '0')
             if tmdb == '0':
@@ -2097,6 +2164,9 @@ def syncTVShows(user, _indicator_ver=None):
         if not getSimklCredentialsInfo():
             return []
         indicators, _touched = _fetch_tv_indicators(date_from=None)
+        if indicators is None:
+            return []
+        _mark_tv_indicators_full()
         return indicators
     except Exception:
         return []
@@ -2198,6 +2268,50 @@ def _write_sync_cache(function, result, *args):
         log_utils.log('Simkl cache write failed: %s' % e, 1)
 
 
+def _tv_indicators_full_ok():
+    try:
+        row = cache.cache_get(_SIMKL_TV_FULL_KEY)
+        if not row:
+            return False
+        return pickle.loads(zlib.decompress(row['value'])) == _SIMKL_TV_INDICATOR_VER
+    except Exception:
+        return False
+
+
+def _mark_tv_indicators_full():
+    try:
+        cache.cache_insert(_SIMKL_TV_FULL_KEY, Binary(zlib.compress(pickle.dumps(_SIMKL_TV_INDICATOR_VER))))
+    except Exception:
+        pass
+
+
+def _clear_tv_indicators_full():
+    try:
+        cursor = cache._get_connection_cursor()
+        cursor.execute('DELETE FROM %s WHERE key = ?' % cache.cache_table, [_SIMKL_TV_FULL_KEY])
+        cursor.connection.commit()
+    except Exception:
+        pass
+
+
+def _tv_indicator_cache_ready():
+    """True when the TV watched cache is a full snapshot, not a date_from remainder."""
+    try:
+        user = control.setting('simkl.user').strip() or 'simkl'
+        existing = _read_sync_cache(syncTVShows, user, _SIMKL_TV_INDICATOR_VER)
+        return existing is not None and _tv_indicators_full_ok()
+    except Exception:
+        return False
+
+
+def _movie_indicator_cache_ready():
+    try:
+        user = control.setting('simkl.user').strip() or 'simkl'
+        return _read_sync_cache(syncMovies, user) is not None
+    except Exception:
+        return False
+
+
 def _sync_user():
     return control.setting('simkl.user').strip() or 'simkl'
 
@@ -2225,6 +2339,14 @@ def apply_local_movie_watched(imdb, watched=True):
 
 def apply_local_episode_watched(tmdb, season, episode, watched=True):
     """Patch the TV indicator cache after mark watched/unwatched. No HTTP."""
+    original_tmdb = str(tmdb or '').strip()
+    try:
+        original_season, original_episode = int(season), int(episode)
+    except Exception:
+        return False
+    case = anthology_case(tmdb)
+    if case:
+        _media, tmdb, season, episode = anthology_mark_target('episode', tmdb, season, episode)
     tmdb_n = str(tmdb or '').strip()
     if tmdb_n in ('', '0', 'None'):
         return False
@@ -2262,6 +2384,16 @@ def apply_local_episode_watched(tmdb, season, episode, watched=True):
         else:
             pairs = [p for p in pairs if p != pair]
         by_tmdb[tmdb_n] = (tmdb_n, aired, pairs, extra)
+        if case and not watched and original_tmdb not in ('', '0', 'None') and original_tmdb != tmdb_n:
+            legacy = by_tmdb.get(original_tmdb)
+            if legacy is not None:
+                legacy_pairs = [tuple(p) for p in (legacy[2] or []) if tuple(p) != (original_season, original_episode)]
+                legacy_extra = legacy[3] if len(legacy) > 3 and isinstance(legacy[3], dict) else {}
+                try:
+                    legacy_aired = int(legacy[1] or 0)
+                except Exception:
+                    legacy_aired = 0
+                by_tmdb[original_tmdb] = (original_tmdb, legacy_aired, legacy_pairs, legacy_extra)
         _write_sync_cache(syncTVShows, list(by_tmdb.values()), user, _SIMKL_TV_INDICATOR_VER)
         return True
     except Exception:
@@ -2544,19 +2676,22 @@ def syncSeason(imdb, tmdb=None):
     """Fully watched season numbers from the local Simkl TV indicator cache."""
     try:
         rows = cachesyncTVShows(timeout=720) or []
-        tmdb_s = str(tmdb or '0')
-        row = None
-        if tmdb_s not in ('0', '', 'None'):
-            for item in rows:
-                try:
-                    if str(item[0]) == tmdb_s:
-                        row = item
-                        break
-                except Exception:
-                    continue
-        if row is None:
-            return []
-        watched = row[2] or []
+        if anthology_case(tmdb):
+            watched = anthology_ui_watched(rows, tmdb)
+        else:
+            tmdb_s = str(tmdb or '0')
+            row = None
+            if tmdb_s not in ('0', '', 'None'):
+                for item in rows:
+                    try:
+                        if str(item[0]) == tmdb_s:
+                            row = item
+                            break
+                    except Exception:
+                        continue
+            if row is None:
+                return []
+            watched = row[2] or []
         by_season = {}
         for pair in watched:
             try:
@@ -2635,10 +2770,19 @@ def markMovieAsNotWatched(imdb, tmdb=None):
     return call_simkl('/sync/history/remove', data={'movies': [{'ids': ids}]})
 
 
+def _anthology_mark_ids(tmdb, imdb):
+    """Parent TMDb only when this id is a split season. The child's own ids are not on Simkl."""
+    if anthology_case(tmdb):
+        _media, parent, _season, _episode = anthology_mark_target('episode', tmdb, 1, 1)
+        return _list_ids(tmdb=parent)
+    return _list_ids(tmdb=tmdb, imdb=imdb)
+
+
 def markEpisodeAsWatched(imdb, season, episode, tmdb=None):
-    ids = _list_ids(tmdb=tmdb, imdb=imdb)
+    ids = _anthology_mark_ids(tmdb, imdb)
     if not ids:
         return None
+    _media, tmdb, season, episode = anthology_mark_target('episode', tmdb, season, episode)
     season, episode = int(season), int(episode)
     return call_simkl_rewatch(_simkl_rewatch_path('/sync/history'), data={
         'shows': [{'ids': ids, 'seasons': [{'number': season, 'episodes': [{'number': episode}]}]}]
@@ -2646,9 +2790,10 @@ def markEpisodeAsWatched(imdb, season, episode, tmdb=None):
 
 
 def markEpisodeAsNotWatched(imdb, season, episode, tmdb=None):
-    ids = _list_ids(tmdb=tmdb, imdb=imdb)
+    ids = _anthology_mark_ids(tmdb, imdb)
     if not ids:
         return None
+    _media, tmdb, season, episode = anthology_mark_target('episode', tmdb, season, episode)
     season, episode = int(season), int(episode)
     return call_simkl('/sync/history/remove', data={
         'shows': [{'ids': ids, 'seasons': [{'number': season, 'episodes': [{'number': episode}]}]}]
@@ -2734,9 +2879,31 @@ def _show_mark_season_numbers(tmdb):
     return _regular_season_numbers(tmdb)
 
 
-def markTVShowAsWatched(imdb, tmdb=None):
+def markTVShowAsWatched(imdb, tmdb=None, combined=False):
     """Whole-show history. Simkl can move Completed without episode timestamps; Refresh Simkl Cache then drops ticks.
     If added.episodes is 0, POST seasons from Simkl's anthology map or the regular TMDb show."""
+    case = anthology_case(tmdb)
+    parent_season_only = is_anthology(tmdb) and not combined
+    if case or parent_season_only:
+        if case:
+            parent, simkl_season = case
+        else:
+            parent, simkl_season = int(tmdb), 1
+        ids = _list_ids(tmdb=parent)
+        if not ids:
+            return False
+        result = call_simkl_rewatch(_simkl_rewatch_path('/sync/history'), data={
+            'shows': [{'ids': ids, 'seasons': [{'number': simkl_season}]}]
+        })
+        if result is None:
+            log_utils.log('Simkl history mark_as_watched network failure for split tvshow tmdb=%s' % tmdb, 1)
+            return False
+        if _history_added_episodes(result) > 0:
+            return True
+        if isinstance(result, dict) and not _history_not_found(result):
+            return True
+        log_utils.log('Simkl history mark_as_watched failed for split tvshow tmdb=%s: %s' % (tmdb, result), 1)
+        return False
     ids = _list_ids(tmdb=tmdb, imdb=imdb)
     if not ids:
         return False
@@ -2766,7 +2933,20 @@ def markTVShowAsWatched(imdb, tmdb=None):
     return False
 
 
-def markTVShowAsNotWatched(imdb, tmdb=None):
+def markTVShowAsNotWatched(imdb, tmdb=None, combined=False):
+    case = anthology_case(tmdb)
+    parent_season_only = is_anthology(tmdb) and not combined
+    if case or parent_season_only:
+        if case:
+            parent, simkl_season = case
+        else:
+            parent, simkl_season = int(tmdb), 1
+        ids = _list_ids(tmdb=parent)
+        if not ids:
+            return None
+        return call_simkl('/sync/history/remove', data={
+            'shows': [{'ids': ids, 'seasons': [{'number': simkl_season}]}]
+        })
     ids = _list_ids(tmdb=tmdb, imdb=imdb)
     if not ids:
         return None
@@ -2823,6 +3003,9 @@ def simkl_scrobble(action, media_type, percent=0, tmdb=None, imdb=None, season=N
     path = {'start': '/scrobble/start', 'pause': '/scrobble/pause', 'stop': '/scrobble/stop'}.get(action)
     if not path:
         return
+    if media_type != 'movie' and anthology_case(tmdb):
+        media_type, tmdb, season, episode = anthology_mark_target(media_type, tmdb, season, episode)
+        imdb = None
     payload = _scrobble_payload(media_type, percent, tmdb=tmdb, imdb=imdb, season=season, episode=episode)
     if not payload:
         return
@@ -2847,8 +3030,10 @@ def syncSimklWatched(silent=True, force_update=False):
     if not getSimklCredentialsInfo():
         return False
     # Widget/list opens: one /sync/activities per minute (AUTH V2 free = 500/day).
+    # A missing full TV snapshot still has to pull, even inside that minute.
     if not force_update and _simkl_activities_recent() and _load_cached_activities():
-        return True
+        if _tv_indicator_cache_ready() and _movie_indicator_cache_ready():
+            return True
     if not force_update:
         try:
             if control.window.getProperty(_SIMKL_SYNC_BUSY_PROP) == 'true':
@@ -2895,7 +3080,9 @@ def _sync_simkl_watched_body(force_update=False):
     if not latest:
         return False
     cached = _load_cached_activities()
-    if not force_update and _activity_ts(latest.get('all', '')) <= _activity_ts(cached.get('all', '')):
+    repair_tv = force_update or not _tv_indicator_cache_ready()
+    repair_movies = force_update or not _movie_indicator_cache_ready()
+    if not force_update and _activity_ts(latest.get('all', '')) <= _activity_ts(cached.get('all', '')) and not repair_tv and not repair_movies:
         _simkl_note_activities_poll()
         _store_cached_activities(latest)
         return True
@@ -2904,8 +3091,8 @@ def _sync_simkl_watched_body(force_update=False):
     anime = latest.get('anime', {})
     cached_movies, cached_shows = cached.get('movies', {}), cached.get('tv_shows', {})
     cached_anime = cached.get('anime', {})
-    need_movies = force_update or _activity_block_changed(movies, cached_movies, _SIMKL_MOVIE_WATCHED_ACTIVITY_KEYS)
-    need_tv = force_update or _activity_block_changed(shows, cached_shows, _SIMKL_SHOW_WATCHED_ACTIVITY_KEYS) \
+    need_movies = repair_movies or _activity_block_changed(movies, cached_movies, _SIMKL_MOVIE_WATCHED_ACTIVITY_KEYS)
+    need_tv = repair_tv or _activity_block_changed(shows, cached_shows, _SIMKL_SHOW_WATCHED_ACTIVITY_KEYS) \
         or _activity_block_changed(anime, cached_anime, _SIMKL_SHOW_WATCHED_ACTIVITY_KEYS)
     if force_update or _activity_block_changed(movies, cached_movies, _SIMKL_LIST_ACTIVITY_KEYS):
         clear_simkl_list_status_cache('movies')
@@ -2917,8 +3104,8 @@ def _sync_simkl_watched_body(force_update=False):
             or _activity_block_changed(shows, cached_shows, _SIMKL_LIST_ACTIVITY_KEYS) \
             or _activity_block_changed(anime, cached_anime, _SIMKL_LIST_ACTIVITY_KEYS):
         clear_simkl_custom_list_cache()
-    movie_from = None if (not date_from or _activity_block_changed(movies, cached_movies, _SIMKL_MOVIE_FULL_SYNC_KEYS)) else date_from
-    tv_from = None if (not date_from
+    movie_from = None if (repair_movies or not date_from or _activity_block_changed(movies, cached_movies, _SIMKL_MOVIE_FULL_SYNC_KEYS)) else date_from
+    tv_from = None if (repair_tv or not date_from
         or _activity_block_changed(shows, cached_shows, _SIMKL_SHOW_FULL_SYNC_KEYS)
         or _activity_block_changed(anime, cached_anime, _SIMKL_SHOW_FULL_SYNC_KEYS)) else date_from
     if need_movies and need_tv and movie_from and tv_from and movie_from == tv_from:
@@ -2951,6 +3138,7 @@ def _sync_simkl_watched_body(force_update=False):
                 _write_sync_cache(syncTVShows, _merge_tv_indicators(existing, delta, touched), user, _SIMKL_TV_INDICATOR_VER)
             else:
                 _write_sync_cache(syncTVShows, delta, user, _SIMKL_TV_INDICATOR_VER)
+                _mark_tv_indicators_full()
     _simkl_note_activities_poll()
     _store_cached_activities(latest)
     return True
@@ -2966,6 +3154,7 @@ def _bust_sync_cache():
         cache.remove(syncTVShows, user, _SIMKL_TV_INDICATOR_VER)
     except Exception:
         pass
+    _clear_tv_indicators_full()
     clear_simkl_list_status_cache()
     clear_simkl_custom_list_cache()
 
@@ -3019,6 +3208,108 @@ def anthology_list_target(tmdb):
     if not spec:
         return None
     return parent, spec['simkl']
+
+
+def anthology_case(tmdb):
+    """(parent TMDb id, Simkl season) for a split show Simkl only has as a season. None for any other show."""
+    try:
+        tmdb = int(tmdb)
+    except Exception:
+        return None
+    parent = _ANTHOLOGY_PART.get(tmdb)
+    if not parent:
+        return None
+    for season, show_id in (_ANTHOLOGY[parent].get('shows') or {}).items():
+        if int(show_id) == tmdb:
+            return parent, int(season)
+    return None
+
+
+def anthology_mark_target(media_type, tmdb, season=None, episode=None):
+    """Send a split show to Simkl as the parent id and the Simkl season. Other titles are unchanged."""
+    case = anthology_case(tmdb)
+    if not case:
+        return media_type, tmdb, season, episode
+    parent, simkl_season = case
+    if media_type not in ('episode', 'season'):
+        return 'season', parent, simkl_season, None
+    try:
+        season_num = int(season)
+    except Exception:
+        season_num = None
+    if season_num == 0:
+        return media_type, parent, 0, episode
+    return media_type, parent, simkl_season, episode
+
+
+def anthology_show_watched(indicators, tmdb, combined=False):
+    """Watched pairs for a show row. A TMDb open of the parent counts season 1 only."""
+    if anthology_case(tmdb):
+        return anthology_ui_watched(indicators, tmdb)
+    pairs = []
+    tmdb_s = str(tmdb or '0')
+    for row in indicators or []:
+        try:
+            if str(row[0]) == tmdb_s:
+                pairs.extend(list(row[2] or []))
+        except Exception:
+            continue
+    if combined or getIndicatorsProvider() != 'simkl' or not is_anthology(tmdb):
+        return pairs
+    kept = []
+    for pair in pairs:
+        try:
+            if int(pair[0]) in (0, 1):
+                kept.append((int(pair[0]), int(pair[1])))
+        except Exception:
+            continue
+    return kept
+
+
+def anthology_ui_watched(indicators, tmdb):
+    """Watched pairs as this show's UI numbers them. A split show reads the parent Simkl season as season 1."""
+    tmdb_s = str(tmdb or '0')
+    pairs = []
+    for row in indicators or []:
+        try:
+            if str(row[0]) == tmdb_s:
+                pairs.extend(list(row[2] or []))
+        except Exception:
+            continue
+    if getIndicatorsProvider() != 'simkl':
+        return pairs
+    case = anthology_case(tmdb)
+    if not case:
+        return pairs
+    parent, season = case
+    mapped = []
+    for row in indicators or []:
+        try:
+            if str(row[0]) != str(parent):
+                continue
+        except Exception:
+            continue
+        for pair in row[2] or []:
+            try:
+                row_season, row_episode = int(pair[0]), int(pair[1])
+            except Exception:
+                continue
+            if row_season == int(season):
+                mapped.append((1, row_episode))
+            elif row_season == 0:
+                mapped.append((0, row_episode))
+    seen = set()
+    out = []
+    for pair in pairs + mapped:
+        try:
+            key = (int(pair[0]), int(pair[1]))
+        except Exception:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
 
 
 def open_anthology(list_key, tmdb):
@@ -3430,6 +3721,121 @@ def anthology_episode_rows(tmdb, season, tvshowtitle, year, imdb, meta):
     return rows
 
 
+def _simkl_custom_list_contains(list_id, ids):
+    page = 1
+    while page <= 40:
+        payload = simkl_get_custom_list_contents(list_id, page=page, limit=500)
+        if payload.get('premium_only'):
+            return False
+        for item in payload.get('items') or []:
+            if _ids_match(item.get('media_ids') or {}, ids):
+                return True
+        try:
+            total_pages = int(payload.get('total_pages') or page)
+        except Exception:
+            total_pages = page
+        if page >= total_pages:
+            break
+        page += 1
+    return False
+
+
+def _simkl_custom_write_count(result, key):
+    if result is True:
+        return 1
+    if not isinstance(result, dict):
+        return 0
+    val = result.get(key)
+    if isinstance(val, dict):
+        total = 0
+        for bucket in ('movies', 'shows', 'anime'):
+            part = val.get(bucket)
+            if isinstance(part, list):
+                total += len(part)
+            else:
+                try:
+                    total += int(part or 0)
+                except Exception:
+                    pass
+        return total
+    try:
+        return int(val or 0)
+    except Exception:
+        return 0
+
+
+def _simkl_custom_body(ids, is_movie, media_kind, list_media=None):
+    if is_movie:
+        bucket = 'movies'
+    elif list_media == 'anime' or media_kind == 'anime':
+        bucket = 'anime'
+    else:
+        bucket = 'shows'
+    return {bucket: [{'ids': ids}]}
+
+
+def make_new_simkl_list(is_movie, media_kind=None):
+    if not simkl_custom_lists_allowed():
+        control.infoDialog('Simkl custom lists need PRO or VIP.', sound=True, icon='ERROR')
+        return None
+    keyboard = control.keyboard('', 'Please Choose a Name for the New Simkl List')
+    keyboard.doModal()
+    list_name = keyboard.getText() if keyboard.isConfirmed() else None
+    if not list_name:
+        return None
+    if is_movie:
+        media_type = 'movies'
+    elif media_kind == 'anime':
+        media_type = 'anime'
+    else:
+        media_type = 'tv'
+    result = call_simkl('/lists', data={'name': list_name, 'media_type': media_type, 'privacy': 'private'})
+    list_id = result.get('id') if isinstance(result, dict) else None
+    if list_id in (None, '', 0, '0'):
+        control.infoDialog('Could not create list.', sound=True, icon='ERROR')
+        return None
+    clear_simkl_custom_list_cache()
+    return list_id, (result.get('name') if isinstance(result, dict) else None) or list_name
+
+
+def _simkl_manager_custom(name, action, custom_in, custom_out, ids, is_movie, media_kind):
+    if action == 'add_custom_new':
+        created = make_new_simkl_list(is_movie, media_kind)
+        if not created:
+            return
+        list_id, list_name = created
+        list_media = 'movies' if is_movie else 'shows'
+    else:
+        pool = custom_out if action == 'add_custom' else custom_in
+        labels = []
+        for entry in pool:
+            counts = entry.get('counts') or {}
+            labels.append('%s (x%s)' % (entry.get('name') or 'List', counts.get('items') or 0))
+        pick = control.selectDialog(labels, 'Simkl Lists')
+        if pick < 0:
+            return
+        chosen = pool[pick]
+        list_id = chosen.get('id')
+        list_name = chosen.get('name') or 'List'
+        list_media = custom_list_media(chosen)
+    path = '/lists/%s/items' % list_id if action != 'remove_custom' else '/lists/%s/items/remove' % list_id
+    result = call_simkl(path, data=_simkl_custom_body(ids, is_movie, media_kind, list_media))
+    if action == 'remove_custom':
+        ok = _simkl_custom_write_count(result, 'deleted') > 0
+        message = 'Removed from %s.' % list_name
+    else:
+        ok = _simkl_custom_write_count(result, 'added') > 0 or _simkl_custom_write_count(result, 'existing') > 0
+        message = 'Added to %s.' % list_name
+    if not ok:
+        return control.infoDialog('Simkl Lists Manager failed.', heading=str(name), sound=True, icon='ERROR')
+    clear_simkl_custom_list_cache()
+    control.infoDialog(message, heading=str(name), sound=True, icon=control.infoLabel('ListItem.Icon'))
+    try:
+        control.refresh_list()
+    except Exception:
+        pass
+
+
 def manager(name, imdb, tmdb, content):
     try:
         if not getSimklCredentialsInfo():
@@ -3459,10 +3865,33 @@ def manager(name, imdb, tmdb, content):
                 choices.append(('Remove from [B]%s[/B]' % label, 'remove', status))
             else:
                 choices.append(('Add to [B]%s[/B]' % label, 'add', status))
+        custom_in, custom_out = [], []
+        if simkl_custom_lists_allowed():
+            payload = simkl_get_custom_lists()
+            if not payload.get('premium_only'):
+                want = 'movies' if is_movie else None
+                for entry in payload.get('lists') or []:
+                    media = custom_list_media(entry)
+                    if is_movie and media != 'movies':
+                        continue
+                    if not is_movie and media not in ('shows', 'anime', ''):
+                        continue
+                    included = _simkl_custom_list_contains(entry.get('id'), ids)
+                    if included and simkl_custom_list_writable(entry, 'remove'):
+                        custom_in.append(entry)
+                    elif not included and simkl_custom_list_writable(entry, 'add'):
+                        custom_out.append(entry)
+            if custom_out:
+                choices.append(('Add To [B]Simkl List[/B]...', 'add_custom', ''))
+            if custom_in:
+                choices.append(('Remove From [B]Simkl List[/B]...', 'remove_custom', ''))
+            choices.append(('Add To [B]NEW[/B] Simkl List...', 'add_custom_new', ''))
         select = control.selectDialog([c[0] for c in choices], 'Simkl Lists Manager')
         if select < 0:
             return
-        _, action, status = choices[select]
+        label_choice, action, status = choices[select]
+        if action in ('add_custom', 'remove_custom', 'add_custom_new'):
+            return _simkl_manager_custom(name, action, custom_in, custom_out, ids, is_movie, media_kind)
         label = _STATUS_LABELS.get(status, status)
         if action == 'add':
             if mapped and _item_in_status(media_kind, status, ids):

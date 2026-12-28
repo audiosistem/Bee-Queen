@@ -102,9 +102,10 @@ def _retired_page(body):
             or 'addon is archived' in low)
 
 
-def _probe(url, timeout=8, use_flaresolverr=False):
+def _probe(url, timeout=8, use_flaresolverr=False, headers=None):
     """HEAD/GET the url. Return (ok, status_code_or_err, elapsed_ms)."""
     started = time.time()
+    headers = dict(headers or {})
     # FlareSolverr scrapers: use scrapePage so the probe matches real behaviour.
     if use_flaresolverr and _client is not None:
         try:
@@ -126,7 +127,8 @@ def _probe(url, timeout=8, use_flaresolverr=False):
     # Try the addon's own client first - it mirrors the real scraper behaviour.
     if _client is not None:
         try:
-            resp = _client.request(url, output='response', timeout=str(timeout), error=True)
+            resp = _client.request(url, output='response', timeout=str(timeout), error=True,
+                                   headers=headers or None)
             elapsed = int((time.time() - started) * 1000)
             if resp and isinstance(resp, tuple) and len(resp) >= 1:
                 code = str(resp[0])
@@ -143,7 +145,9 @@ def _probe(url, timeout=8, use_flaresolverr=False):
     # Fallback: plain requests GET.
     if _requests is not None:
         try:
-            r = _requests.get(url, headers={'User-Agent': _UA}, timeout=timeout,
+            req_headers = {'User-Agent': _UA}
+            req_headers.update(headers)
+            r = _requests.get(url, headers=req_headers, timeout=timeout,
                               allow_redirects=True)
             elapsed = int((time.time() - started) * 1000)
             if _challenge(r.text or '', r.headers):
@@ -242,13 +246,14 @@ def _test_one(name):
 
     fs_scraper = name in FLARESOLVERR_SCRAPERS
     use_fs = fs_scraper and _flaresolverr_configured()
+    probe_headers = getattr(inst, 'probe_headers', None)
 
     # One scraper that calls more than one API is OK only when each API answers.
     if getattr(inst, 'probe_require_all', False) and len(candidates) > 1:
         elapsed = 0
         last_code = ''
         for url in candidates:
-            ok, code, ms = _probe(url, use_flaresolverr=use_fs)
+            ok, code, ms = _probe(url, use_flaresolverr=use_fs, headers=probe_headers)
             elapsed += ms
             if str(code).startswith('CF-'):
                 result.update(ok=False, cf=True, status=code, used=url, ms=elapsed)
@@ -266,7 +271,7 @@ def _test_one(name):
 
     for url in candidates:
         tried.append(url)
-        ok, code, ms = _probe(url, use_flaresolverr=use_fs)
+        ok, code, ms = _probe(url, use_flaresolverr=use_fs, headers=probe_headers)
         if ok:
             result.update(ok=True, cf=False, status=code, used=url, ms=ms)
             return result

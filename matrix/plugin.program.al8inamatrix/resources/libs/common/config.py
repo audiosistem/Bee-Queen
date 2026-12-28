@@ -192,6 +192,7 @@ class Config:
         self.WHITELIST = os.path.join(self.PLUGIN_DATA, 'whitelist.txt')
         
         self.EXCLUDE_DIRS = [self.ADDON_PATH,
+                             os.path.join(self.HOME, 'al8ina_credentials'),
                              os.path.join(self.HOME, 'cache'),
                              os.path.join(self.HOME, 'system'),
                              os.path.join(self.HOME, 'temp'),
@@ -272,6 +273,9 @@ class Config:
         self.KEEPTRAKT = self.get_setting('keeptrakt')
         self.KEEPDEBRID = self.get_setting('keepdebrid')
         self.KEEPLOGIN = self.get_setting('keeplogin')
+        self.KEEPOTHER = self.get_setting('keepother') or 'true'
+        self.PRESERVE_CREDENTIALS = self.get_setting('preserve_credentials') or 'true'
+        self.CREDENTIAL_VAULT_PATH = self.get_setting('credential_vault_path') or 'special://home/al8ina_credentials'
 
         # Backup variables
         self.BACKUPLOCATION = xbmcvfs.translatePath(self.get_setting('path') if not self.get_setting('path') == '' else self.HOME)

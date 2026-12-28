@@ -13,7 +13,7 @@ ART = os.path.join(PATH, 'resources', 'media')
 #########################################################
 #        User Edit Variables                            #
 #########################################################
-ADDONTITLE = '[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]'
+ADDONTITLE = '[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Wizard[/COLOR]'
 BUILDERNAME = '[COLOR darkorange]BQ[/COLOR] '
 EXCLUDES = [ADDON_ID, '']
 # Text File with build info in it.
@@ -114,7 +114,7 @@ NOTIFICATION = 'https://mia.nl.tab.digital/public.php/dav/files/dEpNF3AekXx6pNq'
 HEADERTYPE = 'Text'
 # Font size of header
 FONTHEADER = 'Font14'
-HEADERMESSAGE = '[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Matrix Wizard[/COLOR]'
+HEADERMESSAGE = '[COLORorangered]Al8inA[/COLOR] [COLORchocolate]Wizard[/COLOR]'
 # url to image if using Image 424x180
 HEADERIMAGE = 'http://'
 # Font for Notification Window

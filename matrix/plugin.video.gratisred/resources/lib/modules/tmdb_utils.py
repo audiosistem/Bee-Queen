@@ -601,6 +601,22 @@ def get_tvshow_watchlist():
         return
 
 
+def get_movie_rated():
+    try:
+        url = API_URL + 'account/%s/rated/movies?api_key=%s&session_id=%s&language=en-US&page=1' % (_tmdb_account_settings()['account_id'], _tmdb_api_key(), _tmdb_account_settings()['session_id'])
+        return url
+    except:
+        return
+
+
+def get_tvshow_rated():
+    try:
+        url = API_URL + 'account/%s/rated/tv?api_key=%s&session_id=%s&language=en-US&page=1' % (_tmdb_account_settings()['account_id'], _tmdb_api_key(), _tmdb_account_settings()['session_id'])
+        return url
+    except:
+        return
+
+
 def add_to_watchlist(tmdb, media_type):
     try:
         url = API_URL + 'account/%s/watchlist?api_key=%s&session_id=%s' % (_tmdb_account_settings()['account_id'], _tmdb_api_key(), _tmdb_account_settings()['session_id'])
@@ -691,19 +707,31 @@ def manager(name, imdb, tmdb, content):
         else:
             choices.append(('Add to [B]Watchlist[/B]', 'watchlist_add', None, 'Watchlist'))
         choices.append(('Add to [B]new List[/B]', 'list_new', None, 'new List'))
+        addable, removable = [], []
         for entry in get_created_lists(list_type=media_type):
             list_id = entry.get('list_id')
             list_name = entry.get('name') or ''
             if not list_id or not list_name:
                 continue
             if _item_in_created_list(tmdb, list_id, media_type):
-                choices.append(('Remove from [B]%s[/B]' % list_name, 'list_remove', list_id, list_name))
+                removable.append((list_id, list_name))
             else:
-                choices.append(('Add to [B]%s[/B]' % list_name, 'list_add', list_id, list_name))
+                addable.append((list_id, list_name))
+        if addable:
+            choices.append(('Add To [B]TMDb List[/B]...', 'list_add_pick', None, ''))
+        if removable:
+            choices.append(('Remove From [B]TMDb List[/B]...', 'list_remove_pick', None, ''))
         select = control.selectDialog([c[0] for c in choices], 'TMDb Lists Manager')
         if select < 0:
             return
         _, action, list_id, label = choices[select]
+        if action in ('list_add_pick', 'list_remove_pick'):
+            pool = addable if action == 'list_add_pick' else removable
+            pick = control.selectDialog([row[1] for row in pool], 'TMDb Lists')
+            if pick < 0:
+                return
+            list_id, label = pool[pick]
+            action = 'list_add' if action == 'list_add_pick' else 'list_remove'
         ok = False
         if action == 'favorites_add':
             ok = add_to_favorites(tmdb, media_type)

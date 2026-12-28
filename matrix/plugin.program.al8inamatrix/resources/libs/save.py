@@ -38,7 +38,7 @@ def import_save_data():
         os.makedirs(TEMP)
     source = dialog.browse(1, '[COLOR {0}]Select the location of the SaveData.zip[/COLOR]'.format(CONFIG.COLOR2),
                                'files', '.zip', False, False, CONFIG.HOME)
-    if not source.endswith('.zip'):
+    if not source or not source.endswith('.zip'):
         logging.log_notify(CONFIG.ADDONTITLE,
                            "[COLOR {0}]Import Data Error![/COLOR]".format(CONFIG.COLOR2))
         return
@@ -139,6 +139,14 @@ def import_save_data():
             shutil.copy(temp, old)
         debridit.import_list('all')
         debridit.debrid_it('restore', 'all')
+    if os.path.exists(os.path.join(TEMP, 'credentials')):
+        x += 1
+        from resources.libs import credman
+        dest = os.path.join(CONFIG.PLUGIN_DATA, 'credentials')
+        if os.path.exists(dest):
+            tools.remove_folder(dest)
+        shutil.copytree(os.path.join(TEMP, 'credentials'), dest)
+        credman._sync_vaults()  # mirror into special://home/al8ina_credentials too
     if os.path.exists(xmls):
         x += 1
         for item in CONFIG.XMLS:
@@ -168,6 +176,9 @@ def import_save_data():
             tools.clean_house(old)
             tools.remove_folder(old)
             xbmcvfs.copy(super, old)
+    if x > 0:
+        from resources.libs import credman
+        credman.restore()
     tools.clean_house(TEMP)
     tools.remove_folder(TEMP)
     if not tempfile == source:
@@ -189,11 +200,12 @@ def export_save_data():
 
     dir = ['debrid', 'login', 'trakt']
     keepx = [CONFIG.KEEPADVANCED, CONFIG.KEEPSOURCES, CONFIG.KEEPFAVS, CONFIG.KEEPPROFILES, CONFIG.KEEPPLAYERCORE, CONFIG.KEEPGUISETTINGS]
-    traktit.trakt_it('update', 'all')
-    loginit.login_it('update', 'all')
-    debridit.debrid_it('update', 'all')
+    from resources.libs import credman
+    credman.capture()
     source = dialog.browse(3, '[COLOR {0}]Select where you wish to export the SaveData zip?[/COLOR]'.format(CONFIG.COLOR2),
                                'files', '', False, True, CONFIG.HOME)
+    if not source:
+        return
     source = xbmcvfs.translatePath(source)
     tempzip = os.path.join(source, 'SaveData.zip')
     superfold = os.path.join(CONFIG.ADDON_DATA, 'plugin.program.super.favourites')
@@ -213,6 +225,14 @@ def export_save_data():
     for item in CONFIG.XMLS:
         if keepx[CONFIG.XMLS.index(item)] == 'true' and os.path.exists(os.path.join(CONFIG.USERDATA, item)):
             zipf.write(os.path.join(CONFIG.USERDATA, item), os.path.join('xmls', item), zipfile.ZIP_DEFLATED)
+    # Include the primary vault (or its mirror) in SaveData.zip.
+    snapfold = credman.VAULT_FOLD if os.path.isdir(credman.VAULT_FOLD) else credman.SNAP_FOLD
+    if os.path.isdir(snapfold):
+        for base, dirs, files in os.walk(snapfold):
+            for file in files:
+                fn = os.path.join(base, file)
+                arcname = os.path.join('credentials', fn[len(snapfold) + 1:]).replace('\\', '/')
+                zipf.write(fn, arcname, zipfile.ZIP_DEFLATED)
     zipf.close()
     
     dialog.ok(CONFIG.ADDONTITLE,

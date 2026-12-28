@@ -1,6 +1,6 @@
 ################################################################################
 #      Copyright (C) 2019 drinfernoo                                           #
-#      Modified for Al8inA Matrix Wizard - Auto Install PVR IPTV Simple              #
+#      Modified for Al8inA matrix Wizard - Auto Install PVR IPTV Simple              #
 ################################################################################
 
 import xbmc
@@ -109,10 +109,10 @@ def auto_install_repo():
 
 
 def installed_build_check():
+    """Restore all saved user credentials once after a build install/update."""
     if CONFIG.get_setting('installed') == 'true':
-        if CONFIG.get_setting('keeptrakt') == 'true':
-            from resources.libs import traktit
-            traktit.trakt_it('restore', 'all')
+        from resources.libs import credman
+        credman.restore()
         CONFIG.clear_setting('install')
 
 
@@ -197,6 +197,16 @@ check_for_video()
 
 _safe('folders', tools.ensure_folders)
 _safe('paths', check.check_paths)
+
+# 0a. Keep the credential vault up to date on every start-up (change-detected:
+#     only writes when a Trakt/debrid/login/API credential was added or changed).
+#     Runs before any clean-up or build operation so nothing can erase a new login.
+if _should_run('credentials'):
+    from resources.libs import credman
+    _safe('credential vault', credman.capture_if_changed)
+    _safe('credential incremental restore', credman.restore_missing)
+else:
+    _skipped('credentials')
 
 # 0. Automatic clean-up (respects the "Auto Clean On Startup" settings)
 if _should_run('clean'):

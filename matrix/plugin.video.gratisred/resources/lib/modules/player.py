@@ -589,7 +589,8 @@ class player(xbmc.Player):
     def _resume_offset(self):
         offset = float(getattr(self, 'offset', 0) or 0)
         if offset > 120:
-            return offset
+            duration = float(getattr(self, '_meta_duration', 0) or 0) or self._total_seconds()
+            return bookmarks.resume_within_mark(offset, duration)
         percent = float(getattr(self, 'resume_percent', 0) or 0)
         if not (1 < percent < float(getattr(self, '_watch_percent', 80) or 80)):
             return 0
@@ -958,6 +959,13 @@ class player(xbmc.Player):
             self._mdblist_refresh_watched_cache()
         elif action == 'stop' and float(pct or 0) >= watch_at:
             self._mdblist_mark_watched_fallback()
+        elif action == 'stop' and 1 <= float(pct or 0) < watch_at:
+            # A failed stop leaves the session open. Pause saves the resume point.
+            saved = isinstance(result, dict) and str(result.get('action') or '').lower() == 'pause'
+            if not saved:
+                self._mdblist_closed = False
+                self._mdblist_scrobble('pause', percent=pct, sync=True)
+                self._mdblist_closed = True
 
     def _mdblist_refresh_watched_cache(self):
         try:

@@ -250,7 +250,7 @@ def season_aired_count(season_number, episode_count, last_episode, finished=Fals
     return 0
 
 
-def getTVShowOverlay(indicators_, imdb, tmdb, show_status=None, episode_count=None):
+def getTVShowOverlay(indicators_, imdb, tmdb, show_status=None, episode_count=None, anthology=False):
     try:
         if _provider() == 'local':
             try:
@@ -258,6 +258,15 @@ def getTVShowOverlay(indicators_, imdb, tmdb, show_status=None, episode_count=No
             except Exception:
                 total = 0
             if total > 0 and bookmarks.local_watched_count(imdb) >= total:
+                return '7'
+            return '6'
+        if _provider() == 'simkl' and (simkl.anthology_case(tmdb) or (simkl.is_anthology(tmdb) and not anthology)):
+            watched = simkl.anthology_show_watched(indicators_, tmdb, combined=anthology)
+            try:
+                total = int(episode_count or 0)
+            except Exception:
+                total = 0
+            if total > 0 and len(watched) >= total:
                 return '7'
             return '6'
         tmdb_s = str(tmdb)
@@ -274,7 +283,7 @@ def getTVShowOverlay(indicators_, imdb, tmdb, show_status=None, episode_count=No
             watched_n = len(watched)
             aired = int(i[1] or 0)
             extra = i[3] if len(i) > 3 and isinstance(i[3], dict) else {}
-            if _provider() == 'simkl' and simkl.is_anthology(tmdb):
+            if _provider() == 'simkl' and anthology and simkl.is_anthology(tmdb):
                 counts = simkl.anthology_counts(tmdb)
                 if counts and counts.get('aired'):
                     aired = int(counts['aired'])
@@ -312,6 +321,15 @@ def seasonWatchedCount(indicators_, tmdb, season):
         season_n = int(season)
     except Exception:
         return 0
+    if _provider() == 'simkl' and simkl.anthology_case(tmdb):
+        count = 0
+        for pair in simkl.anthology_ui_watched(indicators_, tmdb) or []:
+            try:
+                if int(pair[0]) == season_n:
+                    count += 1
+            except Exception:
+                continue
+        return count
     for row in indicators_ or []:
         try:
             if str(row[0]) != tmdb_s:
@@ -346,8 +364,11 @@ def getEpisodeOverlay(indicators_, imdb, tmdb, season, episode):
         if _provider() == 'local':
             overlay = bookmarks._get_watched('episode', imdb, season, episode)
             return str(overlay)
-        playcount = [i[2] for i in indicators_ if i[0] == tmdb]
-        playcount = playcount[0] if len(playcount) > 0 else []
+        if _provider() == 'simkl' and simkl.anthology_case(tmdb):
+            playcount = simkl.anthology_ui_watched(indicators_, tmdb)
+        else:
+            playcount = [i[2] for i in indicators_ if i[0] == tmdb]
+            playcount = playcount[0] if len(playcount) > 0 else []
         playcount = [i for i in playcount if int(season) == int(i[0]) and int(episode) == int(i[1])]
         overlay = 7 if len(playcount) > 0 else 6
         return str(overlay)
@@ -355,7 +376,7 @@ def getEpisodeOverlay(indicators_, imdb, tmdb, season, episode):
         return '6'
 
 
-def showWatchedCount(indicators_, tmdb, imdb=None):
+def showWatchedCount(indicators_, tmdb, imdb=None, anthology=False):
     """How many episodes of this show are marked watched."""
     if _provider() == 'local':
         return bookmarks.local_watched_count(imdb)
@@ -363,6 +384,8 @@ def showWatchedCount(indicators_, tmdb, imdb=None):
         tmdb_s = str(tmdb)
     except Exception:
         return 0
+    if _provider() == 'simkl' and (simkl.anthology_case(tmdb) or simkl.is_anthology(tmdb)):
+        return len(simkl.anthology_show_watched(indicators_, tmdb, combined=anthology) or [])
     for row in indicators_ or []:
         try:
             if str(row[0]) != tmdb_s:
@@ -724,8 +747,9 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched, simkl_anthology=None):
                     if not simkl.apply_local_episode_watched(tmdb, season, i, watched=int(watched) == 7):
                         local_ok = False
             else:
+                combined = str(simkl_anthology or '') in ('1', 'true')
                 if int(watched) == 7:
-                    if not simkl.markTVShowAsWatched(imdb, tmdb=tmdb):
+                    if not simkl.markTVShowAsWatched(imdb, tmdb=tmdb, combined=combined):
                         try:
                             control.idle()
                         except Exception:
@@ -733,7 +757,7 @@ def tvshows(tvshowtitle, imdb, tmdb, season, watched, simkl_anthology=None):
                         control.infoDialog('Error', sound=True)
                         return
                 else:
-                    simkl.markTVShowAsNotWatched(imdb, tmdb=tmdb)
+                    simkl.markTVShowAsNotWatched(imdb, tmdb=tmdb, combined=combined)
                 local_ok = False
             if not local_ok:
                 simkl.cachesyncTVShows(timeout=0)
