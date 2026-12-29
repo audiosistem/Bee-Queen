@@ -1,5 +1,5 @@
 ################################################################################
-#      Al8inA Wizard - Universal Credential Manager (v4.5.12, OS-independent)      #
+#   Al8inA Wizard - Universal Credential Manager (v4.5.14, strict opt-in)         #
 #                                                                              #
 #  Preserves user credentials (Trakt, Real-Debrid / other debrid services,       #
 #  TMDb / Fanart.tv / OMDb / YouTube API keys, OAuth tokens, ...) across         #
@@ -175,20 +175,23 @@ def _structured(module_name, func_name, action):
 
 
 def preserve_all():
-    """Master switch: credentials are preserved by default, independently of the
-    legacy first-run keep-* toggles (which used to be false and blocked restore)."""
-    return (CONFIG.get_setting('preserve_credentials') or 'true') != 'false'
+    """Master opt-in: nothing credential-related happens unless the user has
+    explicitly checked 'Save Credentials to Save Data' (default = OFF)."""
+    return CONFIG.credentials_enabled()
+
+
+def enabled():
+    """Alias used by the save/restore modules and router."""
+    return preserve_all()
 
 
 def _keep_flags():
-    master = preserve_all()
-    # Read live settings (not CONFIG attributes) so menu toggles take effect
-    # immediately without restarting Kodi.
+    # Live settings read; no credential activity at all while master is OFF.
     return {
-        'trakt': master or CONFIG.get_setting('keeptrakt') == 'true',
-        'debrid': master or CONFIG.get_setting('keepdebrid') == 'true',
-        'login': master or CONFIG.get_setting('keeplogin') == 'true',
-        'other': master or (CONFIG.get_setting('keepother') or 'true') == 'true',
+        'trakt': CONFIG.keep_credential('trakt'),
+        'debrid': CONFIG.keep_credential('debrid'),
+        'login': CONFIG.keep_credential('login'),
+        'other': CONFIG.keep_credential('other'),
     }
 
 
@@ -360,6 +363,10 @@ def capture(force=False):
     and cheap enough to call on every Kodi startup (change-detected).
     """
     result = {'sources': 0, 'keys': 0, 'files': 0, 'structured': [], 'changed': False}
+    if not preserve_all():
+        logging.log('[Credentials] Opt-in OFF: capture skipped (nothing written to Save Data)',
+                    level=xbmc.LOGDEBUG)
+        return result
     try:
         if not os.path.isdir(VAULT_FOLD):
             os.makedirs(VAULT_FOLD)
@@ -407,6 +414,8 @@ def merge_settings(src_settings, dst_settings, keep=None, overwrite=False):
     By default only empty/missing destination values are filled, so a freshly
     refreshed token in the current build is never overwritten by an older one.
     """
+    if not preserve_all():
+        return 0
     keep = keep or _keep_flags()
     if not os.path.isfile(src_settings):
         return 0
@@ -534,6 +543,9 @@ def restore(addons=None, structured=True):
     and even when the wizard itself was uninstalled/reinstalled in between.
     """
     result = {'sources': 0, 'keys': 0, 'files': 0, 'structured': [], 'changed': False}
+    if not preserve_all():
+        logging.log('[Credentials] Opt-in OFF: restore skipped', level=xbmc.LOGDEBUG)
+        return result
     keep = _keep_flags()
 
     # Promote / synchronise vaults: a SaveData.zip import may only populate the
@@ -617,8 +629,10 @@ def restore_missing():
     """Incremental start-up restore for add-ons installed *after* the last build.
 
     Only touches add-ons that currently have no credentials configured, so it is
-    fast and idempotent on every Kodi start.
+    fast and idempotent on every Kodi start. Disabled when opt-in is OFF.
     """
+    if not preserve_all():
+        return {'sources': 0, 'keys': 0, 'files': 0, 'changed': False}
     keep = _keep_flags()
     if not any(keep.values()):
         return {'sources': 0, 'keys': 0, 'files': 0, 'changed': False}
@@ -663,6 +677,9 @@ def restore_missing():
 def export_portable(folder=None):
     """Write one OS-neutral Al8ina_Credentials.zip that can be carried to any
     Kodi installation (Windows, Android, Linux, macOS, LibreELEC, ...)."""
+    if not preserve_all():
+        logging.log('[Credentials] Opt-in OFF: portable export skipped', level=xbmc.LOGINFO)
+        return None
     capture(force=True)
     if not folder:
         try:
@@ -701,7 +718,10 @@ def export_portable(folder=None):
 
 def import_portable(zip_path=None):
     """Import Al8ina_Credentials.zip from any OS into this Kodi installation
-    and restore the credentials immediately."""
+    and restore the credentials immediately (only when opt-in is ON)."""
+    if not preserve_all():
+        logging.log('[Credentials] Opt-in OFF: portable import skipped', level=xbmc.LOGINFO)
+        return {'imported': False, 'sources': 0, 'keys': 0, 'files': 0}
     if not zip_path:
         try:
             import xbmcgui
@@ -779,4 +799,5 @@ def status():
         'keys': keys,
         'files': files,
         'preserve': preserve_all(),
+        'enabled': preserve_all(),
     }

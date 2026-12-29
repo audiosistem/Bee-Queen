@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.13" provider-name="AS">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.15" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -403,6 +403,8 @@ Added support for Kodi v19 (Matrix)
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source />
         <news>
+            4.5.15: Cleaned all references to old / uninstalled add-ons (POV, Luc Kodi, Umbrella, Fen, Scrubs V2, Asgard, Elementum, Seren, Venom, ThePromise, Exodus Redux, Gaia, NumbersByNumbers, BlackLodge, URLResolver, Super Favourites, simplecache, extendedinfo, openmeta, autocompletion, metadatautils). Only installed add-ons (Romanian Pack, TMDb Movies, TMDb Helper, ResolveURL, YouTube) are tracked for Trakt / Debrid / Login saving, cache cleaning and backups.
+            4.5.14: Strict opt-in for all credential / Save Data handling. "Save Credentials to Save Data" (preserve_credentials) now defaults to OFF and is the single master gate for Trakt, Real-Debrid, Login, API keys, credential vault, SaveData.zip and portable export/import. With the setting unchecked nothing credential-related is captured, written, restored or exported anywhere; checking it enables all credential saving.
             4.5.13: Fixed wizard error dialog on Clear Wizard Log / View Errors / Debug toggle caused by redundant local imports shadowing module-level logging and tools in router.dispatch (UnboundLocalError).
             4.5.12: Fully OS-independent credential portability. All paths are resolved through Kodi special:// paths (Windows, Android, Linux, macOS, LibreELEC); configurable vault folder (credential_vault_path, usable on external storage), case-insensitive add-on folder matching and cross-OS safe filenames, plus one-file Al8ina_Credentials.zip Export/Import in Save Data menu to move all Trakt/Debrid/Login/API credentials between any Kodi OS.
             4.5.11: Credential vault optimization - auto-preserve Trakt, Debrid accounts and logins by default on every build install/update/fresh install, independent of the legacy first-run toggles. External vault in special://home/al8ina_credentials survives wizard uninstall/reinstall and is mirrored to SaveData.zip. Automatic change-detected snapshot on Kodi startup, nested auth/token/API-key file detection (incl. api_keys.json, youtube_oauth.json), non-destructive merge (never overwrites newer live tokens) and immediate in-memory apply. Manual Save/Restore Credentials Now in Save Data menu.

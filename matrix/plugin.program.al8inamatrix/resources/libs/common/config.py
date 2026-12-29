@@ -247,10 +247,7 @@ class Config:
         # Video Cache variables
         self.INCLUDEVIDEO = self.get_setting('includevideo')
         self.INCLUDEALL = self.get_setting('includeall')
-        self.INCLUDEUMBRELLA = self.get_setting('includeumbrella')
         self.INCLUDEMRSP = self.get_setting('includeromanianpack')
-        self.INCLUDESCRUBSV2 = self.get_setting('includescrubsv2')
-        self.INCLUDEELEMENTUM = self.get_setting('includeelementum')
         
         # Notification variables
         self.NOTIFY = self.get_setting('notify')
@@ -268,13 +265,12 @@ class Config:
         self.KEEPADVANCED = self.get_setting('keepadvanced')
         self.KEEPGUISETTINGS = self.get_setting('keepguisettings')
         self.KEEPREPOS = self.get_setting('keeprepos')
-        self.KEEPSUPER = self.get_setting('keepsuper')
         self.KEEPWHITELIST = self.get_setting('keepwhitelist')
         self.KEEPTRAKT = self.get_setting('keeptrakt')
         self.KEEPDEBRID = self.get_setting('keepdebrid')
         self.KEEPLOGIN = self.get_setting('keeplogin')
-        self.KEEPOTHER = self.get_setting('keepother') or 'true'
-        self.PRESERVE_CREDENTIALS = self.get_setting('preserve_credentials') or 'true'
+        self.KEEPOTHER = self.get_setting('keepother') or 'false'
+        self.PRESERVE_CREDENTIALS = self.get_setting('preserve_credentials') or 'false'
         self.CREDENTIAL_VAULT_PATH = self.get_setting('credential_vault_path') or 'special://home/al8ina_credentials'
 
         # Backup variables
@@ -337,6 +333,57 @@ class Config:
     def reload_settings(self):
         """Drop cached values, e.g. after the settings dialog was used."""
         self._settings.clear()
+
+    def _live_setting(self, key):
+        """Read a setting straight from Kodi (bypasses the cache so a checkbox
+        changed in another process takes effect immediately)."""
+        try:
+            value = self.ADDON.getSetting(key)
+            self._settings[key] = value
+            return value
+        except Exception:
+            return self.get_setting(key)
+
+    def credentials_enabled(self):
+        """Single opt-in gate for EVERY credential / Save Data operation.
+
+        Default is OFF: unless the user explicitly checks
+        'Save Credentials to Save Data' (preserve_credentials=true), no Trakt,
+        Debrid, Login, API key or vault data may be captured, written, restored
+        or exported anywhere.
+        """
+        return str(self._live_setting('preserve_credentials')).lower() == 'true'
+
+    def keep_credential(self, category):
+        """Return True for a credential category only when the master opt-in is
+        ON and that category's toggle is enabled.
+
+        If the master was checked directly in the Settings dialog (where all
+        category toggles are hidden/default false), treat an all-false set of
+        category toggles as 'all enabled' so checking the one master checkbox
+        really does save everything.
+        """
+        if not self.credentials_enabled():
+            return False
+        mapping = {'trakt': 'keeptrakt', 'debrid': 'keepdebrid',
+                   'login': 'keeplogin', 'other': 'keepother'}
+        key = mapping.get(category)
+        if not key:
+            return False
+        flags = {k: str(self._live_setting(v)).lower() == 'true'
+                 for k, v in mapping.items()}
+        if not any(flags.values()):
+            return True
+        return flags[category]
+
+    def set_credentials_optin(self, enabled, notify=True):
+        """Flip the master switch together with all category toggles so one
+        checkbox gives predictable, all-or-nothing behaviour."""
+        state = 'true' if enabled else 'false'
+        for key in ('preserve_credentials', 'keeptrakt', 'keepdebrid',
+                    'keeplogin', 'keepother'):
+            self.set_setting(key, state)
+        self.reload_settings()
 
     def open_settings(self, id=None, cat=None, set=None, activate=False):
         offset = [(100,  200), (-100, -80)]

@@ -53,9 +53,6 @@ PLUGINS = {
                             'usenet', 'usenet-vfs']},
     'tvzonehd': {'label': 'TVZoneHD', 'id': 'plugin.video.tvzonehd',
                  'cache': ['epg_ripper_RO1.xml.gz', 'epg_ro1_index_v2.json']},
-    'blacklodge': {'label': 'BlackLodge', 'id': 'plugin.video.blacklodge',
-                   'cache': ['cache.db', 'cache.v', 'providers.13.db'],
-                   'data': ['bookmarks.3.db', 'views.db']},
     'cinebox': {'label': 'Cinebox', 'id': 'plugin.video.cinebox',
                 'cache': ['cinebox_debug.log'],
                 'data': ['cinebox.db']},
@@ -66,8 +63,8 @@ PLUGINS = {
 PROTECTED = ('settings.xml', 'password.txt', 'downloads', 'bin', 'libtorrent.config', '.lockfile')
 
 # Known disposable files seen in many video add-ons' addon_data folders.
-GENERIC_JUNK_FILES = ('cache.db', 'providers.db', 'providers.13.db',
-                      'maincache.db', 'bookmarks.db', 'bookmarks.3.db', 'views.db')
+GENERIC_JUNK_FILES = ('cache.db', 'providers.db',
+                      'maincache.db', 'bookmarks.db', 'views.db')
 GENERIC_JUNK_DIRS = {'plugin.video.themoviedb.helper': ('database_07', 'pickle')}
 GENERIC_FULL_ADDONS = ('service.subtitles.subsro',)
 
@@ -144,10 +141,6 @@ def _cache_entries():
             base = _addon_data_dir(spec['id'])
             if base:
                 entries += [(base, name) for name in spec.get('cache', [])]
-    if everything:
-        base = _addon_data_dir('script.module.simplecache')
-        if base:
-            entries.append((base, 'simplecache.db'))
     return entries
 
 
@@ -488,24 +481,8 @@ def get_cache_size():
         (os.path.join(CONFIG.HOME, 'cache')),
         (os.path.join(CONFIG.HOME, 'temp')),
         (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'Other')),
-        (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'LocalAndRental')),
-        (os.path.join(CONFIG.ADDON_DATA,'script.module.simple.downloader')),
-        (os.path.join(CONFIG.ADDON_DATA,'plugin.video.itv','Images')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'images')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'TheMovieDB')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'YouTube')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Google')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Bing')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.openmeta', '.storage'))]
+        (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'LocalAndRental'))]
     if not PROFILEADDONDATA == CONFIG.ADDON_DATA:
-        cachelist.append(os.path.join(PROFILEADDONDATA, 'script.module.simple.downloader'))
-        cachelist.append(os.path.join(PROFILEADDONDATA, 'plugin.video.itv','Images'))
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'images'))
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'TheMovieDB')),
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'YouTube')),
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Google')),
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Bing')),
-        cachelist.append(os.path.join(CONFIG.ADDON_DATA, 'plugin.video.openmeta', '.storage')),
         cachelist.append(PROFILEADDONDATA)
 
     totalsize = 0
@@ -651,8 +628,6 @@ def clear_function_cache(over=False):
     if clear:
         if xbmc.getCondVisibility('System.HasAddon(script.module.resolveurl)'):
                 xbmc.executebuiltin('RunPlugin(plugin://script.module.resolveurl/?mode=reset_cache)')
-        if xbmc.getCondVisibility('System.HasAddon(script.module.urlresolver)'):
-            xbmc.executebuiltin('RunPlugin(plugin://script.module.urlresolver/?mode=reset_cache)')
 
 
 def clear_cache(over=None, startup=False):
@@ -663,17 +638,7 @@ def clear_cache(over=None, startup=False):
         (os.path.join(CONFIG.HOME, 'cache')),
         (os.path.join(CONFIG.HOME, 'temp')),
         (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'Other')),
-        (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'LocalAndRental')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.module.simple.downloader')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.itv', 'Images')),
-        (os.path.join(PROFILEADDONDATA, 'script.module.simple.downloader')),
-        (os.path.join(PROFILEADDONDATA, 'plugin.video.itv', 'Images')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'images')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'TheMovieDB')),
-        (os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'YouTube')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Google')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.program.autocompletion', 'Bing')),
-        (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.openmeta', '.storage'))]
+        (os.path.join('/private/var/mobile/Library/Caches/AppleTV/Video/', 'LocalAndRental'))]
 
     # At startup special://temp (= Kodi\cache) holds TMDb Helper's SQLite lock
     # databases. Deleting them while TMDb Helper is starting makes its widget
@@ -958,9 +923,7 @@ def clear_thumbs(type=None):
     
     dialog = xbmcgui.Dialog()
 
-    thumb_locations = {CONFIG.THUMBNAILS,
-                       os.path.join(CONFIG.ADDON_DATA, 'script.module.metadatautils', 'animatedgifs'),
-                       os.path.join(CONFIG.ADDON_DATA, 'script.extendedinfo', 'images')}
+    thumb_locations = {CONFIG.THUMBNAILS}
 
     latest = db.latest_db('Textures')
     if type is not None:

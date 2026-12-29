@@ -201,7 +201,9 @@ _safe('paths', check.check_paths)
 # 0a. Keep the credential vault up to date on every start-up (change-detected:
 #     only writes when a Trakt/debrid/login/API credential was added or changed).
 #     Runs before any clean-up or build operation so nothing can erase a new login.
-if _should_run('credentials'):
+if not CONFIG.credentials_enabled():
+    logging.log('[Credentials] Opt-in OFF: startup snapshot/restore disabled', level=xbmc.LOGINFO)
+elif _should_run('credentials'):
     from resources.libs import credman
     _safe('credential vault', credman.capture_if_changed)
     _safe('credential incremental restore', credman.restore_missing)

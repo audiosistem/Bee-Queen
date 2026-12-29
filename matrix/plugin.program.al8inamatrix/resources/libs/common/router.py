@@ -70,8 +70,19 @@ class Router:
                 CONFIG.open_settings(settings_id)
             xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'togglesetting':  # Toggle a setting
-            CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
-            CONFIG.reload_settings()
+            if name == 'preserve_credentials':
+                CONFIG.set_credentials_optin(not CONFIG.credentials_enabled())
+            elif name in ('keeptrakt', 'keepdebrid', 'keeplogin', 'keepother'):
+                # Category toggles are slave to the master opt-in.
+                if not CONFIG.credentials_enabled():
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Enable "Save Credentials to Save Data" first[/COLOR]'.format(CONFIG.COLOR2))
+                else:
+                    CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
+                    CONFIG.reload_settings()
+            else:
+                CONFIG.set_setting(name, 'false' if CONFIG.get_setting(name) == 'true' else 'true')
+                CONFIG.reload_settings()
             xbmc.executebuiltin('Container.Refresh()')
 
         # MENU SECTIONS
@@ -380,44 +391,53 @@ class Router:
         # SAVE DATA
         elif mode == 'managedata':
             from resources.libs import save
+            from resources.libs import credman
 
             if name == 'import':
                 save.import_save_data()
             elif name == 'export':
                 save.export_save_data()
-            elif name == 'capturecreds':
-                from resources.libs import credman
-                res = credman.capture(force=True)
-                logging.log_notify(CONFIG.ADDONTITLE,
-                                   '[COLOR {0}]Credentials Saved: {1} sources / {2} keys / {3} files[/COLOR]'.format(
-                                       CONFIG.COLOR2, res['sources'], res['keys'], res['files']))
-            elif name == 'restorecreds':
-                from resources.libs import credman
-                res = credman.restore()
-                logging.log_notify(CONFIG.ADDONTITLE,
-                                   '[COLOR {0}]Credentials Restored: {1} keys / {2} files[/COLOR]'.format(
-                                       CONFIG.COLOR2, res['keys'], res['files']))
-            elif name == 'exportcreds':
-                from resources.libs import credman
-                out = credman.export_portable()
-                if out:
+            elif name in ('capturecreds', 'restorecreds', 'exportcreds', 'importcreds'):
+                if not credman.enabled():
                     logging.log_notify(CONFIG.ADDONTITLE,
-                                       '[COLOR {0}]Credentials Exported: {1}[/COLOR]'.format(CONFIG.COLOR2, out))
-            elif name == 'importcreds':
-                from resources.libs import credman
-                res = credman.import_portable()
-                if res.get('imported'):
+                                       '[COLOR {0}]Credential saving is OFF - enable "Save Credentials to Save Data" first[/COLOR]'.format(CONFIG.COLOR2))
+                elif name == 'capturecreds':
+                    res = credman.capture(force=True)
                     logging.log_notify(CONFIG.ADDONTITLE,
-                                       '[COLOR {0}]Credentials Imported: {1} keys / {2} files[/COLOR]'.format(
+                                       '[COLOR {0}]Credentials Saved: {1} sources / {2} keys / {3} files[/COLOR]'.format(
+                                           CONFIG.COLOR2, res['sources'], res['keys'], res['files']))
+                elif name == 'restorecreds':
+                    res = credman.restore()
+                    logging.log_notify(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Credentials Restored: {1} keys / {2} files[/COLOR]'.format(
                                            CONFIG.COLOR2, res['keys'], res['files']))
+                elif name == 'exportcreds':
+                    out = credman.export_portable()
+                    if out:
+                        logging.log_notify(CONFIG.ADDONTITLE,
+                                           '[COLOR {0}]Credentials Exported: {1}[/COLOR]'.format(CONFIG.COLOR2, out))
+                elif name == 'importcreds':
+                    res = credman.import_portable()
+                    if res.get('imported'):
+                        logging.log_notify(CONFIG.ADDONTITLE,
+                                           '[COLOR {0}]Credentials Imported: {1} keys / {2} files[/COLOR]'.format(
+                                               CONFIG.COLOR2, res['keys'], res['files']))
 
         # TRAKT
-        elif mode == 'savetrakt':  # Save Trakt Data
+        elif mode in ('savetrakt', 'restoretrakt', 'updatetrakt', 'importtrakt'):
             from resources.libs import traktit
-            traktit.trakt_it('update', name)
-        elif mode == 'restoretrakt':  # Recover All Saved Trakt Data
-            from resources.libs import traktit
-            traktit.trakt_it('restore', name)
+            if not CONFIG.keep_credential('trakt'):
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Trakt saving is OFF - enable "Save Credentials to Save Data" first[/COLOR]'.format(CONFIG.COLOR2))
+            elif mode == 'savetrakt':
+                traktit.trakt_it('update', name)
+            elif mode == 'restoretrakt':
+                traktit.trakt_it('restore', name)
+            elif mode == 'updatetrakt':
+                traktit.auto_update('all')
+            elif mode == 'importtrakt':
+                traktit.import_list(name)
+                xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'addontrakt':  # Clear All Addon Trakt Data
             from resources.libs import traktit
             traktit.trakt_it('clearaddon', name)
@@ -428,21 +448,22 @@ class Router:
             from resources.libs import traktit
             traktit.activate_trakt(name)
             xbmc.executebuiltin('Container.Refresh()')
-        elif mode == 'updatetrakt':  # Update Saved Trakt Data
-            from resources.libs import traktit
-            traktit.auto_update('all')
-        elif mode == 'importtrakt':  # Import Saved Trakt Data
-            from resources.libs import traktit
-            traktit.import_list(name)
-            xbmc.executebuiltin('Container.Refresh()')
 
         # DEBRID
-        elif mode == 'savedebrid':  # Save Debrid Data
+        elif mode in ('savedebrid', 'restoredebrid', 'updatedebrid', 'importdebrid'):
             from resources.libs import debridit
-            debridit.debrid_it('update', name)
-        elif mode == 'restoredebrid':  # Recover All Saved Debrid Data
-            from resources.libs import debridit
-            debridit.debrid_it('restore', name)
+            if not CONFIG.keep_credential('debrid'):
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Debrid saving is OFF - enable "Save Credentials to Save Data" first[/COLOR]'.format(CONFIG.COLOR2))
+            elif mode == 'savedebrid':
+                debridit.debrid_it('update', name)
+            elif mode == 'restoredebrid':
+                debridit.debrid_it('restore', name)
+            elif mode == 'updatedebrid':
+                debridit.auto_update('all')
+            elif mode == 'importdebrid':
+                debridit.import_list(name)
+                xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'addondebrid':  # Clear All Addon Debrid Data
             from resources.libs import debridit
             debridit.debrid_it('clearaddon', name)
@@ -453,21 +474,22 @@ class Router:
             from resources.libs import debridit
             debridit.activate_debrid(name)
             xbmc.executebuiltin('Container.Refresh()')
-        elif mode == 'updatedebrid':  # Update Saved Debrid Data
-            from resources.libs import debridit
-            debridit.auto_update('all')
-        elif mode == 'importdebrid':  # Import Saved Debrid Data
-            from resources.libs import debridit
-            debridit.import_list(name)
-            xbmc.executebuiltin('Container.Refresh()')
 
         # LOGIN
-        elif mode == 'savelogin':  # Save Login Data
+        elif mode in ('savelogin', 'restorelogin', 'updatelogin', 'importlogin'):
             from resources.libs import loginit
-            loginit.login_it('update', name)
-        elif mode == 'restorelogin':  # Recover All Saved Login Data
-            from resources.libs import loginit
-            loginit.login_it('restore', name)
+            if not CONFIG.keep_credential('login'):
+                logging.log_notify(CONFIG.ADDONTITLE,
+                                   '[COLOR {0}]Login saving is OFF - enable "Save Credentials to Save Data" first[/COLOR]'.format(CONFIG.COLOR2))
+            elif mode == 'savelogin':
+                loginit.login_it('update', name)
+            elif mode == 'restorelogin':
+                loginit.login_it('restore', name)
+            elif mode == 'updatelogin':
+                loginit.auto_update('all')
+            elif mode == 'importlogin':
+                loginit.import_list(name)
+                xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'addonlogin':  # Clear All Addon Login Data
             from resources.libs import loginit
             loginit.login_it('clearaddon', name)
@@ -477,13 +499,6 @@ class Router:
         elif mode == 'authlogin':  # "Authorize" Login
             from resources.libs import loginit
             loginit.activate_login(name)
-            xbmc.executebuiltin('Container.Refresh()')
-        elif mode == 'updatelogin':  # Update Saved Login Data
-            from resources.libs import loginit
-            loginit.auto_update('all')
-        elif mode == 'importlogin':  # Import Saved Login Data
-            from resources.libs import loginit
-            loginit.import_list(name)
             xbmc.executebuiltin('Container.Refresh()')
 
         # DEVELOPER MENU

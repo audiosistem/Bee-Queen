@@ -762,28 +762,6 @@ class Backup:
                     ITEM.append(file)
             N_ITEM = len(ITEM)
 
-            bad_files = [
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.exodusredux', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.exodusredux', 'cache.meta.5.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.exodusredux', 'cache.providers.13.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.thepromise', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.thepromise', 'cache.meta.5.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.thepromise', 'cache.providers.13.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.scrubsv2', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.scrubsv2', 'cache.meta.5.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.scrubsv2', 'cache.providers.13.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.venom', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.venom', 'cache.meta.5.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.venom', 'cache.providers.13.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.numbersbynumbers', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.numbersbynumbers', 'cache.meta.5.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.numbersbynumbers', 'cache.providers.13.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.gaia', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.gaia', 'meta.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.seren', 'cache.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'plugin.video.seren', 'torrentScrape.db')),
-                (os.path.join(CONFIG.ADDON_DATA, 'script.module.simplecache', 'simplecache.db'))]
-
             for base, dirs, files in os.walk(CONFIG.ADDON_DATA):
                 dirs[:] = [d for d in dirs if os.path.join(base, d) not in CONFIG.EXCLUDE_DIRS]
                 files[:] = [f for f in files if f not in CONFIG.EXCLUDE_FILES]
@@ -795,9 +773,6 @@ class Backup:
                         fn = os.path.join(base, file)
                         if file in CONFIG.LOGFILES:
                             logging.log("[Back Up] Type = addon_data: Ignore {0} - Log Files".format(file))
-                            continue
-                        elif os.path.join(base, file) in bad_files:
-                            logging.log("[Back Up] Type = addon_data: Ignore {0} - Cache Files".format(file))
                             continue
                         elif os.path.join('addons', 'packages') in fn:
                             logging.log("[Back Up] Type = addon_data: Ignore {0} - Packages Folder".format(file))

@@ -69,8 +69,6 @@ def wipe():
             repofolder = os.path.split(item[:-1])[1]
             if repofolder not in exclude_dirs:
                 exclude_dirs.append(repofolder)
-    if CONFIG.KEEPSUPER == 'true':
-        exclude_dirs.append('plugin.program.super.favourites')
     if CONFIG.KEEPWHITELIST == 'true':
         from resources.libs import whitelist
         

@@ -57,8 +57,17 @@ def import_save_data():
     trakt = os.path.join(TEMP, 'trakt')
     login = os.path.join(TEMP, 'login')
     debrid = os.path.join(TEMP, 'debrid')
-    super = os.path.join(TEMP, 'plugin.program.super.favourites')
     xmls = os.path.join(TEMP, 'xmls')
+
+    from resources.libs import credman
+    creds_enabled = credman.enabled()
+    cred_snap = os.path.join(TEMP, 'credentials')
+    cred_entries = [p for p in (trakt, login, debrid, cred_snap) if os.path.exists(p)]
+    if cred_entries and not creds_enabled:
+        logging.log('[Save Data] Credential saving opt-in OFF: skipping {0} credential entries'.format(
+            len(cred_entries)), level=xbmc.LOGINFO)
+    if not creds_enabled:
+        trakt = login = debrid = cred_snap = None
 
     x = 0
     overwrite = dialog.yesno(CONFIG.ADDONTITLE,
@@ -66,7 +75,7 @@ def import_save_data():
                                  yeslabel="[B][COLOR springgreen]Overwrite All[/COLOR][/B]",
                                  nolabel="[B][COLOR red]No Ask[/COLOR][/B]")
     
-    if os.path.exists(trakt):
+    if trakt and os.path.exists(trakt):
         from resources.libs import traktit
 
         x += 1
@@ -90,7 +99,7 @@ def import_save_data():
             shutil.copy(temp, old)
         traktit.import_list('all')
         traktit.trakt_it('restore', 'all')
-    if os.path.exists(login):
+    if login and os.path.exists(login):
         from resources.libs import loginit
 
         x += 1
@@ -115,7 +124,7 @@ def import_save_data():
         loginit.import_list('all')
         loginit.login_it('restore', 'all')
     
-    if os.path.exists(debrid):
+    if debrid and os.path.exists(debrid):
         from resources.libs import debridit
 
         x += 1
@@ -139,13 +148,12 @@ def import_save_data():
             shutil.copy(temp, old)
         debridit.import_list('all')
         debridit.debrid_it('restore', 'all')
-    if os.path.exists(os.path.join(TEMP, 'credentials')):
+    if cred_snap and os.path.exists(cred_snap):
         x += 1
-        from resources.libs import credman
         dest = os.path.join(CONFIG.PLUGIN_DATA, 'credentials')
         if os.path.exists(dest):
             tools.remove_folder(dest)
-        shutil.copytree(os.path.join(TEMP, 'credentials'), dest)
+        shutil.copytree(cred_snap, dest)
         credman._sync_vaults()  # mirror into special://home/al8ina_credentials too
     if os.path.exists(xmls):
         x += 1
@@ -160,24 +168,10 @@ def import_save_data():
                                             yeslabel="[B][COLOR springgreen]Yes Replace[/COLOR][/B]",
                                             nolabel="[B][COLOR red]No Skip[/COLOR][/B]"):
                         continue
-            os.remove(old)
+            if os.path.exists(old):
+                os.remove(old)
             shutil.copy(new, old)
-    if os.path.exists(super):
-        x += 1
-        old = os.path.join(CONFIG.ADDON_DATA, 'plugin.program.super.favourites')
-        if os.path.exists(old):
-            cont = dialog.yesno(CONFIG.ADDONTITLE,
-                                    "[COLOR {0}]Would you like replace the current [COLOR {1}]Super Favourites[/COLOR] addon_data folder with the new one?".format(CONFIG.COLOR2, CONFIG.COLOR1),
-                                    yeslabel="[B][COLOR springgreen]Yes Replace[/COLOR][/B]",
-                                    nolabel="[B][COLOR red]No Skip[/COLOR][/B]")
-        else:
-            cont = 1
-        if cont == 1:
-            tools.clean_house(old)
-            tools.remove_folder(old)
-            xbmcvfs.copy(super, old)
-    if x > 0:
-        from resources.libs import credman
+    if x > 0 and creds_enabled:
         credman.restore()
     tools.clean_house(TEMP)
     tools.remove_folder(TEMP)
@@ -192,23 +186,22 @@ def import_save_data():
 
 
 def export_save_data():
-    from resources.libs import debridit
-    from resources.libs import loginit
-    from resources.libs import traktit
-
     dialog = xbmcgui.Dialog()
 
-    dir = ['debrid', 'login', 'trakt']
     keepx = [CONFIG.KEEPADVANCED, CONFIG.KEEPSOURCES, CONFIG.KEEPFAVS, CONFIG.KEEPPROFILES, CONFIG.KEEPPLAYERCORE, CONFIG.KEEPGUISETTINGS]
     from resources.libs import credman
-    credman.capture()
+    creds_enabled = credman.enabled()
+    keep = credman._keep_flags() if creds_enabled else {}
+    dir = [f for f, cat in (('debrid', 'debrid'), ('login', 'login'), ('trakt', 'trakt'))
+           if keep.get(cat)]
+    if creds_enabled:
+        credman.capture()
     source = dialog.browse(3, '[COLOR {0}]Select where you wish to export the SaveData zip?[/COLOR]'.format(CONFIG.COLOR2),
                                'files', '', False, True, CONFIG.HOME)
     if not source:
         return
     source = xbmcvfs.translatePath(source)
     tempzip = os.path.join(source, 'SaveData.zip')
-    superfold = os.path.join(CONFIG.ADDON_DATA, 'plugin.program.super.favourites')
     zipf = zipfile.ZipFile(tempzip, mode='w', allowZip64=True)
     for fold in dir:
         path = os.path.join(CONFIG.PLUGIN_DATA, fold)
@@ -217,17 +210,12 @@ def export_save_data():
             for file in files:
                 fn = os.path.join(path, file)
                 zipf.write(fn, os.path.join(fold, file), zipfile.ZIP_DEFLATED)
-    if CONFIG.KEEPSUPER == 'true' and os.path.exists(superfold):
-        for base, dirs, files in os.walk(superfold):
-            for file in files:
-                fn = os.path.join(base, file)
-                zipf.write(fn, fn[len(CONFIG.ADDON_DATA):], zipfile.ZIP_DEFLATED)
     for item in CONFIG.XMLS:
         if keepx[CONFIG.XMLS.index(item)] == 'true' and os.path.exists(os.path.join(CONFIG.USERDATA, item)):
             zipf.write(os.path.join(CONFIG.USERDATA, item), os.path.join('xmls', item), zipfile.ZIP_DEFLATED)
-    # Include the primary vault (or its mirror) in SaveData.zip.
+    # Include the primary vault (or its mirror) in SaveData.zip only when opted in.
     snapfold = credman.VAULT_FOLD if os.path.isdir(credman.VAULT_FOLD) else credman.SNAP_FOLD
-    if os.path.isdir(snapfold):
+    if creds_enabled and os.path.isdir(snapfold):
         for base, dirs, files in os.walk(snapfold):
             for file in files:
                 fn = os.path.join(base, file)

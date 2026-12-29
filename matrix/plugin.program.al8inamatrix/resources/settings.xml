@@ -57,106 +57,26 @@
         <setting type="lsep" label="Clearing Video Cache:"/>
         <setting id="includevideo" type="bool" label="Include Video Addons in Clear Cache: " default="true"/>
         <setting id="includeall" type="bool" label="Include All Addons: " default="true" enable="!eq(-1,false)"/>
-        <setting id="includeumbrella" type="bool" label="Include Umbrella Cache DB: " default="true" enable="eq(-1,false)" visible="System.HasAddon(plugin.video.umbrella)"/>
-        <setting id="includeromanianpack" type="bool" label="Include MRSP Cache DB: " default="true" enable="eq(-2,false)" visible="System.HasAddon(plugin.video.romanianpack)"/>
-        <setting id="includescrubsv2" type="bool" label="Include Scrubs V2 Cache DB: " default="true" enable="eq(-3,false)" visible="System.HasAddon(plugin.video.scrubsv2)"/>
-         <setting id="includeelementum" type="bool" label="Include Elementum Cache DB: " default="true" enable="eq(-4,false)" visible="System.HasAddon(plugin.video.elementum)"/>
-        <setting id="includeasgard" type="bool" label="Include Asgard Cache DB: " default="true" enable="eq(-5,false)" visible="System.HasAddon(plugin.video.asgard)"/>
-        <setting id="includefen" type="bool" label="Include Fen Cache DB: " default="true" enable="eq(-6,false)" visible="System.HasAddon(plugin.video.fen)"/>
+        <setting id="includeromanianpack" type="bool" label="Include MRSP Cache DB: " default="true" enable="eq(-1,false)" visible="System.HasAddon(plugin.video.romanianpack)"/>
      
 
         <!-- Default settings for Save Data entries -->
-        <setting id="umbrella" type="text" default="" visible="false"/>
         <setting id="romanianpack" type="text" default="" visible="false"/>
-        <setting id="scrubsv2" type="text" default="" visible="false"/>
-        <setting id="elementum" type="text" default="" visible="false"/>
-        <setting id="asgard" type="text" default="" visible="false"/>
         <setting id="tmdbhelper" type="text" default="" visible="false"/>
         <setting id="trakt" type="text" default="" visible="false"/>
-        <setting id="fen" type="text" default="" visible="false"/>
         <!-- Saved credential markers used by the credential modules (must exist for setSetting) -->
-        <setting id="pov" type="text" default="" visible="false"/>
-        <setting id="luc_kodi" type="text" default="" visible="false"/>
         <setting id="tmdbmovies" type="text" default="" visible="false"/>
         <setting id="tmdbhelper_sync" type="text" default="" visible="false"/>
         <setting id="resolveurl" type="text" default="" visible="false"/>
         <setting id="ad" type="text" default="" visible="false"/>
         <setting id="pm" type="text" default="" visible="false"/>
-        <setting id="povrd" type="text" default="" visible="false"/>
-        <setting id="luc_kodird" type="text" default="" visible="false"/>
         <setting id="tmdbmoviesrd" type="text" default="" visible="false"/>
-        <setting id="tmdb-pov" type="text" default="" visible="false"/>
-        <setting id="tmdb-luckodi" type="text" default="" visible="false"/>
-        <setting id="fanart-luckodi" type="text" default="" visible="false"/>
-        <setting id="omdb-fen" type="text" default="" visible="false"/>
         <setting id="tmdb-tmdbmovies" type="text" default="" visible="false"/>
         <setting id="mdblist-tmdbhelper" type="text" default="" visible="false"/>
         <setting id="tvdb-tmdbhelper" type="text" default="" visible="false"/>
         <setting id="tmdbuser-tmdbhelper" type="text" default="" visible="false"/>
-        <setting id="opensub-umbrella" type="text" default="" visible="false"/>
-		<setting id="umbrellaad" type="text" default="" visible="false"/>
-        <setting id="umbrellapm" type="text" default="" visible="false"/>
-        <setting id="umbrellard" type="text" default="" visible="false"/>
-        <setting id="elementumad" type="text" default="" visible="false"/>
-        <setting id="elementumpm" type="text" default="" visible="false"/>
-        <setting id="elementumrd" type="text" default="" visible="false"/>
-        <setting id="rurlad" type="text" default="" visible="false"/>
-        <setting id="rurlpm" type="text" default="" visible="false"/>
-        <setting id="rurlrd" type="text" default="" visible="false"/>
-        <setting id="urlad" type="text" default="" visible="false"/>
-        <setting id="urlpm" type="text" default="" visible="false"/>
-        <setting id="urlrd" type="text" default="" visible="false"/>
-        <setting id="fenad" type="text" default="" visible="false"/>
-        <setting id="fenpm" type="text" default="" visible="false"/>
-        <setting id="fenrd" type="text" default="" visible="false"/>
-		<setting id="asgardad" type="text" default="" visible="false"/>
-        <setting id="asgardpm" type="text" default="" visible="false"/>
-        <setting id="asgardrd" type="text" default="" visible="false"/>
-		<setting id="scrubsv2ad" type="text" default="" visible="false"/>
-        <setting id="scrubsv2pm" type="text" default="" visible="false"/>
-        <setting id="scrubsv2rd" type="text" default="" visible="false"/>
-        <setting id="fanart-umbrella" type="text" default="" visible="false"/>
-        <setting id="fanart-romanianpack" type="text" default="" visible="false"/>
-        <setting id="fanart-asgard" type="text" default="" visible="false"/>
-        <setting id="fanart-metadatautils" type="text" default="" visible="false"/>
-        <setting id="fanart-scrubsv2" type="text" default="" visible="false"/>
-        <setting id="fanart-fen" type="text" default="" visible="false"/>
-        <setting id="fanart-elementum" type="text" default="" visible="false"/>
         <setting id="fanart-tmdbhelper" type="text" default="" visible="false"/>
-        <setting id="imdb-umbrella" type="text" default="" visible="false"/>
-        <setting id="imdb-romanianpack" type="text" default="" visible="false"/>
-        <setting id="imdb-asgard" type="text" default="" visible="false"/>
-        <setting id="imdb-scrubsv2" type="text" default="" visible="false"/>
-        <setting id="imdb-fen" type="text" default="" visible="false"/>
-        <setting id="omdb-metadatautils" type="text" default="" visible="false"/>
-        <setting id="omdb-metahandler" type="text" default="" visible="false"/>
         <setting id="omdb-tmdbhelper" type="text" default="" visible="false"/>
-        <setting id="login-opensubtitles" type="text" default="" visible="false"/>
-        <setting id="login-opensubsbyopensubs" type="text" default="" visible="false"/>
-        <setting id="tmdb-umbrella" type="text" default="" visible="false"/>
-        <setting id="tmdb-romanianpack" type="text" default="" visible="false"/>
-        <setting id="tmdb-metadatautils" type="text" default="" visible="false"/>
-        <setting id="tmdb-openmeta" type="text" default="" visible="false"/>
-        <setting id="tmdb-asgard" type="text" default="" visible="false"/>
-        <setting id="tmdb-realizer" type="text" default="" visible="false"/>
-        <setting id="tmdb-scrubsv2" type="text" default="" visible="false"/>
-        <setting id="tmdb-elementum" type="text" default="" visible="false"/>
-        <setting id="tmdb-tmdbhelper" type="text" default="" visible="false"/>
-        <setting id="tmdb-fen" type="text" default="" visible="false"/>
-        <setting id="trakt-openmeta" type="text" default="" visible="false"/>
-        <setting id="trakt-elementum" type="text" default="" visible="false"/>
-		<setting id="trakt-tmdbhelper" type="text" default="" visible="false"/>
-        <setting id="trakt-fen" type="text" default="" visible="false"/>
-        <setting id="trakt-asgard" type="text" default="" visible="false"/>
-		<setting id="trakt-umbrella" type="text" default="" visible="false"/>
-	    <setting id="trakt-scrubsv2" type="text" default="" visible="false"/>
-		<setting id="trakt-romanianpack" type="text" default="" visible="false"/>
-        <setting id="tvdb-metahandler" type="text" default="" visible="false"/>
-        <setting id="tvdb-openmeta" type="text" default="" visible="false"/>
-        <setting id="tvdb-premiumizer" type="text" default="" visible="false"/>
-        <setting id="tvdb-realizer" type="text" default="" visible="false"/>
-        <setting id="tvdb-elementum" type="text" default="" visible="false"/>
-        <setting id="location-yahoo" type="text" default="" visible="false"/>
         <setting id="login-youtube" type="text" default="" visible="false"/>
     </category>
 
@@ -165,15 +85,15 @@
         <setting type="action" label="Open Kodi Android Updater Settings" action="RunPlugin(plugin://plugin.program.al8inawizard/?mode=fmchoose)" option="close" />
         <setting id="apk_path" type="folder" label="Choose Download Location" default="/storage/emulated/0/Download/"/>
         <setting type="lsep" label="Save Data When Installing Build:"/>
-        <setting id="preserve_credentials" type="bool" label="Auto-preserve Trakt / Debrid / Login Credentials Across Builds" default="true"/>
-        <setting id="credential_vault_path" type="folder" label="Credential Vault Location (any OS / external storage)" default="special://home/al8ina_credentials"/>
-        <setting id="keeptrakt" type="bool" label="Keep My Trakt Data" default="true"/>
-        <setting id="traktnextsave" type="text" label="Last Time Trakt Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
-        <setting id="keepdebrid" type="bool" label="Keep My Debrid Data" default="true"/>
-        <setting id="debridnextsave" type="text" label="Last Time Debrid Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
-        <setting id="keeplogin" type="bool" label="Keep My Login Data" default="true"/>
-        <setting id="loginnextsave" type="text" label="Last Time Login Data Saved:" visible="!eq(-1, false)" enable="false" default="2019-01-01 00:00:00"/>
-        <setting id="keepother" type="bool" label="Keep Other Credentials / API Keys" default="true"/>
+        <setting id="preserve_credentials" type="bool" label="Save Credentials to Save Data (Trakt / Debrid / Login / API Keys) - OFF = nothing saved" default="false"/>
+        <setting id="credential_vault_path" type="folder" label="Credential Vault Location (any OS / external storage)" default="special://home/al8ina_credentials" visible="eq(-1,true)"/>
+        <setting id="keeptrakt" type="bool" label="Keep My Trakt Data" default="false" visible="eq(-2,true)"/>
+        <setting id="traktnextsave" type="text" label="Last Time Trakt Data Saved:" visible="eq(-3,true)+!eq(-1,false)" enable="false" default="2019-01-01 00:00:00"/>
+        <setting id="keepdebrid" type="bool" label="Keep My Debrid Data" default="false" visible="eq(-4,true)"/>
+        <setting id="debridnextsave" type="text" label="Last Time Debrid Data Saved:" visible="eq(-5,true)+!eq(-1,false)" enable="false" default="2019-01-01 00:00:00"/>
+        <setting id="keeplogin" type="bool" label="Keep My Login Data" default="false" visible="eq(-6,true)"/>
+        <setting id="loginnextsave" type="text" label="Last Time Login Data Saved:" visible="eq(-7,true)+!eq(-1,false)" enable="false" default="2019-01-01 00:00:00"/>
+        <setting id="keepother" type="bool" label="Keep Other Credentials / API Keys" default="false" visible="eq(-8,true)"/>
         <setting type="lsep" label="Keep Settings When Installing Build:"/>
         <setting id="keepfavourites" type="bool" label="Keep My Favourites" default="false"/>
         <setting id="keepsources" type="bool" label="Keep My Sources" default="false"/>
@@ -182,7 +102,6 @@
         <setting id="keepguisettings" type="bool" label="Keep My guisettings.xml" default="false"/>
         <setting id="keepadvanced" type="bool" label="Keep My AdvancedSettings.xml" default="false"/>
         <setting id="keeprepos" type="bool" label="Keep Installed Repositories" default="false"/>
-        <setting id="keepsuper" type="bool" label="Keep Super Favourites" default="false"/>
         <setting id="keepwhitelist" type="bool" label="Keep My Whitelist Addons" default="false"/>
     </category>
 

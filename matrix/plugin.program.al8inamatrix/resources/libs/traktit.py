@@ -14,52 +14,9 @@ from resources.libs.common import logging
 from resources.libs.common import tools
 
 # Processing order for the bundled add-ons
-ORDER = ['pov', 'umbrella', 'fen', 'luc_kodi', 'tmdbmovies', 'tmdbhelper', 'tmdbhelper_sync']
+ORDER = ['tmdbmovies', 'tmdbhelper', 'tmdbhelper_sync']
 
 TRAKTID = {
-    'pov': {
-        'name': 'POV', 'plugin': 'plugin.video.pov', 'saved': 'pov',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.pov'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov_fanart.jpg'),
-        'file': os.path.join(CONFIG.TRAKTFOLD, 'pov_trakt'),
-        'settings': os.path.join(CONFIG.ADDON_DATA, 'plugin.video.pov', 'settings.xml'),
-        'default': 'trakt_user',
-        'data': ['trakt.token', 'trakt.refresh', 'trakt_user', 'trakt.expires'],
-        'activate': 'RunPlugin(plugin://plugin.video.pov/?action=authTrakt)'},
-    'umbrella': {
-        'name': 'Umbrella', 'plugin': 'plugin.video.umbrella', 'saved': 'umbrella',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'fanart.jpg'),
-        'file': os.path.join(CONFIG.TRAKTFOLD, 'umbrella_trakt'),
-        'settings': os.path.join(CONFIG.ADDON_DATA, 'plugin.video.umbrella', 'settings.xml'),
-        'default': 'trakt.user.name',
-        'data': ['trakt.user.token', 'trakt.user.name', 'trakt.token.expires',
-                 'trakt.refreshtoken', 'trakt.clientid', 'trakt.clientsecret',
-                 'trakt.authed.clientid', 'trakt.isauthed'],
-        'activate': 'RunPlugin(plugin://plugin.video.umbrella/?action=authTrakt)'},
-    'fen': {
-        'name': 'Fen', 'plugin': 'plugin.video.fen', 'saved': 'fen',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.fen'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_fanart.png'),
-        'file': os.path.join(CONFIG.TRAKTFOLD, 'fen_trakt'),
-        'settings': os.path.join(CONFIG.ADDON_DATA, 'plugin.video.fen', 'settings.xml'),
-        'default': 'trakt.user',
-        'data': ['trakt.user', 'trakt.token', 'trakt.refresh', 'trakt.expires'],
-        'activate': 'RunPlugin(plugin://plugin.video.fen/?action=authTrakt)'},
-    'luc_kodi': {
-        'name': 'Luc Kodi', 'plugin': 'plugin.video.luc_kodi', 'saved': 'luc_kodi',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'fanart.jpg'),
-        'file': os.path.join(CONFIG.TRAKTFOLD, 'luc_kodi_trakt'),
-        'settings': os.path.join(CONFIG.ADDON_DATA, 'plugin.video.luc_kodi', 'settings.xml'),
-        'default': 'trakt.username',
-        'data': ['trakt.username', 'trakt.token', 'trakt.refresh', 'trakt.expires',
-                 'trakt.client_id', 'trakt.client_secret'],
-        'activate': 'RunPlugin(plugin://plugin.video.luc_kodi/?action=authTrakt)'},
     'tmdbmovies': {
         'name': 'TMDb Movies', 'plugin': 'plugin.video.tmdbmovies', 'saved': 'tmdbmovies',
         'path': os.path.join(CONFIG.ADDONS, 'plugin.video.tmdbmovies'),
@@ -113,6 +70,10 @@ def _installed(who):
 
 
 def trakt_it(do, who):
+    if do in ('update', 'restore') and not CONFIG.keep_credential('trakt'):
+        logging.log('[Trakt Data] Save credentials opt-in OFF: {0} skipped'.format(do),
+                    level=xbmc.LOGDEBUG)
+        return
     if not os.path.exists(CONFIG.ADDON_DATA):
         os.makedirs(CONFIG.ADDON_DATA)
     if not os.path.exists(CONFIG.TRAKTFOLD):
@@ -222,6 +183,8 @@ def update_trakt(do, who):
 
 
 def auto_update(who):
+    if not CONFIG.keep_credential('trakt'):
+        return
     if who == 'all':
         for log in TRAKTID:
             if _installed(log):
@@ -232,6 +195,8 @@ def auto_update(who):
 
 
 def import_list(who):
+    if not CONFIG.keep_credential('trakt'):
+        return
     if who == 'all':
         for log in TRAKTID:
             import_list(log)

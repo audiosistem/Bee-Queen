@@ -30,9 +30,7 @@ from resources.libs.common import logging
 from resources.libs.common import tools
 
 ORDER = ['fanart-tmdbhelper', 'omdb-tmdbhelper', 'mdblist-tmdbhelper', 'tvdb-tmdbhelper',
-         'tmdbuser-tmdbhelper', 'tmdb-pov', 'tmdb-luckodi', 'fanart-luckodi',
-         'tmdb-umbrella', 'fanart-umbrella', 'tmdb-fen', 'omdb-fen',
-         'tmdb-tmdbmovies', 'opensub-umbrella', 'login-youtube']
+         'tmdbuser-tmdbhelper', 'tmdb-tmdbmovies', 'login-youtube']
 
 LOGINID = {
     'fanart-tmdbhelper': {
@@ -58,94 +56,6 @@ LOGINID = {
         'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.themoviedb.helper', 'settings.xml'),
         'default'  : 'omdb_apikey',
         'data'     : ['omdb_apikey'],
-        'activate' : ''},
-    'tmdb-pov': {
-        'name'     : 'TMDb - Pov',
-        'saved'    : 'tmdb-pov',
-        'plugin'   : 'plugin.video.pov',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.pov'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov_fanart.png'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'pov_tmdb'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.pov', 'settings.xml'),
-        'default'  : 'tmdb_api',
-        'data'     : ['tmdb_api', 'tmdb.token', 'tmdb.session_id', 'tmdb.session_account_id',
-                      'tmdb.account_id', 'tmdb.username', 'mdblist.token', 'mdblist_user'],
-        'activate' : ''},
-    'tmdb-luckodi': {
-        'name'     : 'TMDb - Luc Kodi',
-        'saved'    : 'tmdb-luckodi',
-        'plugin'   : 'plugin.video.luc_kodi',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'fanart.jpg'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'luckodi_tmdb'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.luc_kodi', 'settings.xml'),
-        'default'  : 'tmdb.api.key',
-        'data'     : ['tmdb.api.key', 'tmdb.username', 'tmdb.password', 'tvdb.personal_key',
-                      'omdb.apikey', 'dmm.api_key', 'orion.api_key', 'tidb.api.key',
-                      'newznab.apikey', 'newznab.apikey2', 'gemini.api.key', 'gemini.api.key2'],
-        'activate' : ''},
-    'fanart-luckodi': {
-        'name'     : 'Fanart TV - Luc Kodi',
-        'saved'    : 'fanart-luckodi',
-        'plugin'   : 'plugin.video.luc_kodi',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'fanart.jpg'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'luckodi_fanart'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.luc_kodi', 'settings.xml'),
-        'default'  : 'fanart_tv.api_key',
-        'data'     : ['fanart_tv.api_key'],
-        'activate' : ''},
-    'tmdb-umbrella': {
-        'name'     : 'TMDb - Umbrella',
-        'saved'    : 'tmdb-umbrella',
-        'plugin'   : 'plugin.video.umbrella',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'fanart.jpg'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'umbrella_tmdb'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.umbrella', 'settings.xml'),
-        'default'  : 'tmdb.apikey',
-        'data'     : ['tmdb.apikey', 'tmdbusername', 'tmdbpassword', 'tmdb.v4.readtoken',
-                      'tmdb.v4.accesstoken', 'opensubsusername', 'opensubspassword', 'opensubstoken'],
-        'activate' : ''},
-    'fanart-umbrella': {
-        'name'     : 'Fanart TV - Umbrella',
-        'saved'    : 'fanart-umbrella',
-        'plugin'   : 'plugin.video.umbrella',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'fanart.jpg'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'umbrella_fanart'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.umbrella', 'settings.xml'),
-        'default'  : 'fanart_tv.api_key',
-        'data'     : ['fanart_tv.api_key'],
-        'activate' : ''},
-    'tmdb-fen': {
-        'name'     : 'TMDb - Fen',
-        'saved'    : 'tmdb-fen',
-        'plugin'   : 'plugin.video.fen',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.fen'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_fanart.png'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'fen_tmdb'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.fen', 'settings.xml'),
-        'default'  : 'tmdb_api',
-        'data'     : ['tmdb_api'],
-        'activate' : ''},
-    'omdb-fen': {
-        'name'     : 'OMDb - Fen',
-        'saved'    : 'omdb-fen',
-        'plugin'   : 'plugin.video.fen',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.fen'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_fanart.png'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'fen_omdb'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.fen', 'settings.xml'),
-        'default'  : 'omdb_api',
-        'data'     : ['omdb_api'],
         'activate' : ''},
     'mdblist-tmdbhelper': {
         'name'     : 'MDBList - TMDb Helper', 'saved': 'mdblist-tmdbhelper',
@@ -186,16 +96,6 @@ LOGINID = {
         'data'     : ['mdblist_api', 'mdblist_username', 'simkl_access_token',
                       'simkl_username', 'punchplay_username', 'punchplay_access_token'],
         'activate' : ''},
-    'opensub-umbrella': {
-        'name'     : 'OpenSubtitles - Umbrella', 'saved': 'opensub-umbrella',
-        'plugin'   : 'plugin.video.umbrella',
-        'path'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella'),
-        'icon'     : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'icon.png'),
-        'fanart'   : os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'fanart.png'),
-        'file'     : os.path.join(CONFIG.LOGINFOLD, 'umbrella_opensubs'),
-        'settings' : os.path.join(CONFIG.ADDON_DATA, 'plugin.video.umbrella', 'settings.xml'),
-        'default'  : 'opensubsusername',
-        'data'     : ['opensubsusername', 'opensubspassword', 'opensubstoken'], 'activate': ''},
     'login-youtube': {
         'name'     : 'Personal API - YouTube',
         'saved'    : 'login-youtube',
@@ -230,6 +130,10 @@ def login_user(who):
 
 
 def login_it(do, who):
+    if do in ('update', 'restore') and not CONFIG.keep_credential('login'):
+        logging.log('[Login Info] Save credentials opt-in OFF: {0} skipped'.format(do),
+                    level=xbmc.LOGDEBUG)
+        return
     if not os.path.exists(CONFIG.ADDON_DATA):
         os.makedirs(CONFIG.ADDON_DATA)
     if not os.path.exists(CONFIG.LOGINFOLD):
@@ -346,6 +250,8 @@ def update_login(do, who):
 
 def auto_update(who):
     """Silently save every API key / login present in installed add-ons (pre-wipe)."""
+    if not CONFIG.keep_credential('login'):
+        return
     if who == 'all':
         for log in LOGINID:
             if _installed(log):
@@ -356,6 +262,8 @@ def auto_update(who):
 
 
 def import_list(who):
+    if not CONFIG.keep_credential('login'):
+        return
     if who == 'all':
         for log in LOGINID:
             import_list(log)

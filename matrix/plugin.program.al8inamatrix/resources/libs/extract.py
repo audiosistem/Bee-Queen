@@ -120,8 +120,6 @@ def all_with_progress(_in, _out, dp, ignore, title):
             skip = True
         elif file[-1].endswith('.csv'):
             skip = True
-        elif not str(item.filename).find('plugin.program.super.favourites') == -1 and CONFIG.KEEPSUPER == 'true':
-            skip = True
         elif not str(item.filename).find(CONFIG.ADDON_ID) == -1 and ignore is None:
             skip = True
         if skip:

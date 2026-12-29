@@ -258,7 +258,6 @@ def show_save_data_settings():
             self.guisettings = 315
             self.advanced = 306
             self.favourites = 307
-            self.superfav = 308
             self.repo = 309
             self.whitelist = 310
             self.cache = 311
@@ -267,16 +266,22 @@ def show_save_data_settings():
             self.show_dialog()
             self.controllist = [self.trakt, self.debrid, self.login,
                                     self.sources, self.profiles, self.playercore, self.guisettings, self.advanced,
-                                    self.favourites, self.superfav, self.repo,
+                                    self.favourites, self.repo,
                                     self.whitelist, self.cache, self.packages,
                                     self.thumbs]
             self.controlsettings = ['keeptrakt', 'keepdebrid', 'keeplogin',
                                     'keepsources', 'keepprofiles', 'keepplayercore', 'keepguisettings', 'keepadvanced',
-                                    'keepfavourites', 'keepsuper', 'keeprepos',
+                                    'keepfavourites', 'keeprepos',
                                     'keepwhitelist', 'clearcache', 'clearpackages',
                                     'clearthumbs']
             for item in self.controllist:
-                if CONFIG.get_setting(self.controlsettings[self.controllist.index(item)]) == 'true':
+                at = self.controllist.index(item)
+                key = self.controlsettings[at]
+                if key in ('keeptrakt', 'keepdebrid', 'keeplogin'):
+                    selected = CONFIG.keep_credential(key[4:])
+                else:
+                    selected = CONFIG.get_setting(key) == 'true'
+                if selected:
                     self.getControl(item).setSelected(True)
 
         def show_dialog(self):
@@ -297,7 +302,20 @@ def show_save_data_settings():
                     from resources.libs import whitelist
                     whitelist.whitelist('edit')
 
-                # Snapshot any credentials already present in the current build.
+                # Credential saving is strictly opt-in: the master switch follows
+                # the First Run checkboxes (all unchecked = nothing is ever saved).
+                want_creds = any(self.getControl(c).isSelected()
+                                 for c in (self.trakt, self.debrid, self.login))
+                CONFIG.set_credentials_optin(want_creds)
+                if want_creds:
+                    for c, key in ((self.trakt, 'keeptrakt'),
+                                   (self.debrid, 'keepdebrid'),
+                                   (self.login, 'keeplogin')):
+                        if not self.getControl(c).isSelected():
+                            CONFIG.set_setting(key, 'false')
+                    CONFIG.reload_settings()
+
+                # Snapshot only when the opt-in was explicitly checked.
                 from resources.libs import credman
                 credman.capture()
 

@@ -13,8 +13,7 @@ from resources.libs.common.config import CONFIG
 from resources.libs.common import logging
 from resources.libs.common import tools
 
-ORDER = ['resolveurl', 'povrd', 'umbrellard', 'luc_kodird', 'fenrd',
-         'tmdbmoviesrd', 'ad', 'pm', 'urlrd']
+ORDER = ['resolveurl', 'tmdbmoviesrd', 'ad', 'pm']
 
 RESOLVER_DATA = [
     'RealDebridResolver_token', 'RealDebridResolver_refresh',
@@ -58,64 +57,6 @@ DEBRIDID = {
         'file': os.path.join(CONFIG.DEBRIDFOLD, 'pm'),
         'default': 'PremiumizeMeResolver_token',
         'data': ['PremiumizeMeResolver_token', 'PremiumizeMeResolver_enabled'], 'activate': ''},
-    'urlrd': {
-        'name': 'URLResolver RD (legacy)', 'plugin': 'script.module.urlresolver',
-        'saved': 'urlrd', 'path': os.path.join(CONFIG.ADDONS, 'script.module.urlresolver'),
-        'icon': '', 'fanart': '',
-        'file': os.path.join(CONFIG.DEBRIDFOLD, 'url_rd'),
-        'default': '', 'data': [], 'activate': ''},
-    'fenrd': {
-        'name': 'Fen RD', 'plugin': 'plugin.video.fen', 'saved': 'fenrd',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.fen'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.fen', 'resources/media/fen_fanart.jpg'),
-        'file': os.path.join(CONFIG.DEBRIDFOLD, 'fen_rd'), 'default': 'rd.token',
-        'data': ['rd.account_id', 'rd.token', 'rd.client_id', 'rd.refresh', 'rd.secret', 'rd.enabled',
-                 'pm.token', 'ad.token', 'tb.token', 'oc.token'],
-        'activate': 'RunPlugin(plugin://plugin.video.fen/?mode=real_debrid.authenticate)'},
-    'umbrellard': {
-        'name': 'Umbrella RD', 'plugin': 'plugin.video.umbrella', 'saved': 'umbrellard',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.umbrella', 'fanart.png'),
-        'file': os.path.join(CONFIG.DEBRIDFOLD, 'umbrella_rd'), 'default': 'realdebridtoken',
-        'data': ['realdebridtoken', 'realdebridusername', 'realdebrid.clientid',
-                 'realdebridrefresh', 'realdebridsecret', 'realdebrid.enable',
-                 'alldebridtoken', 'alldebridusername', 'alldebrid.enable',
-                 'premiumizetoken', 'premiumizeusername',
-                 'torboxtoken', 'torbox.username',
-                 'offcloudtoken', 'offcloud.username',
-                 'easynews.user', 'easynews.password', 'opensubsusername', 'opensubspassword', 'opensubstoken'],
-        'activate': 'RunPlugin(plugin://plugin.video.umbrella/?action=authRealDebrid)'},
-    'povrd': {
-        'name': 'POV RD', 'plugin': 'plugin.video.pov', 'saved': 'povrd',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.pov'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.pov', 'pov_fanart.jpg'),
-        'file': os.path.join(CONFIG.DEBRIDFOLD, 'pov_rd'), 'default': 'rd.token',
-        'data': ['rd.username', 'rd.token', 'rd.client_id', 'rd.refresh', 'rd.secret',
-                 'rd.enabled', 'rd.account_id',
-                 'ad.token', 'ad.enabled', 'ad.account_id',
-                 'pm.token', 'pm.enabled', 'pm.account_id',
-                 'tb.token', 'tb.enabled', 'tb.account_id',
-                 'oc.token', 'oc.enabled', 'oc.account_id',
-                 'easynews_user', 'easynews_password', 'aio.username', 'aio.password'],
-        'activate': 'RunPlugin(plugin://plugin.video.pov/?mode=real_debrid.authenticate)'},
-    'luc_kodird': {
-        'name': 'Luc Kodi RD', 'plugin': 'plugin.video.luc_kodi', 'saved': 'luc_kodird',
-        'path': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi'),
-        'icon': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'icon.png'),
-        'fanart': os.path.join(CONFIG.ADDONS, 'plugin.video.luc_kodi', 'fanart.jpg'),
-        'file': os.path.join(CONFIG.DEBRIDFOLD, 'luckodi_rd'), 'default': 'realdebrid.token',
-        'data': ['realdebrid.token', 'realdebrid.username', 'realdebrid.client_id',
-                 'realdebrid.refresh', 'realdebrid.secret', 'realdebrid.enable',
-                 'alldebrid.token', 'alldebrid.username', 'alldebrid.enable',
-                 'premiumize.token', 'premiumize.username',
-                 'torbox.token', 'torbox.username',
-                 'offcloud.token', 'offcloud.username',
-                 'easynews.username', 'easynews.password',
-                 'dmm.api_key', 'orion.api_key', 'tidb.api.key', 'newznab.apikey'],
-        'activate': 'RunPlugin(plugin://plugin.video.luc_kodi/?mode=real_debrid.authenticate)'},
     'tmdbmoviesrd': {
         'name': 'TMDb Movies Debrid', 'plugin': 'plugin.video.tmdbmovies',
         'saved': 'tmdbmoviesrd',
@@ -162,6 +103,10 @@ def _has_credentials(who, addon):
 
 
 def debrid_it(do, who):
+    if do in ('update', 'restore') and not CONFIG.keep_credential('debrid'):
+        logging.log('[Debrid Data] Save credentials opt-in OFF: {0} skipped'.format(do),
+                    level=xbmc.LOGDEBUG)
+        return
     if not os.path.exists(CONFIG.DEBRIDFOLD):
         os.makedirs(CONFIG.DEBRIDFOLD)
     if who == 'all':
@@ -235,6 +180,8 @@ def update_debrid(do, who):
 
 def auto_update(who):
     """Save all debrid credentials present in installed add-ons (pre-wipe)."""
+    if not CONFIG.keep_credential('debrid'):
+        return
     if who == 'all':
         for item in DEBRIDID:
             if _installed(item):
@@ -246,6 +193,8 @@ def auto_update(who):
 
 def import_list(who):
     """Import saved debrid XML directly into an add-on (without writing saved markers)."""
+    if not CONFIG.keep_credential('debrid'):
+        return
     if who == 'all':
         for item in DEBRIDID:
             import_list(item)
