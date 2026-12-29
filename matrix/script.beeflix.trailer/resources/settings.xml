@@ -1,22 +1,145 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
-<settings>
-    <category label="Auto-trailer / Recap (all off by default)">
-        <setting id="autoTrailer" type="bool" label="Auto-trailer on dwell (movies and TV shows)" default="false" />
-        <setting id="autoRecap" type="bool" label="Auto-recap on seasons S2+ (most appreciated version of the previous season)" default="false" />
-        <setting id="recapTranslate" type="bool" label="Translate recap subtitles to Kodi's subtitle language (adapted, when no native track exists)" default="false" />
-        <setting id="contextTrailer" type="bool" label="Show 'Trailer' in the context menu" default="false" />
+<settings version="2">
+    <category id="auto" label="Auto-trailer / Recap (all off by default)">
+        <group id="auto_main">
+            <setting id="autoTrailer" type="boolean" label="Auto-trailer on dwell (movies and TV shows)">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="autoRecap" type="boolean" label="Auto-recap on seasons S2+ (most appreciated version of the previous season)">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="recapTranslate" type="boolean" label="Translate recap subtitles to Kodi's subtitle language (adapted, when no native track exists)">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="contextTrailer" type="boolean" label="Show 'Trailer' in the context menu">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+        </group>
     </category>
-    <category label="Startup and skin actions (all off by default)">
-        <setting id="menuRetract" type="bool" label="Retract the left menu after startup" default="false" />
-        <setting id="firstRowPriority" type="bool" label="First Home widget row priority (BingieRowsGate)" default="false" />
-        <setting id="warmWidgets" type="bool" label="Preload widget paths in the background" default="false" />
-        <setting id="preloadWidgets" type="bool" label="Preload Home menus at startup" default="false" />
-        <setting id="tmdbmPatch" type="bool" label="Patch tmdbm.trailers player at startup" default="false" />
-        <setting id="skinChangeNotify" type="bool" label="Notify and clean old properties on skin change" default="false" />
+    <category id="startup" label="Startup and skin actions (all off by default)">
+        <group id="startup_main">
+            <setting id="menuRetract" type="boolean" label="Retract the left menu after startup">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="firstRowPriority" type="boolean" label="First Home widget row priority (BingieRowsGate)">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="warmWidgets" type="boolean" label="Preload widget paths in the background">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="preloadWidgets" type="boolean" label="Preload Home menus at startup">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="tmdbmPatch" type="boolean" label="Patch tmdbm.trailers player at startup">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="skinChangeNotify" type="boolean" label="Notify and clean old properties on skin change">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+        </group>
     </category>
-    <category label="Subtitle translation accuracy (opt-in)">
-        <setting id="subtitleAdapt" type="bool" label="Adapt translated subtitles (human-like: idioms, register, max 2 lines x 42 chars, CPS)" default="false" />
-        <setting id="subtitleCps" type="number" label="Max characters per second (15-17)" default="16" />
-        <setting id="subtitleMaxLines" type="number" label="Max lines on screen" default="2" />
+    <category id="best" label="Single play on mark / Best trailer">
+        <group id="best_main">
+            <setting id="singlePlayScope" type="integer" label="Auto-trailer / recap plays once per title">
+                <level>0</level>
+                <default>0</default>
+                <constraints>
+                    <options>
+                        <option label="This session">0</option>
+                        <option label="24 hours">1</option>
+                        <option label="7 days">2</option>
+                        <option label="Permanently">3</option>
+                    </options>
+                </constraints>
+                <control type="spinner" format="integer"/>
+            </setting>
+            <setting id="bestTrailerOfficial" type="boolean" label="Prefer the official movie/show trailer (never reactions, reviews or third-party reuploads)">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="audioAsr" type="boolean" label="Generate subtitles from trailer audio with Deepgram Audio AI when YouTube has no captions (uses the key from service.subtitles.ai.extractor)">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="btn_deepgram" type="action" label="Set the Deepgram API key in Extractor Audio Text ($200 free credit)">
+                <level>0</level>
+                <data>Addon.OpenSettings(service.subtitles.ai.extractor)</data>
+                <constraints>
+                    <allowempty>true</allowempty>
+                </constraints>
+                <control type="button" format="action">
+                    <close>true</close>
+                </control>
+            </setting>
+        </group>
+    </category>
+    <category id="translation" label="Subtitle translation accuracy (opt-in)">
+        <group id="translation_main">
+            <setting id="forceTranslate" type="boolean" label="Search for a translatable trailer/recap and force translation into Kodi's subtitle language">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="noTranslationNotice" type="boolean" label="Show a notification when a RECAP has no auto-translation source (trailers never show warnings)">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="skipExistingTranslation" type="boolean" label="Rule: never re-translate a trailer that already has subtitles in Kodi's subtitle language">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="useAiExtractor" type="boolean" label="Use DeepL translation from service.subtitles.ai.extractor (when installed; Google Translate fallback)">
+                <level>0</level>
+                <default>true</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="subtitleAdapt" type="boolean" label="Adapt translated subtitles (human-like: idioms, register, max 2 lines x 42 chars, CPS)">
+                <level>0</level>
+                <default>false</default>
+                <control type="toggle"/>
+            </setting>
+            <setting id="subtitleCps" type="integer" label="Max characters per second (15-17)">
+                <level>0</level>
+                <default>16</default>
+                <constraints>
+                    <minimum>12</minimum>
+                    <maximum>22</maximum>
+                </constraints>
+                <control type="slider" format="integer"/>
+            </setting>
+            <setting id="subtitleMaxLines" type="integer" label="Max lines on screen">
+                <level>0</level>
+                <default>2</default>
+                <constraints>
+                    <minimum>1</minimum>
+                    <maximum>3</maximum>
+                </constraints>
+                <control type="spinner" format="integer"/>
+            </setting>
+        </group>
     </category>
 </settings>

@@ -37,13 +37,34 @@ def _log(msg, level=xbmc.LOGINFO):
     xbmc.log('{} {}'.format(LOG_PREFIX, msg), level)
 
 
+_ADDON = None
+
+
+def _addon():
+    """Un singur obiect Addon reutilizat (crearea lui la fiecare 0.5s reincarca
+    setarile si umple logul Kodi)."""
+    global _ADDON
+    if _ADDON is None:
+        import xbmcaddon
+        _ADDON = xbmcaddon.Addon('script.beeflix.trailer')
+    return _ADDON
+
+
 def _setting(name):
     """Every action of this script is opt-in via addon settings (all false by default)."""
     try:
-        import xbmcaddon
-        return (xbmcaddon.Addon('script.beeflix.trailer').getSetting(name) or '').strip().lower() == 'true'
+        return (_addon().getSetting(name) or '').strip().lower() == 'true'
     except Exception:
         return False
+
+
+def _setting_on(name):
+    """Setare activa implicit cand lipseste din settings.xml al profilului."""
+    try:
+        raw = (_addon().getSetting(name) or '').strip().lower()
+        return raw != 'false'
+    except Exception:
+        return True
 
 
 def _notify(message, title='Bee Preloader'):
@@ -107,8 +128,19 @@ _MOVIE_TV_DBTYPES = ('movie', 'tvshow', 'episode', 'season')
 _MOVIE_TV_CONTENT = ('movies', 'tvshows', 'episodes', 'seasons')
 
 
+def _looks_like_season_path():
+    """Sezon intr-un plugin care nu seteaza DBType/Content (ex. playlistbee)."""
+    path = _info('Container.ListItem.FileNameAndPath')
+    if not re.search(r'[?&]season=(\d{1,2})(?:&|$)', path, re.I):
+        return False
+    return (_info('Container.ListItem.UniqueId(tvshow.tmdb)').isdigit()
+            or _info('Container.ListItem.UniqueId(tmdb)').isdigit())
+
+
 def _is_movie_or_tv_item():
     """True doar pentru iteme marcate explicit ca film sau serial."""
+    if _looks_like_season_path():
+        return True
     dbtype = _info('Container.ListItem.DBType').strip().lower()
     if dbtype in _MOVIE_TV_DBTYPES:
         return True
@@ -145,37 +177,11 @@ def _youtube_has_captions(video_id):
 
 
 def _resolve_video_id(tmdb_id, dbtype):
-    key = _read_tmdb_api_key()
-    if not key or not str(tmdb_id).isdigit():
-        return ''
-    media = 'tv' if str(dbtype).lower() in ('tvshow', 'tv', 'season', 'episode') else 'movie'
-    url = 'https://api.themoviedb.org/3/{}/{}/videos?api_key={}&language=en-US'.format(media, tmdb_id, key)
-    try:
-        import json
-        import urllib.request
-        req = urllib.request.Request(url, headers={'User-Agent': 'Kodi'})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode('utf-8', 'replace'))
-    except Exception as exc:
-        _log('TMDB videos request failed: {}'.format(exc), xbmc.LOGWARNING)
-        return ''
-    results = [v for v in data.get('results', []) if v.get('site') == 'YouTube' and v.get('key')]
-    if not results:
-        return ''
-
-    def _rank(v):
-        t = (v.get('type') or '').lower()
-        return (0 if t == 'trailer' else 1 if t == 'teaser' else 2,
-                0 if v.get('official') else 1)
-
-    results.sort(key=_rank)
-    best = results[0].get('key') or ''
-    # regula: prefera un trailer care are subtitrari, ca sa poata fi tradus
-    for candidate in results[:3]:
-        video = candidate.get('key') or ''
-        if video and _youtube_has_captions(video):
-            return video
-    return best
+    """Cauta trailerul cu sursa cea mai buna pentru autotraducere in limba Kodi."""
+    from resources.lib import translated_source as ts
+    video, score, reason = ts.best_trailer_video(
+        tmdb_id, dbtype, ts.kodi_subtitle_lang())
+    return video
 
 
 def _tmdb_search_video(title, year, dbtype, content=''):
@@ -854,7 +860,7 @@ def _fire_trailer(trailer_url, tmdb_id, tvshow_id, dbtype, season, episode, reca
     url = 'https://www.youtube.com/watch?v={}'.format(video_id) if video_id else ''
     xbmc.executebuiltin(
         'RunScript(script.beeflix.trailer,url={},tmdbid={},tvshowid={},dbtype={},'
-        'season={},episode={},recap={},bg=0)'.format(
+        'season={},episode={},recap={},bg=1,full=1)'.format(
             url, tmdb_id, tvshow_id, dbtype, season, episode,
             '1' if recap else '0'))
     _log('pornesc {} din biblioteca: tmdb={} tvshow={} dbtype={} s{}e{} video={}'.format(
@@ -870,35 +876,6 @@ def _fire_trailer(trailer_url, tmdb_id, tvshow_id, dbtype, season, episode, reca
 # - episoade -> nimic
 # Valabil pentru ORICE plugin video cu seriale, nu doar TMDbHelper.
 # ---------------------------------------------------------------------------
-_RECAP_FN = None
-
-
-def _recap_fn():
-    """Importa o singura data get_season_recaps din plugin.video.tmdbmovies."""
-    global _RECAP_FN
-    if _RECAP_FN is not None:
-        return _RECAP_FN
-    for base in ('special://home/addons/plugin.video.tmdbmovies',
-                 'special://profile/addons/plugin.video.tmdbmovies'):
-        try:
-            path = _translate(base)
-            if not os.path.isdir(path):
-                continue
-            if path not in __import__('sys').path:
-                __import__('sys').path.insert(0, path)
-            lib = os.path.join(path, 'resources', 'lib')
-            if lib not in __import__('sys').path:
-                __import__('sys').path.insert(0, lib)
-            from resources.lib.context.extended_info_mod import get_season_recaps
-            _RECAP_FN = get_season_recaps
-            _log('functia Recap preluata din plugin.video.tmdbmovies')
-            return _RECAP_FN
-        except Exception as exc:
-            _log('recap: import din tmdbmovies esuat ({}): {}'.format(base, exc),
-                 xbmc.LOGWARNING)
-    return None
-
-
 def _dbtype_now():
     return _info('Container.ListItem.DBType').strip().lower()
 
@@ -908,7 +885,25 @@ def _content_now():
 
 
 def _is_season_item():
-    return _dbtype_now() == 'season' or _content_now() == 'seasons'
+    return (_dbtype_now() == 'season' or _content_now() == 'seasons'
+            or _looks_like_season_path())
+
+
+def _dwell_key():
+    """Cheie de dwell distincta pentru trailer de serial vs. recap de sezon.
+
+    In listele de sezoane UniqueId(tmdb) e ID-ul serialului (acelasi ca la
+    serialul insusi), deci fara sezon in cheie fired_key lasat de trailerul
+    serialului blocheaza recap-ul S2/S3 pe toate sezoanele.
+    """
+    if _is_season_item():
+        tid = (_info('Container.ListItem.UniqueId(tvshow.tmdb)')
+               or _info('Container.ListItem.UniqueId(tmdb)')).strip()
+        snum = _season_number()
+        if tid and snum > 0:
+            return 'recap:{}:s{}'.format(tid, snum)
+    return (_info('Container.ListItem.UniqueId(tmdb)')
+            or _info('Container.ListItem.FileNameAndPath')).strip()
 
 
 def _is_episode_item():
@@ -939,13 +934,13 @@ def _show_name_for_recap():
 
 
 def _tmdb_show_meta(tv_id, season_num):
-    """(show_name, air_date) de pe TMDb pentru filtrul anti-spoiler."""
+    """(show_name, air_date, networks) de pe TMDb pentru filtrul anti-spoiler."""
     key = _read_tmdb_api_key()
     if not key or not str(tv_id).isdigit():
-        return '', ''
+        return '', '', []
     import json
     import urllib.request
-    out = ['', '']
+    name, air_date, networks = '', '', []
     for path, idx in (('/3/tv/{}'.format(tv_id), 0),
                       ('/3/tv/{}/season/{}'.format(tv_id, season_num), 1)):
         try:
@@ -954,36 +949,38 @@ def _tmdb_show_meta(tv_id, season_num):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode('utf-8', 'replace'))
             if idx == 0:
-                out[0] = data.get('name') or ''
+                name = data.get('name') or ''
+                networks = [str(n.get('name') or '') for n in (data.get('networks') or [])
+                            if isinstance(n, dict) and n.get('name')]
             else:
-                out[1] = data.get('air_date') or ''
+                air_date = data.get('air_date') or ''
         except Exception:
             pass
-    return out[0], out[1]
+    return name, air_date, networks
 
 
 def _recap_video_id(tv_id, show_name, season_num):
-    """Intoarce YouTube video_id pentru recap-ul sezonului precedent."""
-    fn = _recap_fn()
-    if fn is None:
-        _log('recap sarit: plugin.video.tmdbmovies nu e instalat')
-        return ''
+    """Intoarce YouTube video_id pentru recap-ul sezonului precedent.
+
+    Descoperirea se face direct prin InnerTube (translated_source.find_recaps),
+    fara a depinde de plugin.video.tmdbmovies, deci functioneaza in orice build.
+    """
     if season_num <= 1:
         return ''
     tv_id = str(tv_id or '').strip()
     show = (show_name or '').strip()
     air_date = ''
+    networks = []
     if tv_id.isdigit():
-        meta_name, air_date = _tmdb_show_meta(tv_id, season_num)
+        meta_name, air_date, networks = _tmdb_show_meta(tv_id, season_num)
         show = show or meta_name
-    if not show and tv_id.isdigit():
-        _, found = _tmdb_search_video(show, '', 'tvshow', 'tvshows')
-        tv_id = found or tv_id
     if not show:
         _log('recap sarit: nume serial necunoscut pentru sezonul {}'.format(season_num))
         return ''
+    from resources.lib import translated_source as ts
     try:
-        items = fn(tv_id, show, season_num, air_date=air_date, max_items=5)
+        items = ts.find_recaps(tv_id, show, season_num, air_date=air_date,
+                               max_items=10, networks=networks)
     except Exception as exc:
         _log('recap eroare pentru {} S{}: {}'.format(show, season_num, exc), xbmc.LOGWARNING)
         return ''
@@ -991,25 +988,82 @@ def _recap_video_id(tv_id, show_name, season_num):
         _log('recap: niciun recap gasit pentru {} S{} (S{})'.format(
             show, season_num, season_num - 1))
         return ''
-    # Alegem doar versiunea cea mai apreciata (vizualizari maxime, cu avantaj
-    # moderat pentru canalul oficial), indiferent de limbă: traducerea se
-    # asigura separat in bridge, nu sacrificam calitatea clipului pentru ea.
-    def _views(text):
-        m = re.search(r'(\d+(?:\.\d+)?)\s*([KMB])?',
-                      str(text or '').lower().replace(',', ''))
-        if not m:
-            return 0
-        mult = {'k': 1000, 'm': 1000000, 'b': 1000000000}.get(m.group(2) or '', 1)
-        return int(float(m.group(1)) * mult)
-
-    best = max(items, key=lambda it: _views(it.get('views_text'))
-               * (1.5 if it.get('official') else 1.0))
-    vid = best.get('key') or _video_id_from(best.get('url', ''))
+    # Cautam mai intai un recap cu sursa de autotraducere in limba Kodi;
+    # vizualizarile si canalul oficial departureaza variantele egale.
+    vid, score, reason = ts.best_recap(items, ts.kodi_subtitle_lang(), limit=12,
+                                       prev_season=season_num - 1)
     if vid:
-        _log('recap pentru {} S{} -> S{}: {} | {} | {} ({})'.format(
+        best = next((it for it in items if it.get('key') == vid
+                     or _video_id_from(it.get('url', '')) == vid), {})
+        _log('recap pentru {} S{} -> S{}: {} | {} | {} ({}) | sursa {} ({})'.format(
             show, season_num, season_num - 1, (best.get('name') or '')[:60],
-            best.get('channel') or '', best.get('views_text') or '', vid))
+            best.get('channel') or '', best.get('views_text') or '', vid,
+            score, reason))
     return vid
+
+
+def _kodi_subtitle_streams():
+    """Pistele de subtitrare raportate efectiv de Kodi pentru playerul video."""
+    import json
+    try:
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Player.GetActivePlayers'})) or '{}')
+        pid = 1
+        for entry in reply.get('result') or []:
+            if entry.get('type') == 'video':
+                pid = int(entry.get('playerid'))
+                break
+        reply = json.loads(xbmc.executeJSONRPC(json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Player.GetProperties',
+            'params': {'playerid': pid,
+                       'properties': ['subtitles', 'subtitleenabled']}})) or '{}')
+        return (reply.get('result') or {}).get('subtitles') or []
+    except Exception:
+        return []
+
+
+def _lang_variants(code):
+    """ro -> {ro, rum, ron, ...}, cum raporteaza Kodi in Player.GetProperties."""
+    out = {str(code or '').lower()}
+    for fmt in (getattr(xbmc, 'ISO_639_2', None),
+                getattr(xbmc, 'ISO_639_2T', None),
+                getattr(xbmc, 'ISO_639_1', None)):
+        if fmt is None:
+            continue
+        try:
+            val = str(xbmc.convertLanguage(str(code or 'en'), fmt) or '').lower()
+            if val:
+                out.add(val)
+        except Exception:
+            pass
+    return {v for v in out if v}
+
+
+def _has_target_stream(streams, lang):
+    wanted = _lang_variants(lang)
+    for item in streams or []:
+        code = str(item.get('language') or '').lower()
+        if code in wanted or code.split('-')[0] in wanted:
+            return True
+    return False
+
+
+def _translated_cache_ok(video_id, lang):
+    """Exista fisier VTT tradus (adaptarea noastra sau fallback-ul playerului)?"""
+    if not video_id or not lang:
+        return False
+    try:
+        import xbmcvfs
+        directory = xbmcvfs.translatePath('special://temp/yt_subs')
+        dst = str(lang).split('-')[0].lower()
+        for suffix in ('{}_{}_v3.vtt', '{}_{}.vtt'):
+            path = os.path.join(directory, suffix.format(video_id, dst))
+            if (os.path.isfile(path) and os.path.getsize(path) > 100
+                    and time.time() - os.path.getmtime(path) < 30 * 86400):
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def _auto_trailer_enabled():
@@ -1066,6 +1120,8 @@ def main():
                              daemon=True).start()
     except Exception as exc:
         _log('thread de pornire indisponibil: {}'.format(exc), xbmc.LOGWARNING)
+    from resources.lib import played_once as _played
+    _played.load()
     home_win = xbmcgui.Window(10000)
     _current_skin = _active_skin()
     if _setting('skinChangeNotify'):
@@ -1080,17 +1136,101 @@ def main():
     warm_key = ''
     warm_video_id = ''
     auto_pending = False
+    pending_mark_rid = ''
     prev_has_video = False
     last_blocked = 0.0
     trailer_ended_at = 0.0
     restore_focus_id = 0
     restore_pos = None
     last_container = ''
+    sub_check = {}
+    sub_check_raw = ''
+    sub_last_probe = 0.0
     _log('serviciu pornit (opt-in: trailer={}, recap={}, ctx={})'.format(
         _setting('autoTrailer'), _setting('autoRecap'), _setting('contextTrailer')))
     while not monitor.abortRequested():
         if monitor.waitForAbort(0.5):
             break
+        # Verificare traducere: ruleaza la FIECARE tick, inaintea oricarui
+        # continue din bucla; daca dupa ~15s Kodi nu are nicio pista in limba
+        # selectata (si nici VTT tradus in cache), afisam mesajul clar.
+        try:
+            raw_check = home_win.getProperty('BeeflixTrailer.SubtitleCheck') or ''
+            if raw_check != sub_check_raw:
+                sub_check_raw = raw_check
+                if raw_check:
+                    import json
+                    data = json.loads(raw_check)
+                    token = str(data.get('token') or '')
+                    if token and token != str(sub_check.get('token') or ''):
+                        sub_check = dict(data)
+                        sub_check['check_started'] = time.time()
+                        sub_check['notified'] = False
+                        _log('verificare sursa autotraducere: video={} lang={} recap={}'.format(
+                            data.get('video_id') or '', data.get('lang') or '',
+                            data.get('recap')))
+                    elif token and sub_check and token == str(sub_check.get('token') or ''):
+                        sub_check['status'] = data.get('status', sub_check.get('status', ''))
+                        sub_check['reason'] = data.get('reason', '')
+                else:
+                    sub_check = {}
+            if sub_check:
+                chk_now = time.time()
+                chk_started = float(sub_check.get('check_started') or chk_now)
+                chk_status = str(sub_check.get('status') or '')
+                chk_lang = str(sub_check.get('lang') or 'en')
+                chk_vid = str(sub_check.get('video_id') or '')
+                is_playing = _cond('Player.HasVideo')
+                if is_playing and not sub_check.get('play_seen'):
+                    sub_check['play_seen'] = True
+                    sub_check['play_at'] = chk_now
+                play_at = float(sub_check.get('play_at') or 0.0)
+                # Activa pana apar pistele in Kodi (extragerea YouTube poate
+                # dura 20-30s), apoi 12s de redare pentru confirmare/mesaj.
+                if chk_status in ('native', 'native_asr'):
+                    _log('subtitrare in limba {} nativa pe {}: nu e nevoie de traducere'.format(
+                        chk_lang, chk_vid))
+                    home_win.clearProperty('BeeflixTrailer.SubtitleCheck')
+                    sub_check = {}
+                elif sub_check.get('play_seen') and chk_now - play_at >= 12.0 or (
+                        not is_playing and chk_now - chk_started > 45.0):
+                    confirmed = False
+                    if chk_now - sub_last_probe >= 1.0:
+                        sub_last_probe = chk_now
+                        streams = _kodi_subtitle_streams()
+                        if _has_target_stream(streams, chk_lang) and (
+                                chk_status in ('adapted', 'cached', 'rolling_asr', 'pending')
+                                or _translated_cache_ok(chk_vid, chk_lang)):
+                            confirmed = True
+                        elif chk_status in ('adapted', 'cached') and _translated_cache_ok(chk_vid, chk_lang):
+                            confirmed = True
+                    if confirmed:
+                        _log('traducere {} confirmata in Kodi: video={} status={}'.format(
+                            chk_lang, chk_vid, chk_status))
+                    elif not sub_check.get('notified'):
+                        sub_check['notified'] = True
+                        if _setting_on('noTranslationNotice'):
+                            from resources.lib import translated_source as ts
+                            ts.notify_no_translation(
+                                chk_vid, chk_lang,
+                                '{}:{}'.format(chk_status, sub_check.get('reason') or ''),
+                                recap=bool(sub_check.get('recap')))
+                    home_win.clearProperty('BeeflixTrailer.SubtitleCheck')
+                    sub_check = {}
+                elif sub_check.get('play_seen') and chk_now - sub_last_probe >= 1.0:
+                    sub_last_probe = chk_now
+                    streams = _kodi_subtitle_streams()
+                    if (_has_target_stream(streams, chk_lang)
+                            and (chk_status in ('adapted', 'cached', 'rolling_asr', 'pending')
+                                 or _translated_cache_ok(chk_vid, chk_lang))) or (
+                            chk_status in ('adapted', 'cached')
+                            and _translated_cache_ok(chk_vid, chk_lang)):
+                        _log('traducere {} confirmata in Kodi: video={} status={}'.format(
+                            chk_lang, chk_vid, chk_status))
+                        home_win.clearProperty('BeeflixTrailer.SubtitleCheck')
+                        sub_check = {}
+        except Exception as exc:
+            _log('verificare traducere esuata: {}'.format(exc), xbmc.LOGWARNING)
         # skinul se poate schimba si fara repornirea Kodi
         _now_skin = _active_skin()
         if _now_skin and _now_skin != _current_skin:
@@ -1101,21 +1241,23 @@ def main():
         _ctx_val = '1' if _setting('contextTrailer') else ''
         if (home_win.getProperty('BeeflixTrailer.ContextMenu') or '') != _ctx_val:
             home_win.setProperty('BeeflixTrailer.ContextMenu', _ctx_val)
-        # La schimbarea listei (alt addon, alt folder) anti-repetarea se reseteaza
-        # doar la navigare reala a utilizatorului. La terminarea trailerului Kodi
-        # reincarca directory-ul si reseteaza idle-ul, deci conditia veche
-        # (idle < 15s) stergea garda si pornea trailerul in bucla pe acelasi poster.
+        # Schimbarea listei (alt addon, alt folder, revenire dupa playback)
+        # NU mai re-armeaza garda: un titlu care a rulat o data nu se mai
+        # reporneste la simpla miscare si revenire cu mark. Garda e legata de
+        # identitatea TMDb in played_once.py, nu de Container.FolderPath.
         container_now = _info('Container.FolderPath')
         if container_now != last_container:
             last_container = container_now
-            if (not auto_pending and _user_input_recent()
-                    and time.time() - trailer_ended_at > 8):
-                fired_key = ''
-                fired_tmdb = ''
         # Daca trailerul auto-pornit tocmai s-a terminat/oprit, restaurez
         # focusul pe posterul de pe care a pornit (utilizatorul poate sta
         # acolo sau schimba manual cu sagetile).
         has_video = _cond('Player.HasVideo')
+        # Marcajul de redare unica se face DOAR cand redarea a pornit efectiv:
+        # daca livrarea esueaza, titlul ramane liber pentru o incercare ulterioara.
+        if pending_mark_rid and has_video:
+            _played.mark_played(pending_mark_rid)
+            _log('redare confirmata, titlu marcat: {}'.format(pending_mark_rid))
+            pending_mark_rid = ''
         if auto_pending and prev_has_video and not has_video:
             try:
                 if restore_focus_id:
@@ -1128,6 +1270,8 @@ def main():
                 _log('restaurare focus esuata: {}'.format(exc), xbmc.LOGWARNING)
             auto_pending = False
             trailer_ended_at = time.time()
+            # Redarea nu a mai pornit: eliberam calea pentru acest titlu.
+            pending_mark_rid = ''
             # Garda anti-repetare ramane pe itemul care tocmai a rulat: daca
             # utilizatorul nu se misca, trailerul NU se mai repornește.
         prev_has_video = has_video
@@ -1146,19 +1290,15 @@ def main():
                         and (not view
                              or _cond('Skin.HasSetting(View{}_DetailsAutoTrailer)'.format(view)))
                         and _is_movie_or_tv_item()):
-                    lib_key = (_info('Container.ListItem.UniqueId(tmdb)')
-                               or _info('Container.ListItem.FileNameAndPath'))
+                    lib_key = _dwell_key()
                     now = time.time()
                     if not lib_key:
                         current_key = ''
                     elif lib_key != current_key:
                         current_key = lib_key
                         since = now
-                        # Schimbare reala de selectie: la revenirea pe itemul
-                        # anterior trailerul are voie sa ruleze din nou.
-                        if _user_input_recent():
-                            fired_key = ''
-                            fired_tmdb = ''
+                        # Fara re-armare la revenire: played_once decide daca
+                        # acest titlu a avut deja redarea sa unica.
                     elif (lib_key != fired_key and now - since >= _delay_secs()
                           and now - last_blocked >= _COOLDOWN
                           and not _cond('Container.IsUpdating')):
@@ -1181,9 +1321,17 @@ def main():
                             if _snum <= 1:
                                 _log('sezonul 1 la marcare: nimic')
                                 continue
+                            _rid = _played.identity_key(
+                                tvshow_id or tmdb_id, 'tvshow', tvshow_id,
+                                _snum - 1, '', recap=True)
+                            if _played.already_played(_rid):
+                                _log('recap S{} deja redat o data ({}), sarit'.format(
+                                    _snum - 1, _rid))
+                                continue
                             _vid = _recap_video_id(
                                 tvshow_id or tmdb_id, _show_name_for_recap(), _snum)
                             if _vid:
+                                pending_mark_rid = _rid
                                 _fire_trailer(
                                     'https://www.youtube.com/watch?v={}'.format(_vid),
                                     tvshow_id or tmdb_id, tvshow_id, 'tvshow',
@@ -1195,8 +1343,10 @@ def main():
                         if ident.isdigit():
                             # acelasi titlu nu mai reporneste trailerul automat
                             # (lista are mai multe intrari pentru acelasi film)
-                            if ident != fired_tmdb:
+                            _rid = _played.identity_key(ident, dbtype, tvshow_id)
+                            if ident != fired_tmdb and not _played.already_played(_rid):
                                 fired_tmdb = ident
+                                pending_mark_rid = _rid
                                 _fire_trailer(
                                     _info('Container.ListItem.Trailer'),
                                     tmdb_id, tvshow_id, dbtype, season, episode)
@@ -1208,8 +1358,11 @@ def main():
                                      or _info('Container.ListItem.Label'))
                             year = _info('Container.ListItem.Year')
                             video_id, found_id = _tmdb_search_video(title, year, dbtype, content)
-                            if video_id and found_id != fired_tmdb:
+                            _rid = _played.identity_key(found_id, dbtype)
+                            if (video_id and found_id != fired_tmdb
+                                    and not _played.already_played(_rid)):
                                 fired_tmdb = found_id
+                                pending_mark_rid = _rid
                                 _log('trailer prin cautare TMDb: {!r} ({}) -> tmdb={} video={}'.format(
                                     title[:60], year, found_id, video_id))
                                 _fire_trailer(
@@ -1230,9 +1383,7 @@ def main():
             if not _is_movie_or_tv_item():
                 current_key = ''
                 continue
-            key = _info('Container.ListItem.UniqueId(tmdb)')
-            if not key:
-                key = _info('Container.ListItem.FileNameAndPath')
+            key = _dwell_key()
             if not key:
                 current_key = ''
                 continue
@@ -1240,12 +1391,8 @@ def main():
             if key != current_key:
                 current_key = key
                 since = now
-                # Garda ramane dupa revenirea din playback (stationar = o singura
-                # rulare), dar se re-armeaza la navigare reala, ca la revenirea
-                # pe posterul anterior trailerul sa poata rula din nou.
-                if _user_input_recent():
-                    fired_key = ''
-                    fired_tmdb = ''
+                # Nu mai re-armam la miscare/revenire: redarea unica e data de
+                # played_once pe identitatea TMDb, indiferent de addon/lista.
                 try:
                     home_win.clearProperty('AutoTrailerYouTube')
                 except Exception:
@@ -1274,6 +1421,11 @@ def main():
                 continue
             # nu porni trailerul cat timp lista focusata se mai incarca (art lipsa)
             if _cond('Container.IsUpdating'):
+                continue
+            # dupa ce trailerul auto-pornit s-a terminat/oprit si focusul a
+            # fost restaurat pe acelasi poster, nu repornim imediat (lista se
+            # poate reincarca putin; un al doilea RunScript ar porni in paralel)
+            if trailer_ended_at and time.time() - trailer_ended_at < 8.0:
                 continue
             tmdb_id = _info('Container.ListItem.UniqueId(tmdb)')
             dbtype = _info('Container.ListItem.DBType')
@@ -1335,13 +1487,21 @@ def main():
                     if _v.isdigit():
                         restore_pos = int(_v)
                         break
+            _rid = _played.identity_key(
+                (tvshow_id or tmdb_id) if season_num else tmdb_id,
+                'tvshow' if season_num else dbtype, tvshow_id,
+                season_num - 1 if season_num else '', '', recap=bool(season_num))
+            if _played.already_played(_rid):
+                _log('dwell atins dar {} a fost deja redat o data, sarit'.format(_rid))
+                continue
+            pending_mark_rid = _rid
             auto_pending = True
             _cmd = 'RunScript(script.beeflix.trailer,url=https://www.youtube.com/watch?v={},tmdbid={},dbtype={}'.format(
                 video_id, (tvshow_id or tmdb_id) if season_num else tmdb_id,
                 'tvshow' if season_num else dbtype)
             if season_num:
                 _cmd += ',tvshowid={},season={},recap=1'.format(tvshow_id, season_num - 1)
-            _cmd += ',bg=0)'
+            _cmd += ',bg=1,full=1)'
             xbmc.executebuiltin(_cmd)
         except Exception as exc:
             _log('eroare bucla auto-trailer: {}'.format(exc), xbmc.LOGWARNING)

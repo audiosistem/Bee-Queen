@@ -1122,7 +1122,7 @@ class tvshows:
                 if poster:
                     poster = [x for x in poster if x.get('lang') == 'en'][::-1] + [x for x in poster if x.get('lang') in ['00', '']][::-1]
                     poster = poster[0].get('url')
-                    if poster and self.hq_artwork_size:
+                    if poster and self.hq_artwork_size == 'true':
                         poster = poster.replace('/fanart/', '/preview/')
                     if not poster:
                         poster = '0'
@@ -1138,7 +1138,7 @@ class tvshows:
                 if fanart:
                     fanart = [x for x in fanart if x.get('lang') == 'en'][::-1] + [x for x in fanart if x.get('lang') in ['00', '']][::-1]
                     fanart = fanart[0].get('url')
-                    if fanart and self.hq_artwork_size:
+                    if fanart and self.hq_artwork_size == 'true':
                         fanart = fanart.replace('/fanart/', '/preview/')
                     if not fanart:
                         fanart = '0'
@@ -1151,7 +1151,7 @@ class tvshows:
                 if banner:
                     banner = [x for x in banner if x.get('lang') == 'en'][::-1] + [x for x in banner if x.get('lang') in ['00', '']][::-1]
                     banner = banner[0].get('url')
-                    if banner and self.hq_artwork_size:
+                    if banner and self.hq_artwork_size == 'true':
                         banner = banner.replace('/fanart/', '/preview/')
                     if not banner:
                         banner = '0'
@@ -1167,7 +1167,7 @@ class tvshows:
                 if clearlogo:
                     clearlogo = [x for x in clearlogo if x.get('lang') == 'en'][::-1] + [x for x in clearlogo if x.get('lang') in ['00', '']][::-1]
                     clearlogo = clearlogo[0].get('url')
-                    if clearlogo and self.hq_artwork_size:
+                    if clearlogo and self.hq_artwork_size == 'true':
                         clearlogo = clearlogo.replace('/fanart/', '/preview/')
                     if not clearlogo:
                         clearlogo = '0'
@@ -1183,7 +1183,7 @@ class tvshows:
                 if clearart:
                     clearart = [x for x in clearart if x.get('lang') == 'en'][::-1] + [x for x in clearart if x.get('lang') in ['00', '']][::-1]
                     clearart = clearart[0].get('url')
-                    if clearart and self.hq_artwork_size:
+                    if clearart and self.hq_artwork_size == 'true':
                         clearart = clearart.replace('/fanart/', '/preview/')
                     if not clearart:
                         clearart = '0'
@@ -1199,7 +1199,7 @@ class tvshows:
                 if landscape:
                     landscape = [x for x in landscape if x.get('lang') == 'en'][::-1] + [x for x in landscape if x.get('lang') in ['00', '']][::-1]
                     landscape = landscape[0].get('url')
-                    if landscape and self.hq_artwork_size:
+                    if landscape and self.hq_artwork_size == 'true':
                         landscape = landscape.replace('/fanart/', '/preview/')
                     if not landscape:
                         landscape = '0'

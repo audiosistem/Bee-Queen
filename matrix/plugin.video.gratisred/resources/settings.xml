@@ -198,6 +198,7 @@
         <setting id="provider.library" type="bool" label="provider.library (Uses Your Library)" default="false" />
         <setting id="provider.filepursuit" type="bool" label="provider.filepursuit (Needs API Key)" default="false" />
         <setting type="sep" />
+        <setting id="provider.acuanime" type="bool" label="provider.acuanime (Anime episodes)" default="true" />
         <setting id="provider.anihq" type="bool" label="provider.anihq (Anime episodes)" default="true" />
         <setting id="provider.anymovies_co" type="bool" label="provider.anymovies_co" default="true" />
         <setting id="provider.bluray7_com" type="bool" label="provider.bluray7_com" default="true" />

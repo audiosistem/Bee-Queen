@@ -23,6 +23,11 @@ import xbmcgui
 
 
 ADDON_PATH = xbmcaddon.Addon('plugin.video.samusxui').getAddonInfo('path')
+
+from resources.lib import garda as _garda
+
+if _garda.c1():
+    raise SystemExit
 _OPEN_PROPERTY = 'samusxui_custom_ui_open'
 _CLOSED_PROPERTY = 'samusxui_custom_ui_closed'
 _home = xbmcgui.Window(10000)

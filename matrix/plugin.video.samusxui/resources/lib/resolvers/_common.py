@@ -1,7 +1,8 @@
 import requests as _req
 
-THRAX_KEY = "6d11ea4b6c6acc9bd2fc4f91b6be3fc06ca5e4358e344d248e8bbcb64cedd0df"
-THRAX_HEADERS = {"X-Thrax-Key": THRAX_KEY}
+# Token de aparat (X-Thrax-Token), nu mai e cheia comună scrisă în cod.
+from resources.lib import thrax_auth
+THRAX_HEADERS = thrax_auth.headers()
 THRAX_BASE = "https://api.derzis.xyz"
 
 

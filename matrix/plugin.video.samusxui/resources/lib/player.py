@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from xml.sax.saxutils import escape as _xml_escape
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcplugin
 import xbmcaddon
@@ -38,6 +39,7 @@ from resources.lib.resolvers import vsembed as vsembed_resolver
 from resources.lib.resolvers import voyo as voyo_resolver
 from resources.lib.resolvers import pelispanda as pelispanda_resolver
 from resources.lib.resolvers import vidapi as vidapi_resolver
+from resources.lib.resolvers import hub as hub_resolver
 from resources.lib.tmdb_bridge import get_external_ids
 from resources.lib import dialogs
 from resources.lib.dialogs import enrich_source, sort_sources, show_source_dialog, run_resolving_dialog
@@ -715,10 +717,61 @@ _PROVIDER_NAMES = {
     '[TLX]':   'Tulnex',    '[VAP]':   'VidAPI',
     '[PDN]':   'Pixeldrain',   '[WBT]':   'Webtor',
     '[VYL]':   'Vyla',
+    # din hubul Thrax (/hub/sources)
+    '[MOVY]':  'Movy',         '[MNT]':   'MovieNight',   '[CSRC]':  'CineSrc',
+    '[VSME]':  'VidSrcMe',     '[RIVE]':  'RiveStream',   '[KISS]':  'KissAsia',
+    '[DIR]':   'Directe',      '[SWH]':   'StreamWish',
 }
 
 
-def _build_sources(results, prefixes, tmdb_title=None, tmdb_year=None, tmdb_original_title=None):
+def _dedupe(sources, seen):
+    """Scoate dublurile: același torrent (hash + fișier) sau același flux direct.
+
+    Mulți provideri se suprapun (Torrentio/TorrentsDB/YTS dau aceleași torrente,
+    TorrentsDB le dă și de mai multe ori, KissKH vine și din Vyla și din
+    Directe). Rămâne prima apariție, completată cu ce aduc dublurile (seederi,
+    trackere). `seen` se păstrează între loturi, pentru adăugarea din mers.
+    FileList nu se atinge: e torrent privat, cu freeleech și passkey propriu.
+    """
+    out = []
+    for s in sources:
+        if s.get('provider') == '[FLI]':
+            out.append(s)
+            continue
+        if s.get('is_torrent') and s.get('infoHash'):
+            key = 'H:' + s['infoHash'].lower()
+        elif s.get('url'):
+            key = 'U:' + s['url'].split('|')[0]
+        else:
+            out.append(s)
+            continue
+        prev = None
+        for p in seen.get(key, ()):
+            # Același torrent cu alt fișier (pachet de sezon cu indici diferiți
+            # între provideri): le păstrăm pe amândouă, nu ghicim care e corect.
+            if key[0] == 'H' and None not in (p.get('fileIdx'), s.get('fileIdx')) \
+                    and p.get('fileIdx') != s.get('fileIdx'):
+                continue
+            prev = p
+            break
+        if prev is None:
+            seen.setdefault(key, []).append(s)
+            out.append(s)
+            continue
+        if key[0] == 'H':
+            if (s.get('seeds') or 0) > (prev.get('seeds') or 0):
+                prev['seeds'] = s['seeds']
+            for k in ('size', 'file_size', 'fileName', 'torrent_file'):
+                if not prev.get(k) and s.get(k):
+                    prev[k] = s[k]
+            if s.get('trackers'):
+                prev['trackers'] = list(dict.fromkeys((prev.get('trackers') or []) + s['trackers']))
+        if s.get('subtitles') and not prev.get('subtitles'):
+            prev['subtitles'] = s['subtitles']
+    return out
+
+
+def _build_sources(results, prefixes, tmdb_title=None, tmdb_year=None, tmdb_original_title=None, seen=None):
     """Convert raw resolver results into a flat sources list."""
     sources = []
     for group, label_prefix in zip(results, prefixes):
@@ -918,7 +971,8 @@ def _build_sources(results, prefixes, tmdb_title=None, tmdb_year=None, tmdb_orig
                     'size':       size,
                     'direct':     True,
                 })
-        elif label_prefix in ('[FLX]', '[VXS]', '[V]', '[Z]', '[WSR]', '[VDR]', '[STF]', '[NBS]', '[FNS]', '[PLW]', '[YAS]', '[NHD]', '[VSE]', '[YFX]', '[VOYO]', '[SIMDB]', '[SOT]', '[MBX]', '[PPR]', '[CSU]', '[PCH]', '[TLX]'):
+        elif label_prefix in ('[FLX]', '[VXS]', '[V]', '[Z]', '[WSR]', '[VDR]', '[STF]', '[NBS]', '[FNS]', '[PLW]', '[YAS]', '[NHD]', '[VSE]', '[YFX]', '[VOYO]', '[SIMDB]', '[SOT]', '[MBX]', '[PPR]', '[CSU]', '[PCH]', '[TLX]',
+                              '[MOVY]', '[MNT]', '[CSRC]', '[VSME]', '[RIVE]', '[KISS]', '[DIR]', '[SWH]'):
             for src in group:
                 url = src.get('url')
                 if not url:
@@ -945,6 +999,8 @@ def _build_sources(results, prefixes, tmdb_title=None, tmdb_year=None, tmdb_orig
                     entry['_server_name'] = server_name
                 if src.get('subtitles'):
                     entry['subtitles'] = src['subtitles']
+                if src.get('mime'):
+                    entry['mime'] = src['mime']
                 sources.append(entry)
         elif label_prefix in ('[PSC]', '[PSM]'):
             for src in group:
@@ -1162,7 +1218,7 @@ def _build_sources(results, prefixes, tmdb_title=None, tmdb_year=None, tmdb_orig
                     'quality':    quality,
                     'direct':     direct,
                 })
-    return sources
+    return _dedupe(sources, {} if seen is None else seen)
 
 
 def _filter_by_quality(sources):
@@ -1479,7 +1535,12 @@ def _wait_for_resolvers(threads, budget=None, results=None):
             break
         individual = getattr(t, '_resolver_timeout', None)
         wait = min(individual, remaining) if individual is not None else remaining
-        t.join(wait)
+        gata = getattr(t, '_gata', None)
+        if gata is not None:
+            # Hubul: nu așteptăm să termine toți providerii, doar „destul".
+            gata.wait(wait)
+        else:
+            t.join(wait)
 
     # Actualizează sănătatea providerilor după join
     if results is not None:
@@ -2025,6 +2086,10 @@ def _resolve_source(handle, selected, li, item_data, dlg, history_meta=None, res
                 li.setPath(url)
     else:
         StreamInfo.parse(url).apply(li)
+        if selected.get('mime'):
+            # Tipul declarat de sursă (HLS cu extensie .txt): Kodi nu-l mai ghicește.
+            li.setMimeType(selected['mime'])
+            li.setContentLookup(False)
 
     # Keep dialog visible until fullscreen video is active — covers Kodi's VideoPlayer loading spinner.
     # Exit as soon as AV actually starts (onAVStarted) so we don't block subsequent plugin invocations
@@ -2128,8 +2193,16 @@ def play_movie(handle, tmdb_id, force_dialog=False):
     if sources:
         xbmc.log(f'[Samus] Cache surse film: {len(sources)} pentru tmdb_id={tmdb_id}', xbmc.LOGINFO)
     else:
-        results = [None] * 50
+        results = [None] * (hub_resolver.SLOT_BAZA + 20)
         threads = []
+        # Hubul Thrax aduce Vidlove, VSEmbed și Vyla, deci acelea nu se mai
+        # cer separat cât timp e pornit.
+        _hub = addon.getSetting('use_hub') != 'false'
+        if _hub:
+            threads.append(threaded_resolver(
+                hub_resolver.get_sources,
+                (tmdb_id, 'movie', results, None, None, title or '', year, imdb_id or ''),
+                results, hub_resolver.SLOT_BAZA))
 
         if addon.getSettingBool('use_torrentio') and imdb_id:
             threads.append(threaded_resolver(torrentio.get_movie_sources, (imdb_id,), results, 4))
@@ -2143,23 +2216,24 @@ def play_movie(handle, tmdb_id, force_dialog=False):
             threads.append(threaded_resolver(flixer.get_sources, (tmdb_id, 'movie'), results, 12))
         if addon.getSettingBool('use_hdhub') and imdb_id:
             threads.append(threaded_resolver(hdhub.get_sources, (imdb_id, 'movie'), results, 14))
-        if addon.getSettingBool('use_vidlove'):
+        if addon.getSettingBool('use_vidlove') and not _hub:
             threads.append(threaded_resolver(vidlove_resolver.get_sources, (tmdb_id, 'movie'), results, 17, timeout=_RT['vidlove']))
         if addon.getSettingBool('use_moviesapi'):
             threads.append(threaded_resolver(moviesapi_resolver.get_sources, (tmdb_id, 'movie'), results, 18, timeout=_RT['moviesapi']))
         if addon.getSettingBool('use_primesrcme'):
             threads.append(threaded_resolver(primesrcme_resolver.get_sources, (tmdb_id, 'movie'), results, 25))
-        if addon.getSettingBool('use_vsembed'):
+        if addon.getSettingBool('use_vsembed') and not _hub:
             threads.append(threaded_resolver(vsembed_resolver.get_sources, (tmdb_id, 'movie'), results, 28, timeout=_RT['vsembed']))
         if addon.getSettingBool('use_voyo'):
             threads.append(threaded_resolver(voyo_resolver.get_sources, (tmdb_id, 'movie', title, year, original_title), results, 29, timeout=_RT['voyo']))
         if addon.getSetting('use_pelispanda') != 'false':
             threads.append(threaded_resolver(pelispanda_resolver.get_sources, (tmdb_id, 'movie', title, year, None, None, original_title), results, 33))
-        if addon.getSettingBool('use_velaflow') and imdb_id:
+        # Velaflow dă exact lista Torrentio: doar rezervă când Torrentio e oprit.
+        if addon.getSettingBool('use_velaflow') and imdb_id and not addon.getSettingBool('use_torrentio'):
             threads.append(threaded_resolver(velaflow_resolver.get_movie_sources, (imdb_id,), results, 39))
         if addon.getSettingBool('use_filelist') and imdb_id:
             threads.append(threaded_resolver(filelist_resolver.get_movie_sources, (imdb_id,), results, 40))
-        if addon.getSettingBool('use_vidapi'):
+        if addon.getSettingBool('use_vidapi') and not _hub:
             threads.append(threaded_resolver(vidapi_resolver.get_sources, (tmdb_id, 'movie'), results, 43))
         if addon.getSettingBool('use_webtor') and imdb_id:
             threads.append(threaded_resolver(webtor_resolver.get_sources, (imdb_id, 'movie'), results, 45))
@@ -2171,13 +2245,15 @@ def play_movie(handle, tmdb_id, force_dialog=False):
         # ar apărea sub eticheta altcuiva — exact bug-ul de la Voyo.
         if addon.getSettingBool('use_yts') and imdb_id:
             threads.append(threaded_resolver(yts_resolver.get_sources, (imdb_id, 'movie'), results, 48))
-        if addon.getSettingBool('use_vyla'):
+        if addon.getSettingBool('use_vyla') and not _hub:
             threads.append(threaded_resolver(vyla_resolver.get_sources, (tmdb_id, 'movie'), results, 49, timeout=_RT['vyla']))
         # Wait briefly so the fastest resolvers (THX, vidzee, primesrc) can finish first
         _wait_for_resolvers(threads, budget=1.5, results=results)
 
         prefixes = ['[V]', '[ES]', '[Z]', '[2E]', '[TIO]', '[TDB]', '[MF]', '[CMT]', '[PFX]', '[UDX]', '[THX]', '[PSC]', '[FLX]', '[VXS]', '[HDB]', '[WSR]', '[VDR]', '[VDL]', '[MAP]', '[FNS]', '[PLW]', '[FHD]', '[HHD]', '[YAS]', '[NHD]', '[PSM]', '[VDL]', '[VDY]', '[VSE]', '[VOYO]', '[MEB]', '[VBT]', '[MAPI]', '[PPD]', '[SIMDB]', '[SOT]', '[MBX]', '[PPR]', '[CSU]', '[VLF]', '[FLI]', '[PCH]', '[TLX]', '[VAP]', '[PDN]', '[WBT]', '[PMV]', '[PGP]', '[YTS]', '[VYL]']
+        prefixes += hub_resolver.prefixe_sloturi()
         _processed = set()
+        _seen = {}
 
         def _drain_new():
             """Drain unprocessed resolver results; return (new_sources, all_done)."""
@@ -2186,7 +2262,7 @@ def play_movie(handle, tmdb_id, force_dialog=False):
                 if i in _processed or r is None:
                     continue
                 _processed.add(i)
-                batch = _build_sources([r], [prefixes[i]], tmdb_title=title, tmdb_year=year, tmdb_original_title=english_title)
+                batch = _build_sources([r], [prefixes[i]], tmdb_title=title, tmdb_year=year, tmdb_original_title=english_title, seen=_seen)
                 for s in batch:
                     enrich_source(s)
                 new_srcs.extend(batch)
@@ -2492,8 +2568,20 @@ def _fetch_tv_sources(tv_id, imdb_id, season, episode, details):
     else:
         en_data = get_english_title(tv_id, 'tv')
         english_show_name = en_data.get('name') or original_name or details.get('name', '')
-    results = [None] * 47
+    results = [None] * (hub_resolver.SLOT_BAZA + 20)
     threads = []
+    # Hubul Thrax aduce Vidlove, VSEmbed și Vyla, deci acelea nu se mai cer
+    # separat cât timp e pornit.
+    _hub = addon.getSetting('use_hub') != 'false'
+    if _hub:
+        _gata = threading.Event()
+        _t = threaded_resolver(
+            hub_resolver.get_sources,
+            (tv_id, 'tv', results, season, episode, details.get('name', ''), None,
+             imdb_id or '', _gata),
+            results, hub_resolver.SLOT_BAZA)
+        _t._gata = _gata
+        threads.append(_t)
     if addon.getSettingBool('use_torrentio') and imdb_id:
         threads.append(threaded_resolver(torrentio.get_tv_sources, (imdb_id, season, episode), results, 4))
     if addon.getSettingBool('use_torrentdb') and imdb_id:
@@ -2506,28 +2594,32 @@ def _fetch_tv_sources(tv_id, imdb_id, season, episode, details):
         threads.append(threaded_resolver(flixer.get_sources, (tv_id, 'tv', season, episode), results, 12))
     if addon.getSettingBool('use_hdhub') and imdb_id:
         threads.append(threaded_resolver(hdhub.get_sources, (imdb_id, 'tv', season, episode), results, 14))
-    if addon.getSettingBool('use_vidlove'):
+    if addon.getSettingBool('use_vidlove') and not _hub:
         threads.append(threaded_resolver(vidlove_resolver.get_sources, (tv_id, 'tv', season, episode), results, 17, timeout=_RT['vidlove']))
     if addon.getSettingBool('use_moviesapi'):
         threads.append(threaded_resolver(moviesapi_resolver.get_sources, (tv_id, 'tv', season, episode), results, 18, timeout=_RT['moviesapi']))
     if addon.getSettingBool('use_primesrcme'):
         threads.append(threaded_resolver(primesrcme_resolver.get_sources, (tv_id, 'tv', season, episode), results, 25))
-    if addon.getSettingBool('use_vsembed'):
+    if addon.getSettingBool('use_vsembed') and not _hub:
         threads.append(threaded_resolver(vsembed_resolver.get_sources, (tv_id, 'tv', season, episode), results, 28, timeout=_RT['vsembed']))
     if addon.getSetting('use_pelispanda') != 'false':
         threads.append(threaded_resolver(pelispanda_resolver.get_sources, (tv_id, 'tv', details.get('name', ''), None, season, episode, original_name), results, 33))
-    if addon.getSettingBool('use_velaflow') and imdb_id:
+    # Velaflow dă exact lista Torrentio: doar rezervă când Torrentio e oprit.
+    if addon.getSettingBool('use_velaflow') and imdb_id and not addon.getSettingBool('use_torrentio'):
         threads.append(threaded_resolver(velaflow_resolver.get_tv_sources, (imdb_id, season, episode), results, 39))
     if addon.getSettingBool('use_filelist') and imdb_id:
         threads.append(threaded_resolver(filelist_resolver.get_tv_sources, (imdb_id, season, episode), results, 40))
-    if addon.getSettingBool('use_vidapi'):
+    if addon.getSettingBool('use_vidapi') and not _hub:
         threads.append(threaded_resolver(vidapi_resolver.get_sources, (tv_id, 'tv', season, episode), results, 43))
     if addon.getSettingBool('use_webtor') and imdb_id:
         threads.append(threaded_resolver(webtor_resolver.get_sources, (imdb_id, 'tv', season, episode), results, 44))
-    if addon.getSettingBool('use_vyla'):
+    if addon.getSettingBool('use_vyla') and not _hub:
         threads.append(threaded_resolver(vyla_resolver.get_sources, (tv_id, 'tv', season, episode), results, 46, timeout=_RT['vyla']))
     _wait_for_resolvers(threads, results=results)
     prefixes = ['[V]', '[ES]', '[Z]', '[2E]', '[TIO]', '[TDB]', '[MF]', '[CMT]', '[PFX]', '[UDX]', '[THX]', '[PSC]', '[FLX]', '[VXS]', '[HDB]', '[WSR]', '[VDR]', '[VDL]', '[MAP]', '[FNS]', '[PLW]', '[FHD]', '[HHD]', '[YAS]', '[NHD]', '[PSM]', '[VDL]', '[VDY]', '[VSE]', '[YFX]', '[MEB]', '[VBT]', '[MAPI]', '[PPD]', '[SIMDB]', '[SOT]', '[MBX]', '[PPR]', '[CSU]', '[VLF]', '[FLI]', '[PCH]', '[TLX]', '[VAP]', '[WBT]', '[PGP]', '[VYL]']
+    # Sloturile hubului încep la SLOT_BAZA; lista de sus are doar 47.
+    prefixes = (prefixes + [None] * hub_resolver.SLOT_BAZA)[:hub_resolver.SLOT_BAZA]
+    prefixes += hub_resolver.prefixe_sloturi()
     show_label = f"{details.get('name', '')} S{season:02d}E{episode:02d}"
     english_show_label = f"{english_show_name} S{season:02d}E{episode:02d}"
     sources = _build_sources(results, prefixes, tmdb_title=show_label, tmdb_original_title=english_show_label)
@@ -3034,6 +3126,7 @@ def play_tv_episode(handle, tv_id, season, episode, preferred_provider=None, for
                             ('tv_id',   str(tv_id)),
                             ('season',  str(next_s)),
                             ('episode', str(next_e)),
+                            ('g',       _garda.semn('play_episode', tv_id)),
                         ]
                         if preferred:
                             kv.append(('preferred_provider', preferred))

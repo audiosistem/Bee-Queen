@@ -14,7 +14,8 @@ _HEADERS = {
     'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
 }
 
-_QUALITY_ORDER = ('1080p', '720p', 'hd', 'full', 'sd', 'low', 'lowest', 'mobile')
+# ok.ru: ultra = 2160p, quad = 1440p, full = 1080p, hd = 720p
+_QUALITY_ORDER = ('ultra', 'quad', '1080p', 'full', '720p', 'hd', 'sd', 'low', 'lowest', 'mobile')
 
 
 def _video_id(url):
@@ -31,8 +32,33 @@ def _best_video_url(videos):
     return next(iter(by_name.values()), None) if by_name else None
 
 
+def _prin_server(url):
+    """Serverul rezolvă prin releul de pe VPS (oct 2026): adresa nu cere antete,
+    iar ok.ru nu mai plafonează IP-ul din România la ~2 Mbit/s. Linkurile luate
+    direct de aici sunt legate de User-Agent, pe care Kodi nu-l trimite."""
+    try:
+        from resources.lib.resolvers._common import THRAX_BASE, THRAX_HEADERS
+        r = requests.get(f'{THRAX_BASE}/okru/resolve', params={'url': url},
+                         headers=THRAX_HEADERS, timeout=20)
+        r.raise_for_status()
+        d = r.json()
+    except Exception as e:
+        xbmc.log(f'{_LABEL} server: {e}', xbmc.LOGWARNING)
+        return None
+    if not d.get('url'):
+        return None
+    flux = d['url']
+    if d.get('referer'):                     # rezolvat local pe server: trimitem și antetele
+        flux += f"|Referer={d['referer']}&User-Agent={requests.utils.quote(_UA)}"
+    xbmc.log(f"{_LABEL} prin server ({d.get('via', 'local')}): {flux[:80]}", xbmc.LOGINFO)
+    return {'url': flux, 'video_id': _video_id(url), 'subtitles': d.get('subtitles') or []}
+
+
 def resolve(url):
     """Returnează {'url': stream_url, 'subtitles': [sub_url, ...]} sau None."""
+    prin_server = _prin_server(url)
+    if prin_server:
+        return prin_server
     video_id = _video_id(url)
     if not video_id:
         xbmc.log(f'{_LABEL} Nu am putut extrage video_id din {url}', xbmc.LOGWARNING)
@@ -55,7 +81,9 @@ def resolve(url):
 
     try:
         opts = json.loads(m.group(1).replace('&quot;', '"').replace('&amp;', '&'))
-        metadata = json.loads(opts['flashvars']['metadata'])
+        metadata = opts['flashvars']['metadata']
+        if isinstance(metadata, str):          # din oct 2026 vine deja ca obiect
+            metadata = json.loads(metadata)
     except Exception as e:
         xbmc.log(f'{_LABEL} Eroare parsare metadata: {e}', xbmc.LOGWARNING)
         return None
@@ -80,4 +108,5 @@ def resolve(url):
             })
 
     xbmc.log(f'{_LABEL} {video_id}: stream OK, {len(subtitles)} subtitrări', xbmc.LOGINFO)
+    stream_url += f'|User-Agent={requests.utils.quote(_UA)}&Referer=https://ok.ru/'
     return {'url': stream_url, 'video_id': video_id, 'subtitles': subtitles}

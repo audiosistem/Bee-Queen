@@ -115,6 +115,15 @@ def enrich_source(source):
 
 _PROVIDER_ORDER = {
     '[THX]': 0,   # Thrax — rapid, fiabil
+    '[SWH]': 0,   # biblioteca proprie StreamWish (hub) — 1080p original
+    '[MOVY]': 2,  # Movy (hub) — 4K, multe servere
+    '[MBX]': 2,   # MovieBox (hub) — DASH 1080p, dublaje, subtitrări
+    '[RIVE]': 2,  # RiveStream (hub)
+    '[DIR]': 3,   # Directe (hub)
+    '[MNT]': 3,   # MovieNight (hub)
+    '[KISS]': 3,  # KissAsia (hub)
+    '[CSRC]': 4,  # CineSrc (hub)
+    '[VSME]': 4,  # VidSrcMe (hub)
     '[VOYO]': 1,  # Voyo — sursă oficială, fără linkuri moarte (cere abonament)
     '[PSM]': 1,   # PrimeSrc.me — rapid, info calitate
     '[HDB]': 2,   # HDHub

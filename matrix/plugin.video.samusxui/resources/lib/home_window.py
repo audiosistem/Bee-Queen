@@ -4,6 +4,7 @@ import datetime
 import threading
 import urllib.parse
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcaddon
 
@@ -659,6 +660,8 @@ class HomeWindow(xbmcgui.WindowXML):
                 pass
         # Genres stay visible whenever section supports them — hiding them loses keyboard focus
         genres_visible = self._section in ('movie', 'tv', 'favorites', 'continue', 'trakt', 'discover')
+        if self._section in ('movie', 'tv', 'discover') and tmdb.server_indisponibil:
+            genres_visible = False
         for cid in (_ID_GENRE_BG, _ID_GENRES):
             try:
                 self.getControl(cid).setVisible(genres_visible)
@@ -703,6 +706,11 @@ class HomeWindow(xbmcgui.WindowXML):
         return list(_GENRES_TV if self._section == 'tv' else _GENRES_MOVIE)
 
     def _update_filter_btn(self):
+        if self._section in ('movie', 'tv', 'discover') and tmdb.server_indisponibil:
+            # Ultima cerere a eșuat: nu-l arătăm nici cât se încarcă, altfel
+            # clipește la fiecare schimbare de secțiune înainte de a fi ascuns.
+            self.setProperty('sort.label', '')
+            return
         if self._section == 'discover':
             # Aici butonul comută tipul de conținut: eticheta e aceeași, dar
             # /discover se interoghează separat pentru filme și seriale.
@@ -755,6 +763,11 @@ class HomeWindow(xbmcgui.WindowXML):
                     msg = 'Nu s-a putut încărca conținut de la Trakt.'
             else:
                 msg = self._EMPTY_MESSAGES.get(self._section, '')
+            # Serverul nu răspunde (rețea, 503): fereastră curată, fără mesaj,
+            # buton de filtru sau bară de filtre — nu e un filtru fără rezultate.
+            offline = self._section in ('movie', 'tv', 'discover') and tmdb.server_indisponibil
+            if offline:
+                msg = ''
             try:
                 self.getControl(_ID_EMPTY_MSG).setLabel(msg)
             except Exception:
@@ -776,8 +789,21 @@ class HomeWindow(xbmcgui.WindowXML):
                 xbmc.sleep(600)
                 if not self._items and self._section == section_snap:
                     self.setProperty('empty_icon', icon_path)
-            self._tasks.start(_show_empty_icon, name='home-empty-icon')
+            if not offline:
+                self._tasks.start(_show_empty_icon, name='home-empty-icon')
             self._set_content_visible(False)
+            if offline:
+                self.setProperty('sort.label', '')
+                for cid in (_ID_GENRE_BG, _ID_GENRES):
+                    try:
+                        self.getControl(cid).setVisible(False)
+                    except Exception:
+                        pass
+                try:
+                    self.setFocusId(_ID_SIDEBAR)
+                except Exception:
+                    pass
+                return
             try:
                 # Dacă utilizatorul parcurge bara de filtre, nu-i smulgem focusul:
                 # un filtru gol (ex. Watchlist Trakt fără titluri) l-ar arunca în
@@ -1644,7 +1670,7 @@ class HomeWindow(xbmcgui.WindowXML):
             title = m.get('title') or m.get('name', '')
             xbmc.executebuiltin(
                 f'PlayMedia(plugin://plugin.video.samusxui'
-                f'?action=play_asa'
+                f'?action=play_asa&g={_garda.semn("play_asa", tmdb_id)}'
                 f'&asa_id={urllib.parse.quote(str(tmdb_id), safe="")}'
                 f'&title={urllib.parse.quote(title, safe="")})')
             return
@@ -1655,14 +1681,14 @@ class HomeWindow(xbmcgui.WindowXML):
                 if season is not None and episode is not None:
                     xbmc.executebuiltin(
                         f'PlayMedia(plugin://plugin.video.samusxui'
-                        f'?action=play_episode&tv_id={tmdb_id}'
+                        f'?action=play_episode&tv_id={tmdb_id}&g={_garda.semn("play_episode", tmdb_id)}'
                         f'&season={season}&episode={episode})')
                     return
             self._open_seasons(tmdb_id)
         else:
             xbmc.executebuiltin(
                 f'PlayMedia(plugin://plugin.video.samusxui'
-                f'?action=play_movie&tmdb_id={tmdb_id})')
+                f'?action=play_movie&tmdb_id={tmdb_id}&g={_garda.semn("play_movie", tmdb_id)})')
 
     def _open_seasons(self, tmdb_id):
         from .seasons_window import SeasonsWindow
@@ -1687,7 +1713,7 @@ class HomeWindow(xbmcgui.WindowXML):
             title = m.get('title') or m.get('name', '')
             xbmc.executebuiltin(
                 f'PlayMedia(plugin://plugin.video.samusxui'
-                f'?action=play_asa'
+                f'?action=play_asa&g={_garda.semn("play_asa", tmdb_id)}'
                 f'&asa_id={urllib.parse.quote(str(tmdb_id), safe="")}'
                 f'&title={urllib.parse.quote(title, safe="")})')
             return
@@ -1698,14 +1724,14 @@ class HomeWindow(xbmcgui.WindowXML):
                 if season is not None and episode is not None:
                     xbmc.executebuiltin(
                         f'PlayMedia(plugin://plugin.video.samusxui'
-                        f'?action=play_episode&tv_id={tmdb_id}'
+                        f'?action=play_episode&tv_id={tmdb_id}&g={_garda.semn("play_episode", tmdb_id)}'
                         f'&season={season}&episode={episode}&show_sources=1)')
                     return
             self._open_seasons(tmdb_id)
         else:
             xbmc.executebuiltin(
                 f'PlayMedia(plugin://plugin.video.samusxui'
-                f'?action=play_movie&tmdb_id={tmdb_id}&show_sources=1)')
+                f'?action=play_movie&tmdb_id={tmdb_id}&g={_garda.semn("play_movie", tmdb_id)}&show_sources=1)')
 
     def _show_details(self):
         m = self._current_item()
@@ -1716,7 +1742,7 @@ class HomeWindow(xbmcgui.WindowXML):
             self._section if self._section in ('movie', 'tv') else 'movie')
         xbmc.executebuiltin(
             f'RunPlugin(plugin://plugin.video.samusxui'
-            f'?action=show_info&tmdb_id={tmdb_id}&media_type={media})')
+            f'?action=show_info&tmdb_id={tmdb_id}&g={_garda.semn("show_info", tmdb_id)}&media_type={media})')
 
     def _cycle_filter(self):
         if self._section == 'discover':

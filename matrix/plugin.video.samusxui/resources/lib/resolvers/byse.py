@@ -2,7 +2,7 @@
 
 Tokenurile SprintCDN sunt legate de IP și User-Agent, deci rezolvarea trebuie
 făcută pe același device care redă. Folosim primitivele ResolveURL pentru
-ECDSA, PoW și AES-GCM, dar nu pluginul Byse upstream: acesta folosește contextul
+PoW și AES-GCM (ECDSA din ResolveURL sau pycryptodome), dar nu pluginul Byse upstream: acesta folosește contextul
 HTTP vechi și profilul public TX6s/Chrome 137, detectat acum de anti-bot.
 """
 import json
@@ -18,8 +18,12 @@ import requests
 import xbmcaddon
 import xbmcvfs
 from resolveurl.lib import helpers
-from resolveurl.lib.ecdsa import SigningKey, NIST256p
-from resolveurl.plugins.byse import ByseResolver
+try:
+    # Alte distribuții ResolveURL (ex. „5.2.197” din builduri) diferă de cea oficială;
+    # dacă lipsește pluginul, pică doar sursa Byse, nu tot addonul la import.
+    from resolveurl.plugins.byse import ByseResolver
+except ImportError:
+    ByseResolver = None
 
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -85,10 +89,35 @@ def _hash(value):
     return _b64(sha256(str(value).encode("ascii")).digest())
 
 
+def _semneaza_p256(mesaj):
+    """Cheie P-256 nouă + semnătură ECDSA/SHA-256; întoarce (x||y pe 64, r||s pe 64).
+
+    Importurile sunt aici, nu la începutul fișierului: o bibliotecă lipsă strică
+    doar sursa Byse, nu tot addonul. Pe Android, script.module.pycryptodome se
+    numește „Cryptodome”; „Crypto” există doar pe unele sisteme; ResolveURL
+    5.2.212 are din nou lib.ecdsa, versiunile 5.2.197 nu.
+    """
+    try:
+        from resolveurl.lib.ecdsa import SigningKey, NIST256p
+        key = SigningKey.generate(curve=NIST256p, hashfunc=sha256)
+        return key.verifying_key.to_string(), key.sign(mesaj, hashfunc=sha256)
+    except ImportError:
+        pass
+    try:
+        from Cryptodome.Hash import SHA256
+        from Cryptodome.PublicKey import ECC
+        from Cryptodome.Signature import DSS
+    except ImportError:
+        from Crypto.Hash import SHA256
+        from Crypto.PublicKey import ECC
+        from Crypto.Signature import DSS
+    key = ECC.generate(curve="P-256")
+    public = int(key.pointQ.x).to_bytes(32, "big") + int(key.pointQ.y).to_bytes(32, "big")
+    return public, DSS.new(key, "fips-186-3").sign(SHA256.new(mesaj))
+
+
 def _attestation(challenge):
-    key = SigningKey.generate(curve=NIST256p, hashfunc=sha256)
-    public = key.verifying_key.to_string()
-    signature = key.sign(challenge["nonce"].encode(), hashfunc=sha256)
+    public, signature = _semneaza_p256(challenge["nonce"].encode())
     return {
         "viewer_id": "", "device_id": "",
         "challenge_id": challenge["challenge_id"],
@@ -271,6 +300,8 @@ def resolve(embed_url):
         headers=headers, json={"fingerprint": fingerprint}, timeout=15,
     ), "captcha")
 
+    if ByseResolver is None:
+        raise RuntimeError("Byse: ResolveURL instalat nu are plugins.byse")
     pow_resolver = ByseResolver()
     difficulty = int(captcha["pow_difficulty"])
     try:

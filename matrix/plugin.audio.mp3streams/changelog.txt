@@ -1,3 +1,13 @@
+2026.12.17
+- artist listings (All Artists, search artists, favourite artists) set container content to artists and row type to artist
+- album listings (artist albums, top/new albums, search albums, compilations, favourite albums) set container content to albums and row type to album
+- song listings (album tracks, search songs, favourite songs) set container content to songs and row type to song
+- a song's picture is the album cover, set on thumb and album.thumb; search songs have no cover, so the row and playback art use the add-on icon instead of a blank thumb
+- menus, genres, and charts stay untyped
+- files/addons content is still avoided, so Estuary WideList row icons on menus are unchanged
+- artist, album, and compilation lists offer Next page only when the following page contains entries
+- compilation Next page sets the next page number, so page 2 is followed by page 3
+
 2026.08.24
 - year-less album folder fallbacks (Artist/Album when the listing is Album (1994)) now run the ID3 check
 - reject that fallback only when the file has a date year that disagrees with the listing; missing tags still play so pre-2026.08.19 downloads keep working

@@ -36,6 +36,10 @@ class StreamInfo:
     def is_hls(self):
         return '.m3u8' in self.url.lower()
 
+    @property
+    def is_dash(self):
+        return urllib.parse.urlsplit(self.url).path.lower().endswith('.mpd')
+
     def kodi_value(self):
         return self.url + (('|' + self.raw_headers) if self.raw_headers else '')
 
@@ -45,6 +49,17 @@ class StreamInfo:
             list_item.setContentLookup(False)
             list_item.setProperty('inputstream', 'inputstream.adaptive')
             list_item.setProperty('inputstream.adaptive.manifest_type', 'hls')
+            if self.raw_headers:
+                list_item.setProperty('inputstream.adaptive.stream_headers', self.raw_headers)
+                list_item.setProperty('inputstream.adaptive.manifest_headers', self.raw_headers)
+            list_item.setPath(self.url)
+        elif self.is_dash:
+            # Antetele (Cookie-ul MovieBox) trebuie și pe segmente, nu doar pe
+            # manifest: fără ele CDN-ul dă 403.
+            list_item.setMimeType('application/dash+xml')
+            list_item.setContentLookup(False)
+            list_item.setProperty('inputstream', 'inputstream.adaptive')
+            list_item.setProperty('inputstream.adaptive.manifest_type', 'mpd')
             if self.raw_headers:
                 list_item.setProperty('inputstream.adaptive.stream_headers', self.raw_headers)
                 list_item.setProperty('inputstream.adaptive.manifest_headers', self.raw_headers)

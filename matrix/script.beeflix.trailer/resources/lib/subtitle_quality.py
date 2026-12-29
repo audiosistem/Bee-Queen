@@ -106,12 +106,28 @@ _CONTRACTIONS = [
      'nu m-aș plictisi mai mult nici dacă aș încerca'),
     (r'\bașteptându-mă să\b', 'să'),
     (r'\bnu trebuie să întrebi\b', 'nu întreba'),
+    (r'\bnu are\b', 'n-are'),
+    (r'\bnu ai\b', 'n-ai'),
+    (r'\bnu a fost\b', 'n-a fost'),
+    (r'\bnu vor\b', 'n-or'),
+    (r'\bnu există\b', 'nu-i'),
+    (r'\bîntr-un moment în care\b', 'când'),
+    (r'\b(tu)(ești)\b', r'\1 \2'),
 ]
 
 # Cuvinte cu valoare scazuta, eliminate doar cand cadrul depaseste CPS-ul.
 _LOW_VALUE = ('acolo', 'aici', 'acum', 'chiar', 'foarte', 'puțin', 'exact',
               'totuși', 'practic', 'vezi', 'adică', 'pur', 'simplu',
-              'într-adevăr', 'această', 'acesta', 'acea', 'deci')
+              'într-adevăr', 'această', 'acesta', 'acea', 'deci', 'prea',
+              'cam', 'parcă', 'cumva', 'oricum', 'oarecum', 'oare', 'deja',
+              'destul', 'atât')
+
+_LEADING_FILLERS = (
+    r'^\s*(?:oh|hei|păi|deci|uite|ascultă|auzi|știi|ei bine|ei|wow|whoa|uh|um|hm|mda)[,!.\s]+',
+)
+_SENTENCE_STARTERS = set('''în iar dar și sau că să pentru cu din la pe un o acest această acesta aceasta
+apoi după când dacă ce cum el ea ei ele noi voi tu eu asta totuși deci atunci aici acolo
+când încă doar mai foarte'''.split())
 
 _FORMAL_RE = re.compile(
     r'\b(?:sir|ma\'?am|madam|mister|mr\.|mrs\.|ms\.|doctor|officer|detective|'
@@ -282,6 +298,206 @@ def _is_rolling_asr(source_vtt):
     return bool(re.search(r'<\d{1,2}:\d{2}:\d{2}[.,]\d{1,3}>', str(source_vtt or '')))
 
 
+# --- Etichete de vorbitor („MAN:”, „Woman:”, „John:”, „NARRATOR:”) ---
+_ROLE_LABELS = set('''man woman men women male female narrator voice guy girl boy host speaker
+interviewer reporter anchor announcer presenter guest doctor officer detective agent cop judge
+lawyer teacher mom dad mother father kid child teen dude boss captain sergeant soldier nurse
+driver waiter waitress barman bartender operator dispatcher pilot
+barbat barbati femeie femei voce tip tipa baiat baieti fata fete copil copii domn doamna
+doctor ofiter detectiv agent reporter prezentator gazda invitat mama tata'''.split())
+_LABEL_STOP = set('''the a an this that it he she they we you i well so but and look listen wait
+okay ok yes no stop help please hey oh now here there what why how when where who because if
+just one two all some every my your his her their our there's that's what's here's let's
+don't can't won't i'm you're we're they're it's'''.split())
+
+
+def _label_ok(label, has_rest):
+    lab = re.sub(r'\([^)]*\)', ' ', str(label or ''))
+    lab = re.sub(r'\s+', ' ', lab).strip(" .'-–—")
+    if not lab or len(lab) > 28:
+        return False
+    low = lab.lower()
+    if low in _ROLE_LABELS:
+        return True
+    if lab.isupper() and len(lab) >= 2 and re.search(r'[A-ZĂÂÎȘȚ]', lab):
+        return True
+    words = lab.split()
+    if 1 <= len(words) <= 2 and all(w[:1].isupper() and w[1:].islower() for w in words):
+        if low in _LABEL_STOP:
+            return False
+        return True
+    return False
+
+
+def _strip_speaker_labels(text):
+    """Scoate etichetele de vorbitor („MAN: ...”, „John: ...”, „[MAN] ...”, „>> ...”)."""
+    out = str(text or '').replace('\u200b', '').strip()
+    for _ in range(4):
+        prev = out
+        out = re.sub(r'^(?:>>+|>{1,2})\s*', '', out)
+        # eticheta intre paranteze, fara doua puncte: [MAN] text / (V.O.) text
+        m = re.match(r'^(?:[-–—]\s*)?[\[\(]\s*([^\]\)]{1,30})\s*[\]\)]\s*:?\s*(.+)$', out)
+        if m and _label_ok(m.group(1), True):
+            out = m.group(2).strip()
+            continue
+        # eticheta urmata de doua puncte: "MAN: ...", "John: ...", "MAN (V.O.): ..."
+        m = re.match(r'^(?:[-–—]\s*)?([^:]{1,32}?)\s*:\s*(.*)$', out)
+        if m and _label_ok(m.group(1), bool(m.group(2).strip())):
+            out = m.group(2).strip()
+            continue
+        if out == prev:
+            break
+    return out
+
+
+def _ends_punct(text):
+    return bool(re.search(r'[.!?…,;:]["\u201d\u2019»)\]]*$', str(text or '').rstrip()))
+
+
+def _ends_sentence(text):
+    return bool(re.search(r'[.!?…]["\u201d\u2019»)\]]*$', str(text or '').rstrip()))
+
+
+def _with_punct(text, punct):
+    """Adauga punctuatia la finalul textului (inainte de ghilimelele de inchidere)."""
+    out = str(text or '').rstrip()
+    if not punct or not out:
+        return out
+    if _ends_punct(out):
+        return out
+    out = re.sub(r'\s*[-–—]+\s*$', '', out).rstrip()
+    if not out:
+        return out
+    if out[-1] in '"\u201d\u2019»)]':
+        return out[:-1].rstrip(' ,;:-–—') + punct + out[-1]
+    return out + punct
+
+
+_CONT_WORDS = set('''and but or so because cause cuz 'cause that which who whom whose when while
+if unless until since though although nor yet then than as like to of in on at with for from
+by into onto about over under after before between through during without within
+și sau dar că să pentru cu din care ce când dacă fiindcă deci ca să-l să-i în la pe un o al ai
+ale lui ei lor iar apoi până după cum'''.split())
+
+
+def _is_continuation(next_text):
+    nxt = str(next_text or '').strip().lstrip('"\'“„«-–— ')
+    if not nxt:
+        return False
+    if nxt.startswith(('...', '…', ',')):
+        return True
+    ch = nxt[0]
+    if ch.islower():
+        return True
+    first = re.split(r'[\s,.;:!?]+', nxt, 1)[0]
+    return first.lower() in _CONT_WORDS
+
+
+def _punct_for(text, next_text=None, is_last=False, src_text=''):
+    """Punctuatia de final necesara ('' daca textul are deja una)."""
+    out = str(text or '').rstrip()
+    if not out:
+        return ''
+    if re.search(r'[,;:]$', out):
+        # virgula/punct-virgula la finalul blocului: punct daca nu continua
+        if is_last and not _is_continuation(next_text):
+            return '.'
+        return ''
+    if _ends_punct(out):
+        return ''
+    if re.search(r'\s*[-–—]+$', out):
+        out = re.sub(r'\s*[-–—]+$', '', out).rstrip()
+    src = str(src_text or '').rstrip()
+    m = re.search(r'([?!])["\u201d\u2019»)\]]*$', src)
+    if m:
+        return m.group(1)
+    if not is_last and _is_continuation(next_text):
+        return ','
+    if not is_last and next_text is None:
+        return ','
+    return '.'
+
+
+def _normalize_paragraph(text):
+    """Curata paragraful tradus: fara punct-virgula, fraze cu majuscula."""
+    out = re.sub(r'\s+', ' ', str(text or '')).strip()
+    out = re.sub(r'(?<=[.!?…])\s*;\s*', ' ', out)
+    out = re.sub(r'\s*;\s*', '. ', out)
+    out = re.sub(r'([?!])\.+', r'\1', out)
+    out = re.sub(r'(^|[.!?…]\s+)([a-zăâîșț])',
+                 lambda m: m.group(1) + m.group(2).upper(), out)
+    out = re.sub(r'\s+([,.!?…])', r'\1', out)
+    if '...' in out:
+        out = re.sub(r'\.{2,}', '…', out)
+    return out.strip()
+
+
+def _split_paragraph(text, weights):
+    """Imparte un paragraf tradus pe cadrele sursa, echilibrat si pe punctuatie.
+
+    `weights` = importanta fiecarui cadru (de regula lungimea replicii sursa).
+    Foloseste programare dinamica: fiecare taietura prefera sfarsitul unei
+    propozitii/clauze si lungimea proportionala cu sursa.
+    """
+    text = re.sub(r'\s+', ' ', str(text or '')).strip()
+    n = len(weights)
+    if not text or n <= 0:
+        return []
+    words = list(re.finditer(r'\S+', text))
+    W = len(words)
+    if n == 1 or W <= 1:
+        return [text] + [''] * (n - 1)
+    starts = [m.start() for m in words]
+    ends = [m.end() for m in words]
+    total_w = float(sum(weights) or n)
+    total_chars = len(text)
+    INF = float('inf')
+
+    def chunk_cost(i, a, b):
+        L = ends[b - 1] - starts[a]
+        target = total_chars * float(weights[i]) / total_w
+        dev = abs(L - target) / max(8.0, target)
+        last = words[b - 1].group(0)
+        if re.search(r'[.!?…]["\u201d\u2019»)\]]*$', last):
+            return dev - 0.45
+        if re.search(r'[,;:]["\u201d\u2019»)\]]*$', last) or last in (',', ';', ':'):
+            return dev - 0.16
+        return dev
+
+    dp = [[INF] * (W + 1) for _ in range(n + 1)]
+    back = [[-1] * (W + 1) for _ in range(n + 1)]
+    dp[0][0] = 0.0
+    for i in range(1, n + 1):
+        remaining = n - i
+        for k in range(i, W - remaining + 1):
+            best, best_a = INF, -1
+            for a in range(i - 1, k):
+                prev = dp[i - 1][a]
+                if prev == INF:
+                    continue
+                c = prev + chunk_cost(i - 1, a, k)
+                if c < best:
+                    best, best_a = c, a
+            dp[i][k] = best
+            back[i][k] = best_a
+    chunks = [''] * n
+    k = W
+    for i in range(n, 0, -1):
+        a = back[i][k]
+        if a < 0:
+            return [text] + [''] * (n - 1)
+        chunks[i - 1] = text[starts[a]:ends[k - 1]].strip()
+        k = a
+    return chunks
+
+
+def _timing_line(start, end, is_srt=False):
+    if is_srt:
+        return '{} --> {}'.format(_fmt_ts(start).replace('.', ','),
+                                  _fmt_ts(end).replace('.', ','))
+    return '{} --> {}'.format(_fmt_ts(start), _fmt_ts(end))
+
+
 def _post_ro(text, source_text=''):
     out = str(text or '').replace('\r', '').strip()
     for pattern, repl in _POST_RO:
@@ -316,20 +532,31 @@ def _compact(text, budget):
     # Marcheaza discurs inutil la inceput („Da, sigur, ...”), pastrand poanta.
     for pattern, repl in (
             (r'^\s*(?:da|bine|ei bine|uite|ascultă|deci|sigur|desigur|bineînțeles)\s*,\s*(?:(?:sigur|desigur|bine|da)\s*,\s*)*', ''),
+            (_LEADING_FILLERS[0], ''),
             (r'^\s*și\s+', '')):
         new = re.sub(pattern, repl, out, flags=re.I)
-        if new != out:
+        if new and new != out:
             out = new
             if len(out) <= budget:
                 return out
     # Elimina doar modificatori fara aport (niciodata cuvinte cu sens/emotie).
     if len(out) > budget:
         for word in _LOW_VALUE:
-            new = re.sub(r'\b' + re.escape(word) + r'\s+', '', out, flags=re.I)
+            new = re.sub(r'(?<!\w)' + re.escape(word) + r'(?!\w)[\s,]+', '', out, flags=re.I)
+            new = re.sub(r'\s+', ' ', new).strip(' ,;')
             if new and new != out:
-                out = new.rstrip(' ,;')
+                out = new
                 if len(out) <= budget:
                     return out
+        # Ultima varianta: renunta doar la finalul de clauza necesar pentru a
+        # incapea in buget (ultima virgula din intervalul [60%..100%] din buget).
+        if len(out) > budget:
+            best = None
+            for m in re.finditer(r',\s+', out):
+                if max(8, budget * 0.6) <= m.start() <= budget:
+                    best = m.start()
+            if best:
+                out = out[:best].rstrip(' ,;')
     # Nu taiem clauze intregi: 100% din sens si poanta raman intacte.
     return out
 
@@ -380,40 +607,105 @@ def cps(text, duration):
 
 
 def adapt_cue(text, duration, source_text='', target_lang='ro',
-              cps_max=CPS_DEFAULT, max_lines=MAX_LINES_DEFAULT):
+              cps_max=CPS_DEFAULT, max_lines=MAX_LINES_DEFAULT, end_punct=''):
     """Aplica regulile de subtitrare umana pe un singur cadru."""
     dst = str(target_lang or 'ro').split('-')[0].lower()
     out = _post_ro(text, source_text) if dst == 'ro' else re.sub(r'\s+', ' ', str(text or '')).strip()
     if not out:
         return ''
+    keep_lower = bool(re.match(r'^[a-zăâîșț]', out))
+    # Punctuatia finala se pastreaza separat, ca sa nu o piarda compactarea.
+    closing = ''
+    m = re.search(r'([.!?…]+|[,;:])(["\u201d\u2019»)\]]*)$', out)
+    tail_punct = ''
+    if m:
+        tail_punct = m.group(1)
+        closing = m.group(2) or ''
+        out = out[:m.start()].rstrip()
+    punct = end_punct or tail_punct
     budget = int(round(float(cps_max) * max(float(duration or 0), MIN_CUE_SEC)))
     budget = min(budget, max_lines * MAX_LINE_CHARS)
+    if punct:
+        budget = max(6, budget - len(punct))
     out = _compact(out, budget)
+    out = _with_punct(out, punct)
+    if closing and out.endswith(punct):
+        out = out[:-len(punct)] + punct + closing if punct else out + closing
     if out and out[0].isalpha():
-        out = out[0].upper() + out[1:]
+        out = (out[0].lower() if keep_lower else out[0].upper()) + out[1:]
     out = _reflow(out, max_lines=max_lines, max_line_chars=MAX_LINE_CHARS)
-    # Garantie: max 2 randuri, fiecare <= 42 caractere.
+    # Garantie: max 2 randuri, fiecare <= 42 caractere, punctuatie pastrata.
     for _ in range(3):
         if len(out.split('\n')) <= max_lines and all(len(ln) <= MAX_LINE_CHARS for ln in out.split('\n')):
             break
-        out = _compact(out.replace('\n', ' '), min(budget, max_lines * MAX_LINE_CHARS - 1))
+        flat = out.replace('\n', ' ')
+        if punct:
+            flat = re.sub(r'[.!?…,;:]+["\u201d\u2019»)\]]*$', '', flat).rstrip()
+        out = _compact(flat, max(6, min(budget, max_lines * MAX_LINE_CHARS - 1)))
+        out = _with_punct(out, punct)
+        if closing and out.endswith(punct):
+            out += closing
         if out and out[0].isalpha():
-            out = out[0].upper() + out[1:]
+            out = (out[0].lower() if keep_lower else out[0].upper()) + out[1:]
         out = _reflow(out, max_lines=max_lines, max_line_chars=MAX_LINE_CHARS)
+    # Limita dura: daca tot nu incape in 2x42, taie din final si marcheaza „…”.
+    for _ in range(8):
+        lines = out.split('\n')
+        if len(lines) <= max_lines and all(len(ln) <= MAX_LINE_CHARS for ln in lines):
+            break
+        words = ' '.join(lines).split()
+        if len(words) <= 1:
+            break
+        flat = ' '.join(words[:-1]).rstrip(' ,;:-–—') + '…'
+        out = _reflow(flat, max_lines=max_lines, max_line_chars=MAX_LINE_CHARS)
     return out
 
 
-def _translate_blocks(units, source_lang, target_lang, session=None):
-    """Traduce replicile in loturi, cu mapare 1:1 garantata (endpoint gtx/t).
+def _ai_deepl_translate(texts, target_lang):
+    """DeepL prin cheile service.subtitles.ai.extractor (daca e instalat/activ).
 
-    Un singur POST cu parametri q multipli ofera context intregului schimb de
-    replici si evita subdiviziunile artificiale ale traducerii linie cu linie.
+    Intoarce lista tradusa sau None (apelantul cade pe Google Translate).
+    """
+    try:
+        import os
+        import sys
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import translated_source as ts
+        if not ts.use_ai_extractor_enabled():
+            return None
+        got = ts.ai_extractor_translate(texts, target_lang)
+        if got and len(got) == len(texts) and any(str(x).strip() for x in got):
+            return [str(x or '').replace('\r', '').strip() for x in got]
+    except Exception:
+        pass
+    return None
+
+
+def _translate_blocks(units, source_lang, target_lang, session=None, info=None, allow_deepl=True):
+    """Traduce replicile in loturi, cu mapare 1:1 garantata.
+
+    Intai incearca DeepL prin service.subtitles.ai.extractor (calitate mai buna
+    pentru replici scurte de trailer/recap), apoi cade pe endpoint-ul keyless
+    Google Translate (gtx/t), cu un singur POST cu parametri q multipli care
+    ofera context intregului schimb de replici.
+    `info` (dict, optional) primeste cheia 'provider': 'deepl' sau 'google'.
     """
     from urllib.parse import quote, urlencode
     if not units:
         return []
     src = str(source_lang or 'en').split('-')[0].lower() or 'auto'
     dst = str(target_lang or 'ro').split('-')[0].lower() or 'ro'
+    # 1) DeepL (service.subtitles.ai.extractor) - incercat pe tot lotul, ca sa
+    #    nu amestecam doua motoare de traducere in acelasi subtitlu.
+    deepl = _ai_deepl_translate(list(units), dst) if allow_deepl else None
+    if deepl is not None:
+        if info is not None:
+            info['provider'] = 'deepl'
+        return deepl
+    if info is not None:
+        info['provider'] = 'google'
     endpoint_t = ('https://translate.googleapis.com/translate_a/t'
                   '?client=gtx&sl={}&tl={}'.format(quote(src), quote(dst)))
     endpoint_single = ('https://translate.googleapis.com/translate_a/single'
@@ -501,75 +793,278 @@ def _align_gender_address(tr, src, dst):
     return re.sub(r'\s+', ' ', out).strip()
 
 
+def _ai_deepl_paragraph(text, target_lang, context=None):
+    """Traduce un paragraf intreg cu DeepL (contextual), sau None."""
+    try:
+        import os
+        import sys
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import translated_source as ts
+        if not ts.use_ai_extractor_enabled():
+            return None
+        got = ts.ai_extractor_translate_text(text, target_lang, context=context)
+        if got is not None and str(got).strip():
+            return re.sub(r'\s+', ' ', str(got)).strip()
+    except Exception:
+        pass
+    return None
+
+
+def _build_blocks(kinds, prepped, cues):
+    """Grupuri de cadre normale consecutive (context pentru traducere)."""
+    blocks, cur, size = [], [], 0
+    for idx, k in enumerate(kinds):
+        if k != 'normal':
+            if cur:
+                blocks.append(cur)
+                cur, size = [], 0
+            continue
+        if cur:
+            gap = cues[idx]['start'] - cues[cur[-1]]['end']
+            last_src = prepped[cur[-1]]
+            if (len(cur) >= 6 or size + len(prepped[idx]) > 420
+                    or gap > 1.2
+                    or (len(cur) >= 2 and _ends_sentence(last_src))):
+                blocks.append(cur)
+                cur, size = [], 0
+        cur.append(idx)
+        size += len(prepped[idx]) + 1
+    if cur:
+        blocks.append(cur)
+    return blocks
+
+
 def build_adapted_vtt(source_vtt, source_lang='en', target_lang='ro',
-                      cps_max=CPS_DEFAULT, max_lines=MAX_LINES_DEFAULT):
+                      cps_max=CPS_DEFAULT, max_lines=MAX_LINES_DEFAULT,
+                      force=False):
     """Returneaza (subtitlu_adaptat, statistici) sau ('', {}) la eroare.
 
-    Pastreaza intacte timecode-urile si numerotarea (VTT sau SRT).
+    Pastreaza timecode-urile si numerotarea (VTT sau SRT).
+    Traducerea se face contextual (paragrafe de 4-6 replici consecutive prin
+    DeepL, cu replicile vecine ca context), apoi textul tradus este impartit
+    inapoi pe cadre proportional cu sursa, pe granite de punctuatie; fiecare
+    cadru primeste punctuatie finala (virgula daca propozitia continua) si
+    timp suficient pentru citire, fara sa stationeze inutil.
+    `force=True`: traduce si sursele cu ASR zgomotos / rolling / lipsa
+    punctuatie (altfel respinse de filtrul de calitate).
     """
     header, cues, is_srt = parse_vtt(source_vtt)
     if not cues:
         return '', {}
     ok, reason = source_quality_ok(source_vtt, cues)
-    if not ok:
+    if not ok and not force:
         return '', {'rejected': reason}
     dst = str(target_lang or 'ro').split('-')[0].lower()
-    src_texts = [' '.join(c['lines']) for c in cues]
-    prepped = [_pre_glossary(t) for t in src_texts]
-    translated = _translate_blocks(prepped, source_lang, dst)
-    if len(translated) != len(cues) or not any(translated):
+    src_lang = str(source_lang or 'en').split('-')[0].lower() or 'en'
+    # Antetul VTT pastreaza limba sursei (ex. zh-Hant); o corectam cu limba
+    # tinta, ca Kodi sa eticheteze pista servita in limba traducerii.
+    if not is_srt and header:
+        fixed_header, seen_lang = [], False
+        for ln in header:
+            if re.match(r'(?i)^language\s*:', ln):
+                if not seen_lang:
+                    fixed_header.append('Language: {}'.format(dst))
+                    seen_lang = True
+            else:
+                fixed_header.append(ln)
+        if not seen_lang:
+            fixed_header.append('Language: {}'.format(dst))
+        header = fixed_header
+
+    raw_texts = [' '.join(c['lines']) for c in cues]
+    src_texts = [_strip_speaker_labels(t) for t in raw_texts]
+    kinds = []
+    for raw, clean in zip(raw_texts, src_texts):
+        if _is_music_cue(raw, ''):
+            kinds.append('music')
+        elif '♪' in raw or re.search(r'\[(?:music|♪|musica)\b', raw, re.I):
+            kinds.append('lyric')
+        elif not clean.strip():
+            kinds.append('empty')
+        else:
+            kinds.append('normal')
+    prepped = [_pre_glossary(t) if k in ('normal', 'lyric') else ''
+               for t, k in zip(src_texts, kinds)]
+    blocks = _build_blocks(kinds, prepped, cues)
+
+    translated = [''] * len(cues)
+    tr_info = {}
+    provider = ''
+    deepl_ok = False
+    if blocks:
+        deepl_ok = True
+        for bi, block in enumerate(blocks):
+            before = prepped[blocks[bi - 1][-1]] if bi > 0 else ''
+            after = prepped[blocks[bi + 1][0]] if bi + 1 < len(blocks) else ''
+            ctx = ('Movie trailer / TV recap dialogue, informal spoken language, '
+                   'natural concise subtitles. Translate the whole passage as one '
+                   'coherent scene.')
+            if before:
+                ctx += ' Previous line: "{}".'.format(before[-160:])
+            if after:
+                ctx += ' Next line: "{}".'.format(after[:160])
+            para_src = ' '.join(prepped[i] for i in block)
+            para = _ai_deepl_paragraph(para_src, dst, context=ctx)
+            if not para:
+                deepl_ok = False
+                break
+            para = _strip_speaker_labels(para)
+            para = _normalize_paragraph(para)
+            if not para:
+                deepl_ok = False
+                break
+            weights = [max(4, len(prepped[i])) for i in block]
+            chunks = _split_paragraph(para, weights)
+            if len(chunks) != len(block):
+                deepl_ok = False
+                break
+            for i, ch in zip(block, chunks):
+                translated[i] = ch
+        if deepl_ok:
+            provider = 'deepl'
+    if not deepl_ok:
+        # Fallback: Google Translate (per replici), mapare 1:1.
+        provider = 'google'
+        translated = [''] * len(cues)
+        idxs = [i for i, k in enumerate(kinds)
+                if k in ('normal', 'lyric') and prepped[i].strip()]
+        units = [prepped[i] for i in idxs]
+        got = _translate_blocks(units, src_lang, dst, info=tr_info,
+                                allow_deepl=False) if units else []
+        if len(got) != len(units):
+            return '', {}
+        for i, g in zip(idxs, got):
+            translated[i] = _strip_speaker_labels(g)
+
+    non_empty = [t for t in translated if str(t or '').strip()]
+    if not non_empty or not any(translated):
         return '', {}
-    if not _translation_sane(translated, dst):
+    if not _translation_sane(non_empty, dst) and not force:
         return '', {'rejected': 'mixed-language translation'}
-    translated = [_align_gender_address(tr, src, dst)
-                  for tr, src in zip(translated, src_texts)]
+    if not _translation_sane(non_empty, dst):
+        stats_note = 'mixed-language translation (forced)'
+    else:
+        stats_note = ''
+
     stats = {'cues': len(cues), 'cps_max': 0.0, 'cps_avg': 0.0, 'over': 0,
-             'max_line_chars': 0, 'format': 'srt' if is_srt else 'vtt'}
+             'max_line_chars': 0, 'format': 'srt' if is_srt else 'vtt',
+             'note': stats_note, 'quality': reason, 'provider': provider}
+
     cps_values = []
-    for cue, src, tr in zip(cues, src_texts, translated):
-        # Indicatiile muzicale/SFX nu se traduc literar (ies ciudat):
-        # le inlocuim cu o eticheta scurta, standard.
-        if _is_music_cue(src, tr):
-            cue['lines'] = ['♪ Muzică ♪' if '♪' in src else '[Muzică]']
+    block_starts = set(b[0] for b in blocks)
+    prev_sentence_end = True
+    for idx, cue in enumerate(cues):
+        k = kinds[idx]
+        if k == 'music':
+            cue['lines'] = ['♪ Muzică ♪' if '♪' in raw_texts[idx] else '[Muzică]']
             stats['max_line_chars'] = max(stats['max_line_chars'], len(cue['lines'][0]))
+            # eticheta muzicala nu sta pe ecran mai mult de 3.5s
+            nxt = idx + 1
+            end = min(cue['end'], cue['start'] + 3.5)
+            if nxt < len(cues) and end > cues[nxt]['start'] - 0.04:
+                end = max(cue['start'] + 0.5, cues[nxt]['start'] - 0.04)
+            cue['end'] = end
+            cue['duration'] = max(0.3, end - cue['start'])
+            cue['timing'] = _timing_line(cue['start'], end, is_srt)
             continue
-        # Versurile muzicale au densitate specifica: nu le condensam fortat,
-        # dar le incadram pe max 2 randuri a <= 42 caractere.
-        is_lyric = ('♪' in src or '♪' in str(tr)
-                    or re.search(r'\[(?:music|♪|musica)\b', src, re.I))
-        if is_lyric:
+        if k == 'empty':
+            cue['lines'] = []
+            continue
+        tr = translated[idx]
+        if not str(tr or '').strip():
+            cue['lines'] = []
+            continue
+        if k == 'lyric':
             flat = re.sub(r'\s+', ' ', str(tr)).strip()
             cue['lines'] = [ln for ln in _reflow(flat, max_lines=max_lines,
                                                  max_line_chars=MAX_LINE_CHARS).split('\n')
                             if ln.strip()] or [flat]
             for ln in cue['lines']:
                 stats['max_line_chars'] = max(stats['max_line_chars'], len(ln))
+            nxt = idx + 1
+            end = min(cue['end'], cue['start'] + 6.0)
+            if nxt < len(cues) and end > cues[nxt]['start'] - 0.04:
+                end = max(cue['start'] + 0.5, cues[nxt]['start'] - 0.04)
+            cue['end'] = end
+            cue['duration'] = max(0.3, end - cue['start'])
+            cue['timing'] = _timing_line(cue['start'], end, is_srt)
             continue
-        adapted = adapt_cue(tr, cue['duration'], src, dst, cps_max, max_lines)
-        lines = [ln.strip() for ln in adapted.split('\n') if ln.strip()] or [str(tr).strip()]
-        s0 = str(src or '')
-        core = re.sub(r'(?:\.{3}|…)+["\u201d\u2019\']?\s*$', '', s0)
-        src_lower = s0.lstrip().startswith(('...', '…')) \
-            or (s0[:1].islower() and not re.search(r'[.!?]["\u201d\u2019\']?\s*$', core))
-        for li, ln in enumerate(lines):
-            if not ln or not ln[0].isalpha():
-                continue
-            prev = lines[li - 1] if li > 0 else ''
-            speaker = bool(re.match(r'^[A-ZĂÂÎȘȚ][A-ZĂÂÎȘȚ .\'-]{1,24}:', ln))
-            if speaker:
-                continue  # eticheta de vorbitor ramane cu majuscula
-            if li == 0 and (src_lower or ln.startswith(('...', '…'))):
-                lines[li] = ln[0].lower() + ln[1:]
-                continue
-            if li == 0 or not prev or re.search(r'[.!?…]["\u201d\u2019\']?$', prev):
-                lines[li] = ln[0].upper() + ln[1:]
+        src = src_texts[idx]
+        next_tr = None
+        if idx + 1 < len(cues) and kinds[idx + 1] == 'normal':
+            next_tr = translated[idx + 1]
+        is_last = next_tr is None
+        tr_clean = str(tr).strip()
+        if idx in block_starts and tr_clean:
+            first = re.split(r'[\s,.;:!?]+', tr_clean, 1)[0]
+            if prev_sentence_end and tr_clean[:1].islower():
+                tr_clean = tr_clean[0].upper() + tr_clean[1:]
+            elif (not prev_sentence_end and tr_clean[:1].isupper()
+                  and first.lower() in _SENTENCE_STARTERS):
+                tr_clean = tr_clean[0].lower() + tr_clean[1:]
+        end_punct = _punct_for(tr_clean, next_tr, is_last, src)
+        if end_punct and end_punct in '.!?' and re.search(r'[,;:]$', tr_clean):
+            tr_clean = tr_clean[:-1].rstrip()
+        tr_clean = _align_gender_address(tr_clean, src, dst)
+        adapted = adapt_cue(tr_clean, cue['duration'], src, dst, cps_max,
+                            max_lines, end_punct=end_punct)
+        lines = [ln.strip() for ln in adapted.split('\n') if ln.strip()]
+        if not lines:
+            cue['lines'] = []
+            continue
+        if end_punct and not _ends_punct(lines[-1]):
+            if len(lines[-1]) + len(end_punct) <= MAX_LINE_CHARS:
+                lines[-1] = lines[-1] + end_punct
+            else:
+                flat = ' '.join(lines)
+                if re.search(r'[,;:]$', flat):
+                    flat = flat[:-1]
+                lines = [ln.strip() for ln in _reflow(flat + end_punct,
+                                                      max_lines=max_lines,
+                                                      max_line_chars=MAX_LINE_CHARS).split('\n')
+                         if ln.strip()]
         cue['lines'] = lines
+        prev_sentence_end = _ends_sentence(' '.join(lines))
         for ln in cue['lines']:
             stats['max_line_chars'] = max(stats['max_line_chars'], len(ln))
         value = cps('\n'.join(cue['lines']), cue['duration'])
         cps_values.append(value)
         if value > cps_max + 0.5:
             stats['over'] += 1
+
+    # Sincronizare: timecode-urile sursei raman intacte (inceputul fiecarei
+    # replici corespunde vorbirii). Doar cadrele care ar sta mult prea mult pe
+    # ecran (gauri lungi din ASR) sunt scurtate, fara a depasi cadrul urmator.
+    for idx, cue in enumerate(cues):
+        if not cue['lines']:
+            continue
+        text_len = len(' '.join(cue['lines']))
+        max_show = min(7.0, max(2.5, text_len / 6.0 + 1.0))
+        start, end = cue['start'], cue['end']
+        new_end = end
+        if new_end - start > max_show:
+            new_end = start + max_show
+        nxt = idx + 1
+        if nxt < len(cues) and new_end > cues[nxt]['start'] - 0.04:
+            new_end = max(start + 0.4, cues[nxt]['start'] - 0.04)
+        if abs(new_end - end) > 0.01:
+            cue['end'] = new_end
+            cue['duration'] = max(0.3, new_end - start)
+            cue['timing'] = _timing_line(start, new_end, is_srt)
+
+    # CPS se recalculeaza dupa ajustarea duratelor.
+    cps_values = []
+    over = 0
+    for idx, cue in enumerate(cues):
+        if not cue['lines'] or kinds[idx] in ('music', 'lyric'):
+            continue
+        value = cps('\n'.join(cue['lines']), cue['duration'])
+        cps_values.append(value)
+        if value > cps_max + 0.5:
+            over += 1
+    stats['over'] = over
     stats['cps_max'] = round(max(cps_values), 1) if cps_values else 0.0
     stats['cps_avg'] = round(sum(cps_values) / len(cps_values), 1) if cps_values else 0.0
     return format_vtt(cues, header, is_srt=is_srt), stats

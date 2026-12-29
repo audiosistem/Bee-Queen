@@ -12,6 +12,7 @@ import xbmcplugin
 import xbmcvfs
 
 from resources.lib import tmdb, db, trakt
+from resources.lib import garda as _garda
 
 _SEARCH_STATE = xbmcvfs.translatePath('special://temp/samusxui_search.json')
 
@@ -143,6 +144,7 @@ _GENRES_TV = [
 
 
 def _url(**kwargs):
+    _garda.url_semnat(kwargs)
     return _BASE_URL + '?' + urllib.parse.urlencode(kwargs)
 
 

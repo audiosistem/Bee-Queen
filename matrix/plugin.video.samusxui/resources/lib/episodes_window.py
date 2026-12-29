@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcaddon
 
@@ -179,7 +180,7 @@ class EpisodesWindow(xbmcgui.WindowXML):
         ep_num = ep.get('episode_number', 1)
         xbmc.executebuiltin(
             f'PlayMedia(plugin://plugin.video.samusxui'
-            f'?action=play_episode&tv_id={self._tv_id}'
+            f'?action=play_episode&tv_id={self._tv_id}&g={_garda.semn("play_episode", self._tv_id)}'
             f'&season={self._season_number}&episode={ep_num})')
 
     def _show_sources(self):
@@ -189,5 +190,5 @@ class EpisodesWindow(xbmcgui.WindowXML):
         ep_num = ep.get('episode_number', 1)
         xbmc.executebuiltin(
             f'PlayMedia(plugin://plugin.video.samusxui'
-            f'?action=play_episode&tv_id={self._tv_id}'
+            f'?action=play_episode&tv_id={self._tv_id}&g={_garda.semn("play_episode", self._tv_id)}'
             f'&season={self._season_number}&episode={ep_num}&show_sources=1)')

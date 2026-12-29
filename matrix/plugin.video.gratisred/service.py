@@ -167,6 +167,19 @@ try:
 except Exception:
     log_utils.log('Force 2.2.4 providers failed.', 1)
 
+# New provider in 2.2.6. Set once so an update turns it on. A later
+# untick is left alone.
+_NEW_PROVIDERS_226 = (
+    'acuanime',
+)
+try:
+    if control.setting('providers.forced.226') != 'true':
+        for _name in _NEW_PROVIDERS_226:
+            control.setSetting('provider.' + _name, 'true')
+        control.setSetting('providers.forced.226', 'true')
+except Exception:
+    log_utils.log('Force 2.2.6 providers failed.', 1)
+
 # Dead providers in 2.2.4. Set once so an update turns them off, including a
 # source list saved earlier. A later tick is left alone.
 _OFF_PROVIDERS_224 = (

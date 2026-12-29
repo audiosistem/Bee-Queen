@@ -1,4 +1,8 @@
 
+[B]- 2.2.6 (2026-12-28)[/B] Artwork / Sources:
+ * [B]Artwork[/B]: Enable Fanart.tv Preview Size off now keeps the full Fanart.tv images. The setting was stored as the word false, and that was treated as on, so My Stuff episode lists always used the 200 pixel preview. Preview Size on still uses the preview.
+ * [B]Internet Archive[/B]: searches archive.org and keeps a movie only with public-domain or licence evidence. Trailers and files outside the runtime window stay off.
+
 [B]- 2.2.5 (2026-12-28)[/B] Simkl / Continue Watching:
  * [B]Simkl[/B]: a TMDb open of a show that Simkl keeps as one series counts and marks only that TMDb show. Opening the series from a Simkl list still counts and marks every season. A mark on one of the separate TMDb shows no longer raises the parent show's watched count.
  * [B]Simkl[/B]: Continue Watching uses the full Simkl watched cache again. A recent-changes pull no longer stands in for that cache when the full snapshot is missing.

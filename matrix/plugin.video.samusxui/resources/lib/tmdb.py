@@ -2,9 +2,12 @@
 import requests
 import xbmc
 import xbmcaddon
+import xbmcgui
 
-_API_KEY = '69ef972e0d191aff7ab5b8e396619cb2'
-_BASE    = 'https://api.themoviedb.org/3'
+from resources.lib import thrax_auth
+
+# TMDb vine prin serverul Thrax, care ține cheia (19 oct 2026).
+_BASE    = 'https://api.derzis.xyz/tmdb/3'
 _IMG     = 'https://image.tmdb.org/t/p/'
 _LANG    = 'ro'  # fallback; suprascris dinamic la fiecare apel
 
@@ -22,6 +25,26 @@ _GENRES_TV = {
 
 _SESS = requests.Session()
 _SESS.headers['User-Agent'] = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'
+# True când ultima cerere spre server a eșuat (rețea, 503 de la gardă etc.), ca
+# Home să deosebească „serverul nu răspunde” de „filtrul nu are rezultate”.
+# Ținut și în Window(10000), ca la redeschiderea addonului să nu clipească
+# butoanele de filtru până la primul eșec.
+_PROP_INDISPONIBIL = 'samusxui_tmdb_indisponibil'
+try:
+    server_indisponibil = xbmcgui.Window(10000).getProperty(_PROP_INDISPONIBIL) == '1'
+except Exception:
+    server_indisponibil = False
+
+
+def _marcheaza(indisponibil):
+    global server_indisponibil
+    if indisponibil == server_indisponibil:
+        return
+    server_indisponibil = indisponibil
+    try:
+        xbmcgui.Window(10000).setProperty(_PROP_INDISPONIBIL, '1' if indisponibil else '')
+    except Exception:
+        pass
 
 
 def _get_lang():
@@ -32,24 +55,29 @@ def _get_lang():
 
 
 def _get(path, **params):
-    params['api_key'] = _API_KEY
     params.setdefault('language', _get_lang())
     try:
-        r = _SESS.get(f'{_BASE}{path}', params=params, timeout=8)
+        r = _SESS.get(f'{_BASE}{path}', params=params, timeout=8, headers=thrax_auth.headers())
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+        _marcheaza(False)
+        return data
     except Exception as e:
+        _marcheaza(True)
         xbmc.log(f'[SamusXUI/TMDb] {path}: {e}', xbmc.LOGWARNING)
         return {}
 
 
 def _discover(media, extra_params, page=1):
-    params = {'api_key': _API_KEY, 'language': _get_lang(), 'page': page, **extra_params}
+    params = {'language': _get_lang(), 'page': page, **extra_params}
     try:
-        r = _SESS.get(f'{_BASE}/discover/{media}', params=params, timeout=8)
+        r = _SESS.get(f'{_BASE}/discover/{media}', params=params, timeout=8, headers=thrax_auth.headers())
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+        _marcheaza(False)
+        return data
     except Exception as e:
+        _marcheaza(True)
         xbmc.log(f'[SamusXUI/TMDb] /discover/{media}: {e}', xbmc.LOGWARNING)
         return {}
 

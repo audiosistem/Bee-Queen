@@ -20,6 +20,7 @@
         <setting id="use_primesrcme" type="bool" label="PrimeSrc.me" default="true" />
         <setting id="use_vsembed" type="bool" label="VSEmbed" default="false" />
         <setting id="use_thrax" type="bool" label="Thrax" default="true" />
+        <setting id="use_hub" type="bool" label="Thrax Hub (Movy, RiveStream, StreamWish, Vyla…)" default="true" />
         <setting id="use_flixer" type="bool" label="Flixer" default="true" />
         <setting id="use_hdhub" type="bool" label="HDHub" default="true" />
         <setting id="use_vidlove" type="bool" label="Vidlove" default="true" />
@@ -64,9 +65,11 @@
         <setting id="subs_encoding" type="labelenum" label="Encoding subtitrări" values="utf-8|latin-1|cp1252" default="utf-8" />
     </category>
     <category label="Conturi" id="accounts">
+        <setting id="grp_samus" type="group" label="Samus" />
+        <setting id="samus_cont" type="action" label="Cont Samus (Watchlist și Continue Watching din aplicație)"
+                 action="RunPlugin(plugin://plugin.video.samusxui/?action=samus_cont)" />
         <setting id="grp_tmdb" type="group" label="TMDb" />
         <setting id="grp_tmdb_cont" type="group" level="2" label="Cont" />
-        <setting id="api_key" type="text" label="TMDb API Key" default="69ef972e0d191aff7ab5b8e396619cb2" />
         <setting id="language" type="labelenum" label="Limbă TMDb" values="ro|en|fr|de|it" default="ro" />
         <setting id="provider_region" type="enum" label="Țară pentru furnizori TMDb" values="RO|US|GB|DE|FR|All" default="RO" />
         <setting id="use_adult" type="bool" label="Conținut adult (TMDb)" default="false" />

@@ -5,6 +5,7 @@ import xbmcgui
 import xbmcplugin
 
 from resources.lib import tmdb, db, trakt
+from resources.lib import garda as _garda
 
 _ADDON_ID = 'plugin.video.samusxui'
 _BASE_URL  = f'plugin://{_ADDON_ID}/'
@@ -32,6 +33,7 @@ _CATEGORIES = [
 
 
 def _url(**kwargs):
+    _garda.url_semnat(kwargs)
     return _BASE_URL + '?' + urllib.parse.urlencode(kwargs)
 
 

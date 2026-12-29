@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import threading
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcaddon
 
@@ -289,7 +290,7 @@ class SearchResultsWindow(xbmcgui.WindowXML):
         else:
             xbmc.executebuiltin(
                 f'PlayMedia(plugin://plugin.video.samusxui'
-                f'?action=play_movie&tmdb_id={tmdb_id})')
+                f'?action=play_movie&tmdb_id={tmdb_id}&g={_garda.semn("play_movie", tmdb_id)})')
 
     def _open_seasons(self, tmdb_id):
         from .seasons_window import SeasonsWindow
@@ -310,4 +311,4 @@ class SearchResultsWindow(xbmcgui.WindowXML):
         tmdb_id = m.get('id')
         xbmc.executebuiltin(
             f'RunPlugin(plugin://plugin.video.samusxui'
-            f'?action=show_info&tmdb_id={tmdb_id}&media_type={self._media})')
+            f'?action=show_info&tmdb_id={tmdb_id}&g={_garda.semn("show_info", tmdb_id)}&media_type={self._media})')

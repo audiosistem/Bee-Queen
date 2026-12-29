@@ -1,0 +1,76 @@
+{
+ "version": 2,
+ "updated_at": "2026-12-29 05:19:58",
+ "widgets": {
+  "80111": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=trending_week&tmdb_type=movie&widget=true",
+   "signature": "5aa73e75d9637b6161f4383d55848666",
+   "count": 21
+  },
+  "80112": {
+   "url": "plugin://plugin.video.live.streamspro/?url=https%3A%2F%2Ftinyurl.com%2F2b5v9p8b&mode=1&name=Bee+TV&fanart=C%3A%5CUsers%5Cuser%5CAppData%5CRoaming%5CKodi%5Caddons%5Cplugin.video.live.streamspro%5Cfanart.jpg",
+   "signature": "e597c81de2ae69b135309fbc02199b5d",
+   "count": 40
+  },
+  "80113": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=now_playing&tmdb_type=movie&widget=true",
+   "signature": "0a71775437e200b07f2ca8b22104f206",
+   "count": 21
+  },
+  "80114": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=movie&with_watch_providers=8&watch_region=US&with_id=True&plugin_category=Netflix&widget=true",
+   "signature": "4dc856e0a7aa9c54de112e5d9f6bb4c0",
+   "count": 21
+  },
+  "80115": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=tv&with_watch_providers=350&watch_region=US&with_id=True&plugin_category=Apple+TV&widget=true",
+   "signature": "4a89a2935172f603873ccc5342560fe8",
+   "count": 21
+  },
+  "80118": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=most_voted&tmdb_type=movie&widget=true",
+   "signature": "a70ecff222ab9a677c4478a47c448a34",
+   "count": 21
+  },
+  "80211": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=trending_week&tmdb_type=tv&widget=true",
+   "signature": "f1784636fb24c402c210388ae08ff660",
+   "count": 21
+  },
+  "80212": {
+   "url": "plugin://plugin.video.tvzonehd/?mode=list_category&category=Toate+canalele",
+   "signature": "dcccf978b602e80554898d21006efa47",
+   "count": 40
+  },
+  "80213": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=upcoming&tmdb_type=movie&widget=true",
+   "signature": "5c2fb9cfa739da70d44c5d7025b6535d",
+   "count": 21
+  },
+  "80214": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=movie&with_watch_providers=350&watch_region=US&with_id=True&plugin_category=Apple+TV&widget=true",
+   "signature": "9123a5d9a67acd6941e98e9141e7c2dd",
+   "count": 21
+  },
+  "80215": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=tv&with_watch_providers=583&watch_region=US&with_id=True&plugin_category=MGM%2B+Amazon+Channel&widget=true",
+   "signature": "9b24dab5a4c2e3ff63cdd2fc9573ca56",
+   "count": 21
+  },
+  "80216": {
+   "url": "addons://sources/executable",
+   "signature": "59202c9fda2d69084221cdf9eac28c75",
+   "count": 17
+  },
+  "80218": {
+   "url": "plugin://plugin.video.themoviedb.helper/?info=most_voted&tmdb_type=tv&widget=true",
+   "signature": "7b02cc61875f9bac37c5ee2b47a21803",
+   "count": 21
+  },
+  "80219": {
+   "url": "plugin://plugin.program.horoscope",
+   "signature": "eef0dac948a62cc5be16dd76b35cf6ba",
+   "count": 13
+  }
+ }
+}

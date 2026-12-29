@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window id="1111" type="window">
+	<defaultcontrol always="true">9999</defaultcontrol>
+	<controls>
+		<control type="list" id="9999">
+			<include>HiddenList</include>
+			<content target="videos">$INFO[Window(Home).Property(TMDbHelper.Path.Current)]</content>
+		</control>
+		<control type="group">
+			<include>DialogOpenCloseAnimation</include>
+			<control type="group">
+				<left>912</left>
+				<top>492</top>
+				<control type="image">
+					<description>Busy animation</description>
+					<width>96</width>
+					<height>96</height>
+					<aspectratio>keep</aspectratio>
+				</control>
+			</control>
+		</control>
+	</controls>
+</window>

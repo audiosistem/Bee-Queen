@@ -33,6 +33,18 @@ if len(sys.argv) > 2 and sys.argv[2]:
 
 action = params.get('action', '')
 
+# ── verificări la pornire (silențioase) ─────────────────────────────────────
+
+from resources.lib import garda as _garda
+
+if _garda.c1() or not _garda.permis(params):
+    if HANDLE >= 0:
+        if action.startswith('play_'):
+            xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
+        else:
+            xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    raise SystemExit
+
 # ── pentru home: dismiss + cover imediat, înainte de importuri grele ─────────
 
 _splash = None
@@ -502,6 +514,10 @@ elif action == 'show_info':
             _show_info = True
 
         del dlg
+
+elif action == 'samus_cont':
+    from resources.lib import samus_cont
+    samus_cont.meniu()
 
 elif action == 'widget':
     from resources.lib.widgets import handle_widget

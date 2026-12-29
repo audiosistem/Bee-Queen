@@ -347,10 +347,17 @@ def createFilename(title, artist, album, url, storage_artist='', storage_album='
 def getListItem(title, artist, album, track, image, duration, url, fanart, isPlayable, useDownload, storage_artist='', storage_album=''):
 
     liz = xbmcgui.ListItem(title)
-    
-    liz.setArt({'icon': image, 'thumb': image}) 
 
-    liz.setInfo('music', {'Title':title, 'Artist':artist, 'Album':album, 'Duration':duration})
+    image = str(image).strip() if image else ''
+    if image:
+        liz.setArt({'icon': image, 'thumb': image, 'album.thumb': image})
+    else:
+        liz.setArt({'icon': ICON, 'thumb': ICON})
+
+    liz.setInfo('music', {'title': title, 'artist': artist, 'album': album, 'duration': duration, 'mediatype': 'song'})
+    set_media_type = getattr(liz.getMusicInfoTag(), 'setMediaType', None)
+    if set_media_type:
+        set_media_type('song')
 
     liz.setProperty('mimetype',    'audio/mpeg')
     liz.setProperty('fanart_image', fanart)
@@ -501,9 +508,16 @@ def play(sys, params):
     log('**** FILE %s NOW AVAILABLE ****' % filename)
     liz = xbmcgui.ListItem(title, path=filename)
     
-    liz.setArt({'icon': image, 'thumb': image, 'poster': image, 'fanart': image}) 
+    image = str(image).strip() if image else ''
+    if image:
+        liz.setArt({'icon': image, 'thumb': image, 'album.thumb': image, 'poster': image, 'fanart': image})
+    else:
+        liz.setArt({'icon': ICON, 'thumb': ICON})
 
-    liz.setInfo('music', {'Title':title, 'Artist':artist, 'Album':album, 'Duration':duration})
+    liz.setInfo('music', {'title': title, 'artist': artist, 'album': album, 'duration': duration, 'mediatype': 'song'})
+    set_media_type = getattr(liz.getMusicInfoTag(), 'setMediaType', None)
+    if set_media_type:
+        set_media_type('song')
     liz.setProperty('mimetype', 'audio/mpeg')
     liz.setProperty('IsPlayable','true')
 

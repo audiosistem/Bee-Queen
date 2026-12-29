@@ -45,6 +45,7 @@ def _parse_settings():
                     'values':  s.get('values', ''),
                     'visible': s.get('visible', ''),
                     'level':   s.get('level', '1'),
+                    'action':  s.get('action', ''),
                 })
             categories.append({
                 'label':    cat.get('label', ''),
@@ -540,6 +541,9 @@ class SettingsWindow(xbmcgui.WindowXML):
         stype = s['type']
         if self._is_discover_tab(s['id']):
             return val
+        if stype == 'action' and s['id'] == 'samus_cont':
+            from . import samus_cont
+            return samus_cont.stare()
         if stype == 'bool':
             return ('[COLOR FF55DD55]ON[/COLOR]'  if val == 'true'
                     else '[COLOR FF555566]OFF[/COLOR]')
@@ -627,6 +631,15 @@ class SettingsWindow(xbmcgui.WindowXML):
         if stype == 'bool':
             self._pending[s['id']] = 'false' if cur == 'true' else 'true'
             return True
+
+        if stype == 'action':
+            if s['id'] == 'samus_cont':
+                from . import samus_cont
+                samus_cont.meniu()
+                return True
+            if s.get('action'):
+                xbmc.executebuiltin(s['action'])
+            return False
 
         if stype == 'number':
             result = xbmcgui.Dialog().numeric(0, s['label'], cur or s['default'])

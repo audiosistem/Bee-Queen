@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcaddon
 
@@ -184,4 +185,4 @@ class SeasonsWindow(xbmcgui.WindowXML):
         if self._tv_id:
             xbmc.executebuiltin(
                 f'RunPlugin(plugin://plugin.video.samusxui'
-                f'?action=show_info&tmdb_id={self._tv_id}&media_type=tv)')
+                f'?action=show_info&tmdb_id={self._tv_id}&g={_garda.semn("show_info", self._tv_id)}&media_type=tv)')

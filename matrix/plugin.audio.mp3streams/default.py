@@ -531,18 +531,37 @@ def artists(url):
             addDir(title,'https://musicmp3.ru' + url1,41,genre_icon(child=title),'')
     setView('', 'default')
 
+def next_page_url(url, page):
+    marker = 'page='
+    pos = url.find(marker)
+    if pos < 0:
+        return url
+    return '%s%s' % (url[:pos + len(marker)], page)
+
+def next_page_has_items(url, pattern, fetch):
+    # The sites do not publish a last page. A full page is not a fixed size,
+    # so look at the following page and only offer Next when it has entries.
+    try:
+        link = fetch(url)
+    except Exception:
+        return True
+    if not link:
+        return False
+    return re.search(pattern, link) is not None
+
 def all_artists(name, url):
     link = GET_url(url)#.decode('utf-8')
-    all_artists = re.compile('<li class="small_list__item"><a class="small_list__link" href="(.+?)">(.+?)</a></li>').findall(link)
+    item_re = re.compile('<li class="small_list__item"><a class="small_list__link" href="(.+?)">(.+?)</a></li>')
+    all_artists = item_re.findall(link)
     for url1, title in all_artists:
         iconimage = artist_list_icon(title)
         addDir(title,'http://musicmp3.ru' + url1,22,iconimage,'artists')
-    pgnumf = url.find('page=') + 5
-    pgnum = int(url[pgnumf:]) + 1
-    nxtpgurl = url[:pgnumf]
-    nxtpgurl = "%s%s" % (nxtpgurl, pgnum)
-    addDir('>> Next page', nxtpgurl, 31, art + 'nextpage.jpg', str(pgnumf))
-    setView('', 'default')
+    if all_artists and 'page=' in url:
+        pgnum = int(url[url.find('page=') + 5:]) + 1
+        nxtpgurl = next_page_url(url, pgnum)
+        if next_page_has_items(nxtpgurl, item_re, GET_url):
+            addDir('>> Next page', nxtpgurl, 31, art + 'nextpage.jpg', str(pgnum))
+    setView('artists', 'default')
 
 def sub_dir(name, url, icon):
     link = GET_url(url)#.decode('utf-8')
@@ -594,8 +613,10 @@ def compilations_menu():
     addDir('Events','http://www.goldenmp3.ru/compilations/events/albums',401,art + 'newalbums.jpg','n')
 
 def compilations_list(name, url, iconimage, page):
-    link = open_url(url)
-    match=re.compile('<a href="(.+?)"><img alt="(.+?)" src="(.+?)"/></a><a class="(.+?)" href="(.+?)">(.+?)</a><span class="(.+?)">(.+?)</span><span class="f_year">(.+?)</span><span class="ga_price">(.+?)</span>').findall(link)
+    fetch_url = next_page_url(url, page) if page != 'n' and 'page=' in url else url
+    link = open_url(fetch_url)
+    item_re = re.compile('<a href="(.+?)"><img alt="(.+?)" src="(.+?)"/></a><a class="(.+?)" href="(.+?)">(.+?)</a><span class="(.+?)">(.+?)</span><span class="f_year">(.+?)</span><span class="ga_price">(.+?)</span>')
+    match = item_re.findall(link)
     #match=re.compile('<a href="(.+?)"><img alt="(.+?)" src="(.+?)" /></a><a class="(.+?)" href="(.+?)">(.+?)</a><span class="(.+?)">(.+?)</span><span class="f_year">(.+?)</span><span class="ga_price">(.+?)</span></div>').findall(link)
     for link, d1, iconimage, cl, url2, title, cl, artist, year, prc in match:
         link ='http://www.goldenmp3.ru' + link
@@ -603,12 +624,12 @@ def compilations_list(name, url, iconimage, page):
         if re.match(r'^\d{4}$', year) and not title.endswith(' (%s)' % year):
             title = "%s (%s)" % (title, year)
         addDir(title, link, 5, iconimage, 'albums')
-    if page != 'n':
+    if page != 'n' and match and 'page=' in url:
         nextpage = int(page) + 1
-        nxtpgurl = "%s%s" % (url, nextpage)
-        url = "%s%s" % (url, page)
-        addDir('>> Next page', nxtpgurl, 401, art + 'nextpage.jpg', str(nextpage))
-    setView('', 'album')
+        nxtpgurl = next_page_url(url, nextpage)
+        if next_page_has_items(nxtpgurl, item_re, open_url):
+            addDir('>> Next page', nxtpgurl, 401, art + 'nextpage.jpg', str(nextpage))
+    setView('albums', 'album')
 
 def search(name, url):
     keyboard = xbmc.Keyboard('', name, False)
@@ -634,7 +655,7 @@ def search_artists(query):
         return_to_main_menu()
     for url1, title in all_artists:
         addDir(title,'http://musicmp3.ru' + url1,22,artist_list_icon(title),'artists')
-    setView('', 'default')
+    setView('artists', 'default')
 
 def search_albums(query):
     url = 'https://musicmp3.ru/search.html?text=%s&all=albums' % urllib.parse.quote_plus(normalize_search(query))
@@ -649,7 +670,7 @@ def search_albums(query):
         title = "%s - %s (%s)" % (artist, album, year)
         thumb = thumb.replace('al', 'alm').replace('covers', 'mcovers')
         addDir(title,'http://musicmp3.ru' + url1,5,thumb,'albums')
-    setView('', 'album')
+    setView('albums', 'album')
 
 def search_songs(query):
     playlist = []
@@ -675,7 +696,7 @@ def search_songs(query):
         liz.setProperty('mimetype', 'audio/mpeg')
         liz.setProperty('fanart_image', audio_fanart)
         playlist.append((url, liz))
-    setView('music', 'song')
+    setView('songs', 'song')
 
 def album_list(name, url):
     link = GET_url(url)#.decode('utf-8')
@@ -685,18 +706,18 @@ def album_list(name, url):
         xbmc.log("348 name = {0}\nartist_url = {1}".format(name, artist_url), xbmc.LOGINFO)
     except:
         pass
-    all_albums = re.compile('<a class="album_report__link" href="(.+?)"><img alt="(.+?)" class="album_report__image" src="(.+?)"/><span class="album_report__name">(.+?)</span>(.+?)"album_report__artist" href="(.+?)">(.+?)</a>, <span class="album_report__date">(.+?)</span>').findall(link)
-    #all_albums = re.compile('<a class="album_report__link" href="(.+?)"><img alt="(.+?)" class="album_report__image" src="(.+?)" /><span class="album_report__name">(.+?)</span>(.+?)"album_report__artist" href="(.+?)">(.+?)</a>, <span class="album_report__date">(.+?)</span>').findall(link)
+    item_re = re.compile('<a class="album_report__link" href="(.+?)"><img alt="(.+?)" class="album_report__image" src="(.+?)"/><span class="album_report__name">(.+?)</span>(.+?)"album_report__artist" href="(.+?)">(.+?)</a>, <span class="album_report__date">(.+?)</span>')
+    all_albums = item_re.findall(link)
     for url1,d1,thumb,album,plot,artisturl,artist,year in all_albums:
         title = "%s - %s (%s)" % (artist, album, year)
         thumb = thumb.replace('al', 'alm').replace('covers', 'mcovers')
         addDir(title,'http://musicmp3.ru' + url1,5,thumb,'albums')
-    pgnumf = url.find('page=') + 5
-    pgnum = int(url[pgnumf:]) + 1
-    nxtpgurl = url[:pgnumf]
-    nxtpgurl = "%s%s" % (nxtpgurl, pgnum)
-    addDir('>> Next page', nxtpgurl, 15, art + 'nextpage.jpg', str(pgnumf))
-    setView('', 'album')
+    if all_albums and 'page=' in url:
+        pgnum = int(url[url.find('page=') + 5:]) + 1
+        nxtpgurl = next_page_url(url, pgnum)
+        if next_page_has_items(nxtpgurl, item_re, GET_url):
+            addDir('>> Next page', nxtpgurl, 15, art + 'nextpage.jpg', str(pgnum))
+    setView('albums', 'album')
 
 def albums(name, url):
     duplicate = []
@@ -715,7 +736,7 @@ def albums(name, url):
             duplicate.append(title)
             thumb = thumb.replace('al', 'alm').replace('covers', 'mcovers')
             addDir(title,'http://musicmp3.ru' + url1,5,thumb,'albums')
-    setView('', 'album')
+    setView('albums', 'album')
 
 def find_url(id):
     s = read_from_file(urllist)
@@ -801,6 +822,7 @@ def play_album(name, url, iconimage, mix, clear):
                 dur=dur.replace('(','').replace(')','')
                 dur=str((int(dur.split(':')[0])*60) + int(dur.split(':')[1]))
             addDirAudio(title, url, 10, iconimage, songname, artist, album, dur, '', nartist, storage_album)
+        setView('songs', 'song')
         return
     import playerMP3
     if mix != 'mix':
@@ -868,6 +890,7 @@ def play_album(name, url, iconimage, mix, clear):
             pl.add(url, liz)
         #if pl.size() > 3:
         #    break
+    setView('songs', 'song')
     dp.close()
 #    if float(xbmc_version) < 17:
 #        newPlay(pl, clear)
@@ -1165,7 +1188,7 @@ def favourite_artists():
         title = settings.decode_text(parts[0])
         url = parts[1]
         addDir(title, url, 22, artist_list_icon(title), 'artists')
-    setView('', 'default')
+    setView('artists', 'default')
 
 def favourite_albums():
     if not read_favourite_lines(FAV_ALBUM):
@@ -1184,7 +1207,7 @@ def favourite_albums():
         plname = parts[3] if len(parts) > 3 else 'Ungrouped'
         if plname == groupname or groupname == 'All Albums':
             addDir(title, url, 5, thumb, plname + 'qqalbums')
-    setView('', 'album')
+    setView('albums', 'album')
 
 def favourite_songs():
     if not read_favourite_lines(FAV_SONG):
@@ -1206,6 +1229,7 @@ def favourite_songs():
         if plname == groupname or groupname == 'All Songs':
             display = '%s - %s - %s' % (title, artist, album)
             addDirAudio(display, url, 10, iconimage, title, artist, album, 'qq' + plname, 'favsong')
+    setView('songs', 'song')
 
 def add_favourite(name, url, dir, text):
     splitdata = url.split('<>')
@@ -1454,9 +1478,46 @@ def regex_get_all(text, start_with, end_with):
     return r
 
 def setView(content, viewType):
-    # Empty content matches m3sr2019 / Red Light: Estuary WideList shows
-    # custom ListItem.Icon. 'files'/'addons' often hides those row icons.
-    xbmcplugin.setContent(int(sys.argv[1]), content if content is not None else '')
+    # artists, albums, and songs are Kodi's content strings for those folders.
+    # Menus, genres, and charts stay untyped (category nodes).
+    # files/addons hide custom row icons in Estuary WideList.
+    if content not in ('artists', 'albums', 'songs'):
+        content = ''
+    xbmcplugin.setContent(int(sys.argv[1]), content)
+
+def set_music_item(liz, media_type, title='', artist='', album=''):
+    """Folder content and the row type are separate. ListItem.DBType reads the music tag type."""
+    info = {'mediatype': media_type}
+    if title:
+        info['title'] = title
+    if artist:
+        info['artist'] = artist
+    if album:
+        info['album'] = album
+    liz.setInfo('music', info)
+    set_media_type = getattr(liz.getMusicInfoTag(), 'setMediaType', None)
+    if set_media_type:
+        set_media_type(media_type)
+
+def apply_song_art(liz, image, use_fanart=True):
+    """Album cover on thumb and album.thumb. No cover uses the add-on icon, not album.thumb."""
+    image = str(image).strip() if image else ''
+    art = {}
+    if image:
+        art_image = decorate_art_url(image)
+        art['icon'] = art_image
+        art['thumb'] = art_image
+        art['album.thumb'] = art_image
+    else:
+        art['icon'] = iconart
+        art['thumb'] = iconart
+    if use_fanart and fanart:
+        art['fanart'] = fanart
+    liz.setArt(art)
+    try:
+        liz.setIconImage(art['icon'])
+    except Exception:
+        pass
 
 def _is_existing_local_path(path):
     try:
@@ -1571,7 +1632,12 @@ def addDir(name, url, mode, iconimage, type):
             art_image = iconimage if (iconimage and str(iconimage).strip()) else iconart
         apply_list_art(liz, art_image)
         liz.addContextMenuItems(contextMenuItems, replaceItems=False)
-        liz.setInfo( type="Audio", infoLabels={ "Title": name } )
+        if type == 'artists':
+            set_music_item(liz, 'artist', title=name)
+        elif 'album' in type:
+            set_music_item(liz, 'album', title=name)
+        else:
+            liz.setInfo('music', {'title': name})
         ok = xbmcplugin.addDirectoryItem(handle=int(sys.argv[1]),url=u,listitem=liz,isFolder=True)
         return ok
 
@@ -1609,13 +1675,17 @@ def addDirAudio(name, url, mode, iconimage, songname, artist, album, dur, type, 
             suffix = ' [COLOR lime]+[/COLOR]'
             contextMenuItems.append(("[COLOR orange]Remove from Favourite Songs[/COLOR]",'RunPlugin(%s?name=%s&url=%s&mode=68)' % (sys.argv[0], urllib.parse.quote_plus(name.replace(',', '')), urllib.parse.quote_plus(list))))
         liz = xbmcgui.ListItem(name + suffix)
-        apply_list_art(
-            liz,
-            iconimage if (iconimage and str(iconimage).strip()) else iconart,
-            use_fanart=(HIDE_FANART == False),
-        )
+        if mode == 10:
+            apply_song_art(liz, iconimage, use_fanart=(HIDE_FANART == False))
+            set_music_item(liz, 'song', title=songname or name, artist=artist, album=album)
+        else:
+            apply_list_art(
+                liz,
+                iconimage if (iconimage and str(iconimage).strip()) else iconart,
+                use_fanart=(HIDE_FANART == False),
+            )
+            liz.setInfo('music', {'title': songname or name, 'artist': artist, 'album': album})
         liz.addContextMenuItems(contextMenuItems, replaceItems=False)
-        liz.setInfo( type="Audio", infoLabels={ "Title": songname or name, "Artist": artist, "Album": album } )
         ok = xbmcplugin.addDirectoryItem(handle=int(sys.argv[1]),url=u,listitem=liz)
         return ok
 

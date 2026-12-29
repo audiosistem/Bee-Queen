@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 
+import base64
 import re
 import unicodedata
 from datetime import date, timedelta
 from six.moves.urllib_parse import parse_qs, urlencode, urljoin, urlparse
 
+from resources.lib.modules import anime_map
 from resources.lib.modules import client
 from resources.lib.modules import scrape_sources
-from resources.lib.modules import source_utils
 from resources.lib.modules import tmdb_utils
 
 try:
@@ -26,6 +27,8 @@ _HREF = re.compile(r'''href=["']([^"']+)["']''', re.I)
 _LABEL = re.compile(r'(?:Download-\d+|Pixeldrain)\s*\((Sub|Dub)\)', re.I)
 _PIXEL = re.compile(r'https://pixeldrain\.com/u/([A-Za-z0-9]{8})/?', re.I)
 _HEADING = re.compile(r'<h1\b[^>]*>(.*?)</h1>', re.I | re.S)
+_EMBED = re.compile(r'''data-embed-id=["']([^"']+)["']''', re.I)
+_VOE_HOSTS = ('voe.sx', 'voe-unblock.com', 'voe-unblock.net', 'voeunblock.com')
 # TMDB season/episode, first air date, optional hiatus, AniHQ installment slug.
 _SPLIT_SEASONS = {
     ('209867', 1): ((29, 38, '2026-01-16', (34, 1), 'sousou-no-frieren-2nd-season'),),
@@ -62,26 +65,14 @@ def _tmdb(path):
     return data if isinstance(data, dict) else {}
 
 
-def _titles(tmdb, title, localtitle, aliases):
-    seen = []
-    info = _tmdb('tv/%s' % tmdb)
-    for name in (title, localtitle, info.get('name'), info.get('original_name')):
-        if name and name not in seen:
-            seen.append(name)
-    extra = _tmdb('tv/%s/alternative_titles' % tmdb)
-    for row in extra.get('results') or []:
-        name = row.get('title') if isinstance(row, dict) else ''
-        if name and name not in seen:
-            seen.append(name)
-    if isinstance(aliases, list):
-        for row in aliases:
-            name = row.get('title') if isinstance(row, dict) else row
-            if name and name not in seen:
-                seen.append(name)
-    return seen
-
-
-def _episode_pages(tmdb, titles, season, episode):
+def _episode_pages(tmdb, titles, season, episode, info):
+    if str(tmdb) == '37854' and int(season) > 0:
+        page = 'one-piece-episode-%s' % episode
+        yield page, {page}
+        return
+    if str(tmdb) == '46298' and int(season) == 1:
+        page = 'hunterxhunter-2011-episode-%s' % episode
+        yield page, {page, 'hunterhunter-2011-episode-%s' % episode, 'hunter-x-hunter-2011-episode-%s' % episode}
     for first, last, premiere, hiatus, slug in _SPLIT_SEASONS.get((str(tmdb), int(season)), ()):
         if first <= int(episode) <= last:
             offset = int(episode) - first
@@ -97,6 +88,12 @@ def _episode_pages(tmdb, titles, season, episode):
             return
     suffix = 'th' if 11 <= int(season) % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(int(season) % 10, 'th')
     seen = set()
+    for name in anime_map.installment_titles(tmdb, season, titles, info):
+        title = _slug(name)
+        if title and title not in seen:
+            seen.add(title)
+            page = '%s-episode-%s' % (title, episode)
+            yield page, {page}
     for name in titles:
         title = _slug(name)
         if not title or title in seen:
@@ -108,6 +105,26 @@ def _episode_pages(tmdb, titles, season, episode):
         valid = {'%s-episode-%s' % (slug, episode) for slug in season_slugs}
         for slug in season_slugs:
             yield '%s-episode-%s' % (slug, episode), valid
+    meta = _tmdb('tv/%s/season/%s/episode/%s' % (tmdb, season, episode))
+    match = anime_map.episode_match(tmdb, season, episode, meta, info, titles)
+    if match:
+        number, names = str(match[1]), match[2]
+    else:
+        fallback = anime_map.kitsu_episode(tmdb, season, episode, info, titles)
+        if not fallback:
+            return
+        identity, names = fallback
+        number = identity.rsplit(':', 1)[1]
+    series = {_slug(title) for title in titles}
+    tried = set()
+    for name in names:
+        slugs = dict.fromkeys(_slug(alias) for alias in anime_map.installment_route_titles((name,)))
+        pages = {title: '%s-episode-%s' % (title, number) for title in slugs if title and title not in series}
+        headings = set(pages.values())
+        for title, page in pages.items():
+            if page not in tried and not (title in seen and number == str(episode)):
+                tried.add(page)
+                yield page, headings
 
 
 def _files(html):
@@ -118,6 +135,24 @@ def _files(html):
         if not label or not href:
             continue
         found.append((label.group(1).lower(), html_unescape(href.group(1)).strip()))
+    return found
+
+
+def _embeds(html):
+    found = []
+    for raw in _EMBED.findall(html or ''):
+        try:
+            label, url = (base64.b64decode(part).decode('utf-8') for part in raw.split(':', 1))
+        except Exception:
+            continue
+        match = re.fullmatch(r'Stream-\d+(sub|dub)', label)
+        if not match or not url.startswith('https://'):
+            continue
+        host = (urlparse(url).hostname or '').lower()
+        if host.startswith('www.'):
+            host = host[4:]
+        if host in _VOE_HOSTS or host.endswith('.voe.sx'):
+            found.append((match.group(1), url))
     return found
 
 
@@ -185,8 +220,10 @@ class source:
                 aliases = eval(data.get('aliases') or '[]')
             except Exception:
                 aliases = []
-            titles = _titles(tmdb, data.get('title'), data.get('localtitle'), aliases)
-            for slug, valid in _episode_pages(tmdb, titles, season, episode):
+            info = _tmdb('tv/%s' % tmdb)
+            titles = anime_map.series_titles(tmdb, info, data.get('title'), data.get('localtitle'), aliases)
+            labels = {'sub': 'AniHQ Subbed', 'dub': 'AniHQ Dubbed'}
+            for slug, valid in _episode_pages(tmdb, titles, season, episode, info):
                 page = _WATCH + slug + '/'
                 opened = client.request(page, headers=self.headers, timeout=_TIMEOUT, output='extended')
                 if not opened:
@@ -198,12 +235,8 @@ class source:
                 heading = _slug(_plain(found.group(1) if found else ''))
                 if heading not in valid:
                     continue
-                rows = _files(html)
-                if not rows:
-                    continue
-                labels = {'sub': 'AniHQ Subbed', 'dub': 'AniHQ Dubbed'}
                 seen = set()
-                for language, href in rows:
+                for language, href in _files(html):
                     file_id = _pixel_id(href)
                     if not file_id or (language, file_id) in seen:
                         continue
@@ -212,6 +245,18 @@ class source:
                     item = scrape_sources.make_direct_item(
                         hostDict, play, host='Direct', info=labels.get(language, 'AniHQ'),
                         quality='1080p')
+                    if not item.get('url'):
+                        continue
+                    item['source'] = 'AniHQ'
+                    if scrape_sources.check_host_limit(item['source'], self.results):
+                        continue
+                    self.results.append(item)
+                for language, embed in _embeds(html):
+                    if (language, embed) in seen:
+                        continue
+                    seen.add((language, embed))
+                    item = scrape_sources.make_item(
+                        hostDict, embed, info=labels.get(language, 'AniHQ'), quality='1080p')
                     if not item.get('url'):
                         continue
                     item['source'] = 'AniHQ'

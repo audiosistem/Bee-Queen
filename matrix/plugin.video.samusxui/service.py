@@ -211,6 +211,13 @@ def run():
 
     xbmc.log('[SamusXUI/service] run() started', xbmc.LOGINFO)
 
+    # Continue Watching din contul Samus (dacă addonul e conectat la el).
+    try:
+        from resources.lib import samus_sync
+        start_auxiliary(samus_sync.bucla, (monitor,), 'samus_sync')
+    except Exception as e:
+        xbmc.log(f'[SamusXUI/service] samus_sync: {e}', xbmc.LOGWARNING)
+
     while not monitor.abortRequested():
         auxiliary_threads.difference_update(
             thread for thread in auxiliary_threads if not thread.is_alive())
@@ -509,7 +516,33 @@ def run():
                  xbmc.LOGERROR)
 
 
+def _sterge_setari_vechi():
+    """Cheia TMDb nu mai stă în addon; o scoatem și din setările salvate."""
+    try:
+        import xbmcvfs
+        cale = xbmcvfs.translatePath(
+            'special://profile/addon_data/plugin.video.samusxui/settings.xml')
+        if not xbmcvfs.exists(cale):
+            return
+        with open(cale, encoding='utf-8') as f:
+            text = f.read()
+        nou = re.sub(r'[ \t]*<setting id="api_key"[^>]*?(?:/>|>[^<]*</setting>)[ \t]*\r?\n?',
+                     '', text)
+        if nou != text:
+            with open(cale, 'w', encoding='utf-8') as f:
+                f.write(nou)
+    except Exception:
+        pass
+
+
 def main():
+    _sterge_setari_vechi()
+    try:
+        from resources.lib import garda as _garda
+        if _garda.c1():
+            return
+    except Exception:
+        pass
     service_window = xbmcgui.Window(10000)
     if service_window.getProperty(_SERVICE_PROPERTY):
         return

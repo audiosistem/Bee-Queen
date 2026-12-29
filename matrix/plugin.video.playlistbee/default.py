@@ -333,6 +333,7 @@ def Categories():
 
     AddDir("[COLOR yellow][B]{0}[/B][/COLOR]".format(getLocaleString(30001)), "newList", 20, os.path.join(iconsDir, "NewList.ico"), isFolder=False)
     AddDir("[COLOR yellow][B]{0}[/B][/COLOR]".format(getLocaleString(30040)), "newDirectory", 43, os.path.join(iconsDir, "New-folder.png"), isFolder=False)
+    AddDir("[COLOR lime][B]Refresh VOD (filme / seriale)[/B][/COLOR]", "refreshvod", 95, os.path.join(iconsDir, "setting.png"), isFolder=False)
 
     vDirs = ReadList(vDirectoriesFile)
 
@@ -1492,9 +1493,12 @@ def _tmdb_list_kind(url, list_name=''):
         pass
     core = _tmdb_core_name(label or list_name)
     ul = (url or '').lower()
-    if core.startswith('movies') or '/movies' in ul or 'movies_' in ul:
+    if core.startswith(('movies', 'filme', 'film')) or '/movies' in ul or 'movies_' in ul \
+            or '/filme' in ul or 'movies' in core:
         return 'movie'
-    if core.startswith('showtv') or core.startswith('tv shows') or 'showtv' in ul or 'seriestv' in ul:
+    if core.startswith(('showtv', 'tv shows', 'seriale', 'seriestv', 'series')) \
+            or 'showtv' in ul or 'seriestv' in ul or '/series' in ul \
+            or 'seriale' in core:
         return 'tv'
     return None
 
@@ -4877,6 +4881,430 @@ def _failover_candidates(name, url, listurl=''):
     return cands[:12]
 
 
+_VOD_LISTS_MEM = {}
+_VOD_KIND_MEM = {}
+_VOD_INDEX_TTL_MIN = 60     # cache VOD; dupa upload foloseste Refresh VOD (mode 95)
+_VOD_HINT_RE = re.compile(r'(?i)movie|film|serie|serial|show|vod|cinema|4k')
+_VOD_DB_PATH = os.path.join(cacheDir, 'vod_index.db')
+
+
+def _tmdb_vod_cache_path(url):
+    return os.path.join(cacheDir, 'm3u_{0}.json'.format(hashlib.md5(url.encode()).hexdigest()))
+
+
+def _tmdb_vod_index_entries(refresh=False):
+    """Indexul listelor: cache-ul local e preferat (instant); refresh=1 forteaza
+    descarcarea indexului curent (util imediat dupa ce au fost urcate liste noi)."""
+    path = os.path.join(cacheDir, 'index_cache.json')
+    if refresh:
+        try:
+            data = requests.get(INDEX_URL, timeout=FETCH_TIMEOUT, headers=EPG_HEADERS).json()
+            if isinstance(data, list) and data:
+                tmp = path + '.tmp'
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, ensure_ascii=False)
+                os.replace(tmp, path)
+                return data
+        except Exception as ex:
+            xbmc.log('[{0}] TMDb VOD: refresh index esuat, folosesc cache-ul: {1}'.format(AddonID, ex), 2)
+    try:
+        if os.path.isfile(path):
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data, list) and data:
+                return data
+    except Exception:
+        pass
+    try:
+        return GetIndexEntries() or []
+    except Exception:
+        return []
+
+
+def _tmdb_vod_lists(kind, refresh=False):
+    """Toate listele din index + cele adaugate manual, in ordinea din index.
+    Listele cu nume/URL cunoscute sunt marcate 'sigur'; cele cu nume nou vor fi
+    recunoscute dupa continutul canalelor (tvg-tmdbid, tvg-type, SxxEyy, URL)."""
+    entries = []
+    try:
+        entries += _tmdb_vod_index_entries(refresh=refresh)
+    except Exception:
+        pass
+    try:
+        entries += ReadList(playlistsFile) or []
+    except Exception:
+        pass
+    out = []
+    seen = set()
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        u = (e.get('url') or '').strip()
+        if not u or '.plx' in u or u in seen:
+            continue
+        seen.add(u)
+        k = _tmdb_list_kind(u, e.get('name', ''))
+        if k == kind:
+            out.append((u, e.get('name', ''), True))
+        elif k is None:
+            out.append((u, e.get('name', ''), False))
+    return out
+
+
+def _tmdb_vod_load(url, refresh=False):
+    """Incarcarea listei VOD cu memoizare pe mtime-ul cache-ului local.
+    Cache TTL scurt (15 min) ca noile titluri urcate sa apara rapid."""
+    path = _tmdb_vod_cache_path(url)
+    try:
+        mt = os.path.getmtime(path) if os.path.isfile(path) else 0
+        hit = _VOD_LISTS_MEM.get(url)
+        if hit and hit[0] == mt and not refresh:
+            return hit[1]
+    except Exception:
+        mt = 0
+    ch = None
+    if refresh:
+        try:
+            ch = common.m3u2list(url, 0)
+            if ch:
+                tmp = path + '.tmp'
+                with open(tmp, 'w', encoding='utf-8') as f:
+                    json.dump(ch, f, ensure_ascii=False, separators=(',', ':'))
+                os.replace(tmp, path)
+        except Exception as ex:
+            xbmc.log('[{0}] TMDb VOD: refresh lista {1} esuat: {2}'.format(AddonID, url, ex), 2)
+    if not ch:
+        ch = LoadM3u(url, _VOD_INDEX_TTL_MIN)
+    try:
+        mt = os.path.getmtime(path) if os.path.isfile(path) else 0
+    except Exception:
+        pass
+    _VOD_LISTS_MEM[url] = (mt, ch)
+    return ch
+
+
+def _tmdb_vod_kind_of(url, chList):
+    """Clasificare dupa continut, memorata pe mtime: recunoaste orice lista VOD
+    nou-urcata, indiferent de numele sau URL-ul ei."""
+    try:
+        path = _tmdb_vod_cache_path(url)
+        mt = os.path.getmtime(path) if os.path.isfile(path) else 0
+        hit = _VOD_KIND_MEM.get(url)
+        if hit and hit[0] == mt:
+            return hit[1]
+    except Exception:
+        mt = 0
+    kind = _tmdb_kind_from_channels(chList) or ''
+    _VOD_KIND_MEM[url] = (mt, kind)
+    return kind
+
+
+def _tmdb_vod_score(channel, kind, tmdb, title_n, year, season, episode):
+    """Scor de potrivire: ID-ul TMDB din lista e decisiv, altfel titlu + an / S+E."""
+    ctid = str(channel.get('tvg_tmdbid') or '').strip()
+    id_ok = bool(tmdb and ctid == str(tmdb))
+    if kind == 'movie':
+        score = 0
+        ctitle, cyear = _tmdb_parse_movie(channel.get('display_name') or '')
+        cn = _tmdb_norm(ctitle)
+        if title_n and cn:
+            if cn == title_n:
+                score += 400
+            elif cn.startswith(title_n + ' ') or title_n.startswith(cn + ' '):
+                score += 250
+            elif title_n in cn or cn in title_n:
+                score += 150
+        if year and (str(year) in (channel.get('display_name') or '') or str(cyear) == str(year)):
+            score += 100
+        if id_ok:
+            score += 1000
+        if score >= 1000 or (score >= 400 and (not year or score >= 500)):
+            return score
+        return 0
+    # episod: sezonul si episodul trebuie sa coincida exact
+    cseason = _episode_season(channel)
+    try:
+        cepisode = int(channel.get('tvg_episode'))
+    except (TypeError, ValueError):
+        cepisode = None
+    if season is None or episode is None or cseason != season or cepisode != episode:
+        return 0
+    score = 800
+    if id_ok:
+        score += 1000
+    cshow = _tmdb_norm(channel.get('serie_title') or '') or _show_key(channel)
+    if title_n and cshow:
+        if cshow == title_n:
+            score += 400
+        elif title_n in cshow or cshow in title_n:
+            score += 250
+    if id_ok or (score >= 1200 and cshow == title_n):
+        return score
+    return 0
+
+
+def _tmdb_vod_db_urls():
+    """Listele care intra in indexul VOD (acelasi set pentru filme si seriale,
+    ca semnatura sa nu se schimbe intre cele doua tipuri)."""
+    entries = []
+    try:
+        entries += _tmdb_vod_index_entries()
+    except Exception:
+        pass
+    try:
+        entries += ReadList(playlistsFile) or []
+    except Exception:
+        pass
+    urls = []
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        u = (e.get('url') or '').strip()
+        nm = e.get('name') or ''
+        if not u or '.plx' in u:
+            continue
+        if _tmdb_list_kind(u, nm) in ('movie', 'tv') or _VOD_HINT_RE.search(nm) \
+                or _VOD_HINT_RE.search(u) or os.path.isfile(_tmdb_vod_cache_path(u)):
+            if u not in urls:
+                urls.append(u)
+    return urls
+
+
+def _tmdb_vod_db_sig(urls):
+    """Semnatura fisierelor cache VOD: se schimba doar cand listele sunt actualizate."""
+    h = hashlib.md5()
+    for u in sorted(urls):
+        try:
+            st = os.stat(_tmdb_vod_cache_path(u))
+            h.update(('%s|%s|%s;' % (u, int(st.st_mtime), st.st_size)).encode('utf-8'))
+        except Exception:
+            h.update((u + '|missing;').encode('utf-8'))
+    return h.hexdigest()
+
+
+def _tmdb_vod_db_open(urls, sig):
+    """Index SQLite tmdb(/S/E) -> canal, reconstruit doar la schimbarea listelor.
+    Cautarea devine O(1), fara a parsa zeci de mii de canale la fiecare clic."""
+    import sqlite3
+    con = None
+    try:
+        con = sqlite3.connect(_VOD_DB_PATH, timeout=3)
+        con.execute('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)')
+        row = con.execute('SELECT v FROM meta WHERE k = ?', ('sig',)).fetchone()
+        if row and row[0] == sig:
+            return con
+        con.execute('DROP TABLE IF EXISTS vod')
+        con.execute('CREATE TABLE vod (key TEXT PRIMARY KEY, list_url TEXT, name TEXT, url TEXT, logo TEXT)')
+        total = 0
+        for u in urls:
+            p = _tmdb_vod_cache_path(u)
+            if not os.path.isfile(p):
+                continue
+            try:
+                with open(p, 'r', encoding='utf-8') as f:
+                    chList = json.load(f)
+            except Exception:
+                continue
+            rows = []
+            for c in chList:
+                tid = str(c.get('tvg_tmdbid') or '').strip()
+                if not tid.isdigit():
+                    continue
+                dn = c.get('display_name') or ''
+                cu = c.get('url') or ''
+                if not cu:
+                    continue
+                lg = c.get('tvg_logo') or ''
+                if _SE_RE.search(dn) or c.get('tvg_season') or c.get('tvg_episode'):
+                    s = _episode_season(c)
+                    try:
+                        e = int(c.get('tvg_episode'))
+                    except (TypeError, ValueError):
+                        e = None
+                    if s is None or e is None:
+                        continue
+                    key = 'e|%s|%s|%s' % (tid, s, e)
+                else:
+                    key = 'm|%s' % tid
+                rows.append((key, u, dn, cu, lg))
+            if rows:
+                # INSERT OR IGNORE: prima lista din index (MOVIES / ShowTV) are prioritate
+                con.executemany('INSERT OR IGNORE INTO vod VALUES (?,?,?,?,?)', rows)
+                total += len(rows)
+        con.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('sig', sig))
+        con.commit()
+        xbmc.log('[{0}] VOD index rebuild: {1} liste, {2} titluri'.format(AddonID, len(urls), total), 2)
+        return con
+    except Exception as ex:
+        xbmc.log('[{0}] VOD index error: {1}'.format(AddonID, ex), 2)
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
+        return None
+
+
+def RefreshVodCaches():
+    """Reimprospateaza indexul + cache-ul listelor de filme/seriale dupa ce au
+    fost urcate liste noi; nu e nevoie de modificari de cod."""
+    entries = _tmdb_vod_index_entries(refresh=True)
+    urls = []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        u = (e.get('url') or '').strip()
+        nm = e.get('name') or ''
+        if not u or '.plx' in u:
+            continue
+        if _tmdb_list_kind(u, nm) or _VOD_HINT_RE.search(nm) or _VOD_HINT_RE.search(u):
+            if u not in urls:
+                urls.append(u)
+
+    def _one(u):
+        path = _tmdb_vod_cache_path(u)
+        raw_tmp = path + '.raw.tmp'
+        try:
+            r = requests.get(u, timeout=(5, 30), headers=EPG_HEADERS)
+            r.raise_for_status()
+            with open(raw_tmp, 'wb') as f:
+                f.write(r.content)
+            ch = common.m3u2list(raw_tmp, 0)
+            if not ch:
+                return False
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(ch, f, ensure_ascii=False, separators=(',', ':'))
+            os.replace(tmp, path)
+            _VOD_LISTS_MEM[u] = (os.path.getmtime(path), ch)
+            _VOD_KIND_MEM.pop(u, None)
+            return True
+        except Exception as ex:
+            xbmc.log('[{0}] Refresh VOD {1}: {2}'.format(AddonID, u, ex), 2)
+            return False
+        finally:
+            try:
+                os.remove(raw_tmp)
+            except Exception:
+                pass
+
+    ok = 0
+    ex_pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
+    try:
+        futs = [ex_pool.submit(_one, u) for u in urls]
+        for fut in concurrent.futures.as_completed(futs, timeout=120):
+            try:
+                ok += bool(fut.result())
+            except Exception:
+                pass
+    finally:
+        try:
+            ex_pool.shutdown(wait=False, cancel_futures=True)
+        except TypeError:   # Python 3.8 (Kodi 19)
+            ex_pool.shutdown(wait=False)
+    try:
+        if os.path.isfile(_VOD_DB_PATH):
+            os.remove(_VOD_DB_PATH)
+    except Exception:
+        pass
+    xbmc.log('[{0}] Refresh VOD: {1}/{2} liste actualizate'.format(AddonID, ok, len(urls)), 2)
+    try:
+        xbmcgui.Dialog().notification(AddonName, 'VOD refresh: {0}/{1} liste'.format(ok, len(urls)), icon, 4000)
+    except Exception:
+        pass
+    try:
+        xbmc.executebuiltin('Container.Refresh()')
+    except Exception:
+        pass
+
+
+def PlayTmdbVod(params):
+    """Redare VOD ceruta de TMDb Helper (players/playlistbee.json, mode=94).
+    Gaseste filmul / episodul in listele VOD configurate si il trimite catre
+    PlayUrl, ca sa aiba probe, failover pe cele 3 surse si reconectare."""
+    kind = (params.get('kind') or '').strip().lower()
+    tmdb = (params.get('tmdb') or '').strip()
+    imdb = (params.get('imdb') or '').strip()
+    title = CleanName(params.get('title') or '')
+    year = (params.get('year') or '').strip()
+    try:
+        season = int(params.get('season'))
+    except (TypeError, ValueError):
+        season = None
+    try:
+        episode = int(params.get('episode'))
+    except (TypeError, ValueError):
+        episode = None
+    if kind not in ('movie', 'episode', 'tv'):
+        kind = 'episode' if (season is not None and episode is not None) else 'movie'
+    want = 'tv' if kind in ('episode', 'tv') else 'movie'
+    title_n = _tmdb_norm(title)
+    refresh = (params.get('refresh') or '').strip().lower() in ('1', 'true', 'yes')
+    lists = _tmdb_vod_lists(want, refresh=refresh)
+    # Pasul 1: listele VOD cunoscute (rapid, fara descarcari de liste live).
+    # Pasul 2: liste cu nume nou, recunoscute dupa continut; le verificam doar
+    # pe cele cu indiciu VOD in nume/URL sau deja in cache, ca sa nu descarcam
+    # cele ~95 de liste live de fiecare data.
+    ordered = [i for i in lists if i[2]]
+    unknowns = [i for i in lists if not i[2]
+                and (_VOD_HINT_RE.search(i[1] or '') or _VOD_HINT_RE.search(i[0] or '')
+                     or os.path.isfile(_tmdb_vod_cache_path(i[0])))]
+    # Cale rapida: indexul SQLite local (O(1)), reconstruit automat cand se
+    # schimba vreun fisier cache VOD (deci si dupa upload de liste noi).
+    if tmdb.isdigit():
+        db_urls = _tmdb_vod_db_urls()
+        db_con = None
+        try:
+            db_con = _tmdb_vod_db_open(db_urls, _tmdb_vod_db_sig(db_urls))
+        except Exception:
+            db_con = None
+        if db_con is not None:
+            try:
+                key = ('e|%s|%s|%s' % (tmdb, season, episode)) if want == 'tv' else ('m|%s' % tmdb)
+                row = db_con.execute('SELECT list_url, name, url, logo FROM vod WHERE key = ?', (key,)).fetchone()
+            except Exception:
+                row = None
+            finally:
+                try:
+                    db_con.close()
+                except Exception:
+                    pass
+            if row:
+                lurl, cname, curl, clogo = row
+                xbmc.log('[{0}] TMDb Helper (VOD index) -> {1} ({2}): {3}'.format(AddonID, cname, lurl, curl), 2)
+                PlayUrl(cname, curl, clogo or '', listurl=lurl)
+                return
+    best = None
+    for lurl, lname, confident in ordered + unknowns:
+        try:
+            chList = _tmdb_vod_load(lurl, refresh=refresh)
+        except Exception as ex:
+            xbmc.log('[{0}] TMDb VOD: lista {1} indisponibila: {2}'.format(AddonID, lname, ex), 2)
+            continue
+        if not confident and _tmdb_vod_kind_of(lurl, chList) != want:
+            continue
+        for ch in chList or []:
+            sc = _tmdb_vod_score(ch, want, tmdb, title_n, year, season, episode)
+            if sc > 0 and (best is None or sc > best[0]):
+                best = (sc, ch, lurl)
+        if best and best[0] >= 1000:
+            break
+    if not best:
+        msg = 'TMDb Helper: {0} nu se afla in listele Playlistbee'.format(title or tmdb)
+        xbmc.log('[{0}] {1} (tmdb={2}, s={3}, e={4})'.format(AddonID, msg, tmdb, season, episode), 2)
+        try:
+            xbmcgui.Dialog().notification(AddonName, msg, xbmcgui.NOTIFICATION_ERROR, 5000)
+        except Exception:
+            pass
+        xbmcplugin.setResolvedUrl(int(sys.argv[1]), False, xbmcgui.ListItem())
+        return
+    _sc, ch, lurl = best
+    cname = ch.get('display_name') or title
+    curl = ch.get('url') or ''
+    xbmc.log('[{0}] TMDb Helper -> {1} ({2}, scor {3}): {4}'.format(AddonID, cname, lurl, _sc, curl), 2)
+    PlayUrl(cname, curl, ch.get('tvg_logo') or '', listurl=lurl)
+
+
 def PlayTrailer(params):
     """Trailer prin bridge: script.beeflix.trailer -> tmdbm.trailers (subtitrari traduse)."""
     tmdbid = (params.get('tmdbid') or '').strip()
@@ -5574,6 +6002,12 @@ try:
 
     elif mode == 93:
         PlayTrailer(params)
+
+    elif mode == 94:
+        PlayTmdbVod(params)
+
+    elif mode == 95:
+        RefreshVodCaches()
 
 except Exception as e:
     xbmc.log("[{0}] Fatal error in default.py: {1}".format(AddonID, str(e)), 4)

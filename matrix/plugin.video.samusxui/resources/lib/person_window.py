@@ -4,6 +4,7 @@ import unicodedata
 from datetime import date
 
 import xbmc
+from . import garda as _garda
 import xbmcgui
 import xbmcaddon
 
@@ -474,7 +475,7 @@ class PersonWindow(xbmcgui.WindowXML):
             self._navigate_to_person(navigate_to[0])
         elif play_action in ('play', 'sources') and media == 'movie':
             xbmc.executebuiltin(
-                f'RunPlugin(plugin://plugin.video.samusxui?action=play_movie&tmdb_id={tmdb_id}&show_sources=1)')
+                f'RunPlugin(plugin://plugin.video.samusxui?action=play_movie&tmdb_id={tmdb_id}&show_sources=1&g={_garda.semn("play_movie", tmdb_id)})')
         elif play_action in ('seasons', 'play', 'sources') and media == 'tv':
             from .seasons_window import SeasonsWindow
             win = SeasonsWindow('tv_seasons.xml', ADDON_PATH, 'Default', '1080i')
