@@ -1,3 +1,86 @@
+[B][COLOR FF00BFFF]v1.0.53[/COLOR][/B]
+- Auto Sync: variable delay for subtitles made for another cut of the film (full SRT or embedded reference); lines keep their duration, short lines are extended to reading speed and a 50 ms gap is kept.
+- SRT decoding: UTF-16 (with or without BOM) and ANSI code pages chosen by plausibility, so diacritics survive the sync.
+- Live embedded subtitle: setSubtitles() is called at most every 8 s (or 60 new cues, min 2 s apart), or immediately for a cue about to be shown; final publish at the end.
+
+[B][COLOR FF00BFFF]v1.0.52[/COLOR][/B]
+- Auto Sync on Usenet VFS is now capped by bytes (250 MB), not by cue count: the window starts near the playback position and its cue count adapts to the article size (about 360 cues on 700 KB articles, 60 on 4 MB articles). The middle window is tried only when it stays within the budget; otherwise live sync collects cues from the articles the player fetches anyway.
+
+[B][COLOR FF00BFFF]v1.0.51[/COLOR][/B]
+- Auto Sync on Usenet VFS reads a sample of 600 consecutive cues from the middle of the track with at most 6 side readers instead of the whole subtitle: much less extra traffic while the film plays.
+
+[B][COLOR FF00BFFF]v1.0.50[/COLOR][/B]
+- Auto Sync: downloaded SRTs are translated fully first, then live-synced; progressive translation only for subtitles read live from the video.
+- Incomplete translations are no longer saved; saving requires a complete source track and all lines translated.
+- Gemini quota fallback: 3x429 per key/quota group per day; slow models fall back to 3.5-lite → 3.1-lite → 2.5-lite only after all keys are exhausted.
+- Fresh playback from the start ignores cached embedded blocks; cache is reused only when resuming/seeking.
+- New settings to hide Auto Sync notifications and embedded subtitle reading notifications.
+
+[B][COLOR FF00BFFF]v1.0.49[/COLOR][/B]
+- Auto Sync: downloaded or saved subtitles are aligned to the subtitle track embedded in the playing video (HTTP/debrid MKV and Usenet VFS with a Cues index).
+- Corrects a constant delay and frame-rate drift (23.976 / 24 / 25). Only confident matches are applied; otherwise the original timing is kept.
+- Settings → General: Auto Sync Subtitles (on/off) and Auto Sync Tolerance (Off, 100-500 ms; default 300 ms).
+- Auto Sync runs before translation, so the translated SRT keeps the corrected timing.
+- Auto Sync runs in the background: the subtitle window closes at once and the player stays usable. The synced (or original) SRT is activated when ready; translation starts after sync.
+- Clear message when a Usenet release has embedded SRT tracks without a Cues index (they cannot be read ahead for sync).
+- Auto Sync live: for a Usenet subtitle track without an index, the first sync starts as soon as enough lines are read ahead (8 lines / 15 s), then improves as more lines arrive. No extra Usenet traffic; the player stays usable. Small refinements inside the Auto Sync Tolerance no longer reload the active subtitle.
+- Auto Sync from another SRT: if the video has no embedded subtitle, another-language SRT from OpenSubtitles can be used as timing reference. Choice in Settings → Subtitle Sync (Auto / Off).
+- New setting: Strip SDH tags from subtitle text. Removes sound descriptions in [brackets] or (parentheses) and speaker labels like JOHN: from downloaded, local and in-video subtitles before playback and translation. Sound-only cues are removed; normal dialogue and timings stay.
+- Only confident matches change timing; the original timing stays otherwise. Sync still runs before translation.
+
+[B][COLOR FF00BFFF]v1.0.48[/COLOR][/B]
+- New translation engines in Settings → Robot: OpenRouter, SubMaker (ElfHosted), Groq, OpenAI and Claude.
+- OpenRouter: Auto (GPT-6 Luna → Gemini 3.1 Flash Lite), a specific model or a custom ID.
+- Groq: GPT-OSS 120B; OpenAI: GPT-6 Luna / Terra; Claude: Sonnet 5.5 / Haiku 5.5.
+- SubMaker: paste the Install URL or 32-character token in API KEYS.
+- Files are saved with the engine in the name: (OpenRouter), (SubMaker), (Groq), (OpenAI), (Claude).
+
+[B][COLOR FF00BFFF]v1.0.47[/COLOR][/B]
+- Subtitles inside the video appear in the subtitle list with their line count, marked [FROM MKV], for the target language and English (all tracks with Show ALL available languages; all tracks if neither exists).
+- Works with HTTP links (debrid, EasyNews Direct), Usenet (TMDb Movies VFS) and P2P (TorrServer).
+- HTTP/debrid/EasyNews: the whole track is read with Range requests.
+- Usenet: tracks with Cues are read ahead in parallel; others are followed live (setting: read the whole subtitle before translating, on by default; needs vfs.tmdbm 0.1.16).
+- P2P: live reading, one small Range window per line as the player reaches it.
+- Live translation (Google/Gemini) sends available lines just before they run out and finishes the rest when the film stops.
+
+[B][COLOR FF00BFFF]v1.0.46[/COLOR][/B]
+- Added Google Translate (Free, No API key) translation engine
+- Applies the same formatting cleanup as Gemini (dashes, italics, ♪ tags, interjections, line balancing)
+- Google Translate (Free, No API) is now the default engine on a fresh install
+- Removed Lingva: all public instances are dead (403/502/404/expired certificate)
+
+[B][COLOR FF00BFFF]v1.0.44[/COLOR][/B]
+- Added Gemini Helium (Slow)
+- SRT files are now saved as plain UTF-8 (without BOM)
+- Fixed mojibake characters in subtitles (e.g. â™ª -> ♪)
+- Gemini 3 Flash Preview now uses the v1beta endpoint
+
+[B][COLOR FF00BFFF]v1.0.43[/COLOR][/B]
+- New provider OSv3 (OpenSubtitles v3); Fast mode now races all 4 providers
+
+[B][COLOR FF00BFFF]v1.0.42[/COLOR][/B]
+- Playback links, the translation robot logs and the uploaded Kodi log now mask a user:password inside URLs and token/key/signature query values with ***.
+- An already decoded playback link can no longer expose the account login: the undecoded link is logged, and a decoded link from an older log is masked in full before the log is uploaded.
+
+[B][COLOR FF00BFFF]v1.0.41[/COLOR][/B]
+- Final SRT enforces a minimum 50ms gap between blocks, and null characters in source files no longer crash translation
+
+[B][COLOR FF00BFFF]v1.0.40[/COLOR][/B]
+- Guard: only one translation at a time - picking another SRT while translating now shows a notification (stop the video and play again to translate the new one)
+
+[B][COLOR FF00BFFF]v1.0.39[/COLOR][/B]
+- Added Arabic language support (subtitle search + translation)
+
+[B][COLOR FF00BFFF]v1.0.38[/COLOR][/B]
+- Added Gemini 3.7 Flash (Slow) 
+
+[B][COLOR FF00BFFF]v1.0.37[/COLOR][/B]
+- Added Indonesian language support (subtitle search + translation)
+
+[B][COLOR FF00BFFF]v1.0.36[/COLOR][/B]
+- Removed Google Translate – only Lingva and Gemini remain
+- Added Gemini 3.6 Flash (Slow) and Gemini 3.5 Flash Lite (Fast) models
+
 [B][COLOR FF00BFFF]v1.0.35[/COLOR][/B]
 - Added robot sufix to final srt name
 - Fixed some small bugs

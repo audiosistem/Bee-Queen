@@ -19,6 +19,7 @@ from resources.libs.common import tools
 
 PVR_ADDON = 'pvr.iptvsimple'
 BUILD_DELAY = 30  # seconds; let Kodi finish loading widgets before touching the network
+PVR_INSTALL_TIMEOUT = 180  # seconds; InstallAddon from a repo took ~80 s in practice
 
 
 def _safe(step, func, *args, **kwargs):
@@ -41,11 +42,12 @@ def install_pvr_simple():
         return
 
     logging.log("[PVR Auto-Install] Add-on {0} was not found. Starting installation...".format(PVR_ADDON), level=xbmc.LOGINFO)
+    started = time.time()
     xbmc.executebuiltin('InstallAddon({0})'.format(PVR_ADDON))
 
     # poll instead of a fixed sleep: enables the add-on as soon as it exists
     enabled = False
-    for _ in range(20):
+    for _ in range(PVR_INSTALL_TIMEOUT):
         if _wait(1):
             return
         if xbmc.getCondVisibility('System.HasAddon({0})'.format(PVR_ADDON)):
@@ -53,12 +55,60 @@ def install_pvr_simple():
             break
 
     if not enabled:
-        logging.log("[PVR Auto-Install] Installation did not finish in time.", level=xbmc.LOGWARNING)
+        logging.log("[PVR Auto-Install] Installation did not finish within {0}s.".format(PVR_INSTALL_TIMEOUT), level=xbmc.LOGERROR)
         return
 
     cmd = '{"jsonrpc":"2.0","method":"Addons.SetAddonEnabled","params":{"addonid":"%s","enabled":true},"id":1}' % PVR_ADDON
     xbmc.executeJSONRPC(cmd)
-    logging.log("[PVR Auto-Install] Enable command sent.", level=xbmc.LOGINFO)
+    logging.log("[PVR Auto-Install] Installed in {0:.0f}s; enable command sent.".format(time.time() - started), level=xbmc.LOGINFO)
+
+
+def clean_pending_wipe():
+    """Delete leftovers of a previous fresh install that could not be removed because
+    Kodi still had them locked (install.wipe() writes 'path|mtime' lines to
+    userdata/al8ina_pending_wipe.txt). A path is only removed when its mtime is still
+    the recorded one - a fresh copy extracted afterwards is never touched."""
+    import shutil
+    pending = os.path.join(CONFIG.USERDATA, 'al8ina_pending_wipe.txt')
+    if not os.path.isfile(pending):
+        return
+    try:
+        with open(pending, 'r', encoding='utf-8') as f:
+            lines = [l.rstrip('\n') for l in f if l.strip()]
+    except OSError as e:
+        logging.log("[Pending Wipe] cannot read list: {0}".format(e), level=xbmc.LOGWARNING)
+        return
+    remaining = []
+    removed = 0
+    for line in lines:
+        path, _, mtime = line.rpartition('|')
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            current = '{0:.0f}'.format(os.path.getmtime(path))
+        except OSError:
+            current = ''
+        if mtime and current != mtime:
+            continue  # replaced by a fresh copy since the failed delete
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+            removed += 1
+        except Exception as e:
+            remaining.append(line)
+            logging.log("[Pending Wipe] still locked: {0} ({1})".format(path, e), level=xbmc.LOGDEBUG)
+    if removed:
+        logging.log("[Pending Wipe] removed {0} leftover item(s) from the previous install".format(removed), level=xbmc.LOGINFO)
+    try:
+        if remaining:
+            with open(pending, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(remaining) + '\n')
+        else:
+            os.remove(pending)
+    except OSError:
+        pass
 
 
 def auto_install_repo():
@@ -197,6 +247,7 @@ check_for_video()
 
 _safe('folders', tools.ensure_folders)
 _safe('paths', check.check_paths)
+_safe('pending wipe', clean_pending_wipe)
 
 # 0a. Keep the credential vault up to date on every start-up (change-detected:
 #     only writes when a Trakt/debrid/login/API credential was added or changed).

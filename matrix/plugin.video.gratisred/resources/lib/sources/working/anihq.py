@@ -127,6 +127,52 @@ def _episode_pages(tmdb, titles, season, episode, info):
                 yield page, headings
 
 
+def _movie_pages(tmdb, title, localtitle, aliases, year):
+    info = _tmdb('movie/%s' % tmdb)
+    titles = anime_map.movie_search_titles(tmdb, info, title, localtitle, aliases)
+    mapped, _anilist = anime_map.movie_titles({
+        'title': info.get('title') or title,
+        'original_title': info.get('original_title') or localtitle,
+        'originaltitle': info.get('original_title') or localtitle,
+        'year': (info.get('release_date') or '')[:4] or year,
+        'release_date': info.get('release_date') or '',
+    })
+    names = tuple(dict.fromkeys((*mapped, *titles)))
+    film_year = str((info.get('release_date') or year or ''))[:4]
+    seen = set()
+    headers = {'User-Agent': client.UserAgent, 'Referer': SITE + '/'}
+    for name in names:
+        slug = _slug(name)
+        if not slug or slug in seen:
+            continue
+        seen.add(slug)
+        show = SITE + '/anime-show/' + slug + '/'
+        opened = client.request(show, headers=headers, timeout=_TIMEOUT, output='extended')
+        if not opened:
+            continue
+        html, _hdrs, _resp, _cookie, final = opened
+        if (urlparse(final or '').path or '').rstrip('/') != urlparse(show).path.rstrip('/'):
+            continue
+        if film_year and film_year not in (html or ''):
+            continue
+        if not re.search(r'>\s*Movie\s*<', html or '', re.I):
+            continue
+        watch = []
+        for href in re.findall(r'https://anihq\.cc/watch/([a-z0-9-]+)/', html or '', re.I):
+            if href not in watch:
+                watch.append(href)
+        if len(watch) == 1:
+            page = watch[0]
+        else:
+            first = [href for href in watch if href.endswith('-episode-1')]
+            if len(first) != 1:
+                continue
+            page = first[0]
+        valid = {page, slug, *(_slug(alias) for alias in names),
+                 *('%s-episode-1' % _slug(alias) for alias in names if _slug(alias))}
+        yield page, valid
+
+
 def _files(html):
     found = []
     for attrs, inner in _DL_ITEM.findall(html or ''):
@@ -185,6 +231,16 @@ class source:
         self.probe_headers = dict(self.headers)
 
 
+    def movie(self, imdb, tmdb, title, localtitle, aliases, year):
+        if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
+            return
+        packed = aliases if isinstance(aliases, str) else repr(aliases or [])
+        return urlencode({
+            'tmdb': tmdb, 'imdb': imdb or '', 'title': title or '', 'localtitle': localtitle or '',
+            'aliases': packed, 'year': year or '', 'media': 'movie',
+        })
+
+
     def tvshow(self, imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year):
         if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
             return
@@ -211,63 +267,73 @@ class source:
             data = parse_qs(url)
             data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
             tmdb = str(data.get('tmdb') or '')
-            season, episode = data.get('season'), data.get('episode')
-            if not tmdb.isdigit() or not str(season).isdigit() or not str(episode).isdigit():
-                return self.results
-            if int(season) < 1 or int(episode) < 1:
+            if not tmdb.isdigit():
                 return self.results
             try:
                 aliases = eval(data.get('aliases') or '[]')
             except Exception:
                 aliases = []
-            info = _tmdb('tv/%s' % tmdb)
-            titles = anime_map.series_titles(tmdb, info, data.get('title'), data.get('localtitle'), aliases)
             labels = {'sub': 'AniHQ Subbed', 'dub': 'AniHQ Dubbed'}
-            for slug, valid in _episode_pages(tmdb, titles, season, episode, info):
-                page = _WATCH + slug + '/'
-                opened = client.request(page, headers=self.headers, timeout=_TIMEOUT, output='extended')
-                if not opened:
-                    continue
-                html, _hdrs, _resp, _cookie, final = opened
-                if (urlparse(final or '').path or '').rstrip('/') != urlparse(page).path.rstrip('/'):
-                    continue
-                found = _HEADING.search(html or '')
-                heading = _slug(_plain(found.group(1) if found else ''))
-                if heading not in valid:
-                    continue
-                seen = set()
-                for language, href in _files(html):
-                    file_id = _pixel_id(href)
-                    if not file_id or (language, file_id) in seen:
-                        continue
-                    seen.add((language, file_id))
-                    play = 'https://pixeldrain.com/api/file/' + file_id
-                    item = scrape_sources.make_direct_item(
-                        hostDict, play, host='Direct', info=labels.get(language, 'AniHQ'),
-                        quality='1080p')
-                    if not item.get('url'):
-                        continue
-                    item['source'] = 'AniHQ'
-                    if scrape_sources.check_host_limit(item['source'], self.results):
-                        continue
-                    self.results.append(item)
-                for language, embed in _embeds(html):
-                    if (language, embed) in seen:
-                        continue
-                    seen.add((language, embed))
-                    item = scrape_sources.make_item(
-                        hostDict, embed, info=labels.get(language, 'AniHQ'), quality='1080p')
-                    if not item.get('url'):
-                        continue
-                    item['source'] = 'AniHQ'
-                    if scrape_sources.check_host_limit(item['source'], self.results):
-                        continue
-                    self.results.append(item)
-                if self.results:
+            if data.get('media') == 'movie':
+                pages = _movie_pages(tmdb, data.get('title'), data.get('localtitle'), aliases, data.get('year'))
+            else:
+                season, episode = data.get('season'), data.get('episode')
+                if not str(season).isdigit() or not str(episode).isdigit():
+                    return self.results
+                if int(season) < 0 or int(episode) < 1:
+                    return self.results
+                info = _tmdb('tv/%s' % tmdb)
+                titles = anime_map.series_titles(tmdb, info, data.get('title'), data.get('localtitle'), aliases)
+                pages = _episode_pages(tmdb, titles, season, episode, info)
+            for slug, valid in pages:
+                if self._collect_page(hostDict, slug, valid, labels):
                     return self.results
             return self.results
         except Exception:
             return self.results
+
+
+    def _collect_page(self, hostDict, slug, valid, labels):
+        page = _WATCH + slug + '/'
+        opened = client.request(page, headers=self.headers, timeout=_TIMEOUT, output='extended')
+        if not opened:
+            return False
+        html, _hdrs, _resp, _cookie, final = opened
+        if (urlparse(final or '').path or '').rstrip('/') != urlparse(page).path.rstrip('/'):
+            return False
+        found = _HEADING.search(html or '')
+        heading = _slug(_plain(found.group(1) if found else ''))
+        if heading not in valid:
+            return False
+        seen = set()
+        for language, href in _files(html):
+            file_id = _pixel_id(href)
+            if not file_id or (language, file_id) in seen:
+                continue
+            seen.add((language, file_id))
+            play = 'https://pixeldrain.com/api/file/' + file_id
+            item = scrape_sources.make_direct_item(
+                hostDict, play, host='Direct', info=labels.get(language, 'AniHQ'),
+                quality='1080p')
+            if not item.get('url'):
+                continue
+            item['source'] = 'AniHQ'
+            if scrape_sources.check_host_limit(item['source'], self.results):
+                continue
+            self.results.append(item)
+        for language, embed in _embeds(html):
+            if (language, embed) in seen:
+                continue
+            seen.add((language, embed))
+            item = scrape_sources.make_item(
+                hostDict, embed, info=labels.get(language, 'AniHQ'), quality='1080p')
+            if not item.get('url'):
+                continue
+            item['source'] = 'AniHQ'
+            if scrape_sources.check_host_limit(item['source'], self.results):
+                continue
+            self.results.append(item)
+        return bool(self.results)
 
 
     def resolve(self, url):

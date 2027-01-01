@@ -3455,6 +3455,16 @@ def _anthology_show_art_live(tmdb_id, original, generation='info'):
     status = (data.get('status') or '').strip()
     premiered = (data.get('first_air_date') or '')[:10]
     year = premiered[:4] if len(premiered) >= 4 and premiered[:4].isdigit() else ''
+    rating = data.get('vote_average') or '0'
+    if not rating or rating == '0' or rating == '0.0':
+        rating = '0'
+    else:
+        rating = str(rating)
+    votes = data.get('vote_count') or '0'
+    if not votes or votes == '0':
+        votes = '0'
+    else:
+        votes = str(votes)
     if not poster and not backdrop and not logo and not overview:
         return None
     if original == 'true':
@@ -3466,6 +3476,7 @@ def _anthology_show_art_live(tmdb_id, original, generation='info'):
     return {
         'poster': poster_url, 'fanart': fanart_url, 'clearlogo': logo,
         'plot': overview, 'genre': genres, 'studio': studio, 'status': status, 'year': year,
+        'rating': rating, 'votes': votes,
     }
 
 
@@ -3635,7 +3646,7 @@ def anthology_show_art(parent, season):
     if not show_id:
         return {}
     original = 'true' if control.setting('original.artwork') == 'true' else 'false'
-    art = cache.get(_anthology_show_art_live, 168, show_id, original, 'info') or {}
+    art = cache.get(_anthology_show_art_live, 168, show_id, original, 'rating') or {}
     return art if isinstance(art, dict) else {}
 
 
@@ -3677,6 +3688,7 @@ def anthology_seasons(tmdb, tvshowtitle, year, imdb, meta, include_specials=True
             'clearlogo': season_art.get('clearlogo') or art['clearlogo'], 'clearart': art['clearart'],
             'landscape': fanart or art['landscape'],
             'unaired': unaired, 'episode_count': aired, 'aired_count': aired,
+            'rating': season_art.get('rating') or '0', 'votes': season_art.get('votes') or '0',
             'simkl_case': cases.get(number) or '', 'simkl_anthology': '1',
         })
     return rows

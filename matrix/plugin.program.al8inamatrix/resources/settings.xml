@@ -49,7 +49,7 @@
         <setting id="clearcache" type="bool" label="Clear Cache on Startup" default="true" enable="!eq(-1,false)"/>
         <setting id="clearpackages" type="bool" label="Clear Packages on Startup" default="true" enable="!eq(-2,false)"/>
         <setting id="clearthumbs" type="bool" label="Clear ALL Thumbnails (frequency below)" default="true" enable="!eq(-3,false)"/>
-        <setting id="autocleanfreq" type="enum" label="Auto Clean frequency (Cache, Packages)" values="Always|Daily|3 Days|Weekly|Monthly" default="0" enable="!eq(-4,false)"/>
+        <setting id="autocleanfreq" type="enum" label="Auto Clean frequency (Cache, Packages)" values="Always|Daily|3 Days|Weekly|Monthly" default="1" enable="!eq(-4,false)"/>
         <setting id="thumbsfreq" type="enum" label="Thumbnails clean frequency" values="Always|Daily|3 Days|Weekly|Monthly" default="4" enable="!eq(-5,false)"/>
         <setting id="keeptmdbimages" type="bool" label="Keep TMDb Helper blur images (cache\tmdbhelper\images)" default="true" enable="!eq(-6,false)"/>
         <setting id="nextautocleanup" type="text" label="Next Auto Clean Up: " enable="true" visible="false" default="2019-01-01 00:00:00" />
@@ -129,7 +129,7 @@
     </category>
 
     <category label="Performanta pornire">
-        <setting id="startup_mode" type="enum" label="Mod pornire wizard: Complet / Rapid (fara verificari retea la pornire) / Minimal" values="Complet|Rapid|Minimal" default="0"/>
+        <setting id="startup_mode" type="enum" label="Mod pornire wizard: Complet / Rapid (fara verificari retea la pornire) / Minimal" values="Complet|Rapid|Minimal" default="1"/>
         <setting id="startup_skip_1" type="text" label="Sari peste la pornire 1 (clean, thumbs, pvr, repo, buildcheck, buildprompt, temp, binaries):" default=""/>
         <setting id="startup_skip_2" type="text" label="Sari peste la pornire 2:" default=""/>
         <setting id="startup_skip_3" type="text" label="Sari peste la pornire 3:" default=""/>

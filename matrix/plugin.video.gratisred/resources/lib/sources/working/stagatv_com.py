@@ -17,8 +17,8 @@ DOM = client_utils.parseDOM
 class source:
     def __init__(self):
         self.results = []
-        self.domains = ['www9.stagatv.com', 'm.stagatv.com', 'stagatv.com']
-        self.base_link = 'https://www9.stagatv.com'
+        self.domains = ['www15.stagatv.com', 'www9.stagatv.com', 'm.stagatv.com', 'stagatv.com', 'stagatvfiles.com']
+        self.base_link = 'https://www15.stagatv.com'
         self.search_link = '/?s={}'
         self.headers = client.dnt_headers
         self.ajax_link = '/wp-admin/admin-ajax.php'
@@ -72,7 +72,7 @@ class source:
                 'Origin': self.base_link,
                 'X-Requested-With': 'XMLHttpRequest',
                 'Referer': self.base_link,
-                'Alt-Used': 'www9.stagatv.com',
+                'Alt-Used': 'www15.stagatv.com',
                 "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
                 "Sec-GPC": "1",
                 "Sec-Fetch-Dest": "empty",
@@ -95,7 +95,8 @@ class source:
             match = None
 
             for i in results2:
-                post_title = i.get('post_title', '')
+                post_title = client_utils.remove_codes(i.get('post_title', ''))
+                post_title = re.sub(r'Release\s*:.*$', '', post_title, flags=re.I)
                 post_title = re.sub(pattern_year, '', post_title)
                 post_title = re.sub(pattern_end, '', post_title, flags=re.IGNORECASE)
                 post_title = cleantitle.get(post_title)
@@ -115,23 +116,38 @@ class source:
             results3 = client.request(result_url, headers=self.headers)
 
             if "tvshowtitle" in data:
-                episode_containers = DOM(results3, "div", attrs={"class": "bixbox ts-ep-list"})
-                episode_links = DOM(episode_containers, "a", ret="href")
-                check_title = cleantitle.get_dash(title)
-                search_term = f"{check_title}-season-{season}-episode-{episode}"
-                episode_url = next((url for url in episode_links if search_term in url), None)
-                if not episode_url:
-                    return
-                episode_page = client.request(episode_url, headers=self.headers)
-                selector_links = DOM(episode_page, "a", attrs={"class": "linkselector"}, ret="href")
-                if not selector_links:
-                    return
-                selector_url = selector_links[0]
-                download_page = client.request(selector_url, headers=self.headers)
+                check_ep = 's%02de%02d' % (int(season), int(episode))
+                episode_file = ''
+                for href in DOM(results3, "a", ret="href", attrs={"class": "download-episode"}):
+                    if check_ep in (href or '').lower():
+                        episode_file = href.split('?')[0]
+                        break
+                if episode_file:
+                    result_url = episode_file
+                    download_page = client.request(episode_file, headers=self.headers)
+                else:
+                    episode_containers = DOM(results3, "div", attrs={"class": "bixbox ts-ep-list"})
+                    episode_links = DOM(episode_containers, "a", ret="href")
+                    check_title = cleantitle.get_dash(title)
+                    search_term = f"{check_title}-season-{season}-episode-{episode}"
+                    episode_url = next((url for url in episode_links if search_term in url), None)
+                    if not episode_url:
+                        return
+                    episode_page = client.request(episode_url, headers=self.headers)
+                    selector_links = DOM(episode_page, "a", attrs={"class": "linkselector"}, ret="href")
+                    if not selector_links:
+                        return
+                    selector_url = selector_links[0]
+                    download_page = client.request(selector_url, headers=self.headers)
             else:  # Movie
                 download_page = results3
 
-            download_page = download_page.replace("\\", "")
+            download_page = (download_page or '').replace("\\", "")
+
+            pattern = r"\('(.*?)'\)"
+            link = None
+            if 'data-token' in download_page:
+                link = self._token_file(result_url, download_page)
 
             link_candidates = list(
                 zip(
@@ -145,11 +161,9 @@ class source:
                 if "download" in text.lower() and not href.endswith("/")
             ]
 
-            pattern = r"\('(.*?)'\)"
-            link = None
             button_onclicks = DOM(download_page, "button", ret="onclick")
 
-            if button_onclicks:
+            if not link and button_onclicks:
                 match = re.search(pattern, button_onclicks[0])
                 if match:
                     link = match.group(1)
@@ -162,13 +176,16 @@ class source:
 
                 else:
                     download_page = client.request(result_url, headers=self.headers)
-                    download_page = download_page.replace("\\", "")
+                    download_page = (download_page or '').replace("\\", "")
                     button_onclicks = DOM(download_page, "button", ret="onclick")
 
                     if button_onclicks:
                         match = re.search(pattern, button_onclicks[0])
                         if match:
                             link = match.group(1)
+
+                    if not link:
+                        link = self._token_file(result_url, download_page)
 
                     if not link:
                         fallback_candidates = list(
@@ -185,8 +202,12 @@ class source:
                         if fallback_links:
                             link = fallback_links[0][1]
 
+            if not link:
+                return self.results
+
+            file_host = urlparse(link).hostname or 'stagatvfiles.com'
             self.headers.update({
-                'Host': 'cdn.stagatvfiles.com',
+                'Host': file_host,
                 'Referer': result_url,
             })
 
@@ -207,6 +228,31 @@ class source:
         except:
             return self.results
 
+
+
+    def _token_file(self, page_url, html):
+        token = ''
+        found = re.search(r'data-token=["\']([^"\']+)["\']', html or '', re.I)
+        if found:
+            token = found.group(1)
+        if not token:
+            return ''
+        headers = dict(self.headers)
+        headers.update({
+            'Origin': 'https://stagatvfiles.com',
+            'Referer': page_url,
+            'X-Requested-With': 'XMLHttpRequest',
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        })
+        posted = client.request(page_url, post={'token': token}, headers=headers, timeout='20')
+        try:
+            data = json.loads(posted) if isinstance(posted, str) else posted
+        except Exception:
+            data = None
+        play = data.get('file') if isinstance(data, dict) else ''
+        if isinstance(play, str) and play.startswith('https://'):
+            return play
+        return ''
 
 
     def resolve(self, url):

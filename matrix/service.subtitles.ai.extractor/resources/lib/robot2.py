@@ -1,147 +1,92 @@
-import xbmc, xbmcgui, xbmcvfs, xbmcaddon
-import os, re, json, urllib.parse, urllib.request, time, html
-from threading import Thread, Lock
-try:
-    from . import uploader
+_A='\n'
+import xbmc,xbmcgui,xbmcvfs,xbmcaddon,os,re,json,urllib.parse,urllib.request,time,html
+from threading import Thread,Lock
+try:from.import uploader
 except:
-    try: import uploader
-    except: uploader = None
-LINGVA_INSTANCES = [
-    "https://lingva.ml",
-    "https://translate.plausibility.cloud",
-    "https://lingva.lunar.icu",
-    "https://translate.projectsegfau.lt",
-    "https://translate.dr460nf1r3.org"
-]
-def smart_wrap(text, limit=45):
-    try: text = html.unescape(text)
-    except: pass
-    if not text or '\n' in text or len(text) <= limit:
-        return text
-    words = text.split(' ')
-    mid = len(text) // 2
-    curr = 0
-    for i, w in enumerate(words):
-        curr += len(w) + 1
-        if curr >= mid:
-            return ' '.join(words[:i+1]).strip() + '\n' + ' '.join(words[i+1:]).strip()
-    return text
+	try:import uploader
+	except:uploader=None
+LINGVA_INSTANCES=['https://lingva.ml','https://translate.plausibility.cloud','https://lingva.lunar.icu','https://translate.projectsegfau.lt','https://translate.dr460nf1r3.org']
+def smart_wrap(text,limit=45):
+	C=' ';A=text
+	try:A=html.unescape(A)
+	except:0
+	if not A or _A in A or len(A)<=limit:return A
+	B=A.split(C);F=len(A)//2;D=0
+	for(E,G)in enumerate(B):
+		D+=len(G)+1
+		if D>=F:return C.join(B[:E+1]).strip()+_A+C.join(B[E+1:]).strip()
+	return A
 class PerfectRocket:
-    def __init__(self, target_lang):
-        self.target_lang = target_lang
-        self.results = {}
-        self.failed_indices = set()
-        self.lock = Lock()
-        self.mirror_idx = 0
-        self.sep = " @@@ "
-        self.br = " [n] "
-    def _fetch_raw(self, text_batch):
-        if not xbmc.Player().isPlaying(): return ""
-        for _ in range(len(LINGVA_INSTANCES) * 2):
-            if not xbmc.Player().isPlaying(): break
-            with self.lock:
-                base_url = LINGVA_INSTANCES[self.mirror_idx]
-                self.mirror_idx = (self.mirror_idx + 1) % len(LINGVA_INSTANCES)
-            try:
-                url = f"{base_url}/api/v1/auto/{self.target_lang}/{urllib.parse.quote(text_batch)}"
-                req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-                with urllib.request.urlopen(req, timeout=7) as r:
-                    res = json.loads(r.read().decode('utf-8'))
-                    return res.get('translation', "")
-            except:
-                time.sleep(0.3)
-        return ""
-    def _process_recursive(self, lines, start_offset):
-        if not lines or not xbmc.Player().isPlaying(): return []
-        batch_text = self.sep.join([l.replace('\n', self.br).strip() for l in lines])
-        translated = self._fetch_raw(batch_text)
-        parts = [p.strip() for p in translated.split("@@@") if p.strip()]
-        if len(parts) == len(lines):
-            final = []
-            for p in parts:
-                clean = p.replace('[n]', '\n').replace('[N]', '\n').replace('<br>', '\n')
-                clean = "\n".join([line.strip() for line in clean.split('\n') if line.strip()])
-                final.append(smart_wrap(clean))
-            return final
-        if len(lines) > 1 and xbmc.Player().isPlaying():
-            mid = len(lines) // 2
-            return self._process_recursive(lines[:mid], start_offset) + \
-                   self._process_recursive(lines[mid:], start_offset + mid)
-        else:
-            txt = lines[0] if isinstance(lines, list) else lines
-            res = self._fetch_raw(txt.replace('\n', self.br))
-            if res: return [smart_wrap(res.replace('[n]', '\n'))]
-            else:
-                with self.lock: self.failed_indices.add(start_offset)
-                return [txt]
-    def worker(self, start_idx, chunk):
-        if not xbmc.Player().isPlaying(): return
-        res = self._process_recursive(chunk, start_idx)
-        with self.lock:
-            for i, line in enumerate(res): self.results[start_idx + i] = line
+	def __init__(A,target_lang):A.target_lang=target_lang;A.results={};A.failed_indices=set();A.lock=Lock();A.mirror_idx=0;A.sep=' @@@ ';A.br=' [n] '
+	def _fetch_raw(A,text_batch):
+		if not xbmc.Player().isPlaying():return''
+		for G in range(len(LINGVA_INSTANCES)*2):
+			if not xbmc.Player().isPlaying():break
+			with A.lock:B=LINGVA_INSTANCES[A.mirror_idx];A.mirror_idx=(A.mirror_idx+1)%len(LINGVA_INSTANCES)
+			try:
+				C=f"{B}/api/v1/auto/{A.target_lang}/{urllib.parse.quote(text_batch)}";D=urllib.request.Request(C,headers={'User-Agent':'Mozilla/5.0'})
+				with urllib.request.urlopen(D,timeout=7)as E:F=json.loads(E.read().decode('utf-8'));return F.get('translation','')
+			except:time.sleep(.3)
+		return''
+	def _process_recursive(B,lines,start_offset):
+		J='[n]';C=start_offset;A=lines
+		if not A or not xbmc.Player().isPlaying():return[]
+		K=B.sep.join([A.replace(_A,B.br).strip()for A in A]);L=B._fetch_raw(K);F=[A.strip()for A in L.split('@@@')if A.strip()]
+		if len(F)==len(A):
+			G=[]
+			for M in F:D=M.replace(J,_A).replace('[N]',_A).replace('<br>',_A);D=_A.join([A.strip()for A in D.split(_A)if A.strip()]);G.append(smart_wrap(D))
+			return G
+		if len(A)>1 and xbmc.Player().isPlaying():E=len(A)//2;return B._process_recursive(A[:E],C)+B._process_recursive(A[E:],C+E)
+		else:
+			H=A[0]if isinstance(A,list)else A;I=B._fetch_raw(H.replace(_A,B.br))
+			if I:return[smart_wrap(I.replace(J,_A))]
+			else:
+				with B.lock:B.failed_indices.add(C)
+				return[H]
+	def worker(A,start_idx,chunk):
+		B=start_idx
+		if not xbmc.Player().isPlaying():return
+		C=A._process_recursive(chunk,B)
+		with A.lock:
+			for(D,E)in enumerate(C):A.results[B+D]=E
 def run_translation(sub_addon_id):
-    _addon = xbmcaddon.Addon(sub_addon_id)
-    if _addon.getSetting('robot_activat') != 'true': return
-    langs = ["ro", "en", "es", "fr", "de", "it", "hu", "pt", "ru", "tr", "bg", "el", "pl", "cs", "nl"]
-    try: target_lang = langs[_addon.getSettingInt('subs_languages')]
-    except: target_lang = "ro"
-    profile_path = xbmcvfs.translatePath('special://profile/addon_data/%s/' % sub_addon_id)
-    _, files = xbmcvfs.listdir(profile_path)
-    srt_files = [f for f in files if f.lower().endswith('.srt') and not (f.startswith('Google-') or f.startswith('Gemini-') or f.startswith('Lingva-'))]
-    if not srt_files: return
-    orig_full_name = srt_files[0]
-    sub_path = os.path.join(profile_path, orig_full_name)
-    base_name = orig_full_name.rsplit('.', 1)[0]
-    final_name = "Lingva-{}.{}.srt".format(base_name, target_lang)
-    output_path = os.path.join(profile_path, final_name)
-    if uploader:
-        cale_cloud = uploader.get_folder_grup()
-        auth = uploader.koofr_get_auth()
-        remote_url = "https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}".format(cale_cloud, urllib.parse.quote(final_name))
-        try:
-            req_c = urllib.request.Request(remote_url, method='GET', headers={"Authorization": auth})
-            with urllib.request.urlopen(req_c, timeout=10) as r:
-                if r.getcode() == 200:
-                    xbmc.executebuiltin('Notification("Cloud", "Subtitrare găsită!", 2000)')
-                    with xbmcvfs.File(output_path, 'wb') as f_o: f_o.write(r.read())
-                    xbmc.Player().setSubtitles(output_path)
-                    return
-        except:
-            pass
-    try:
-        start_time = time.time()
-        f = xbmcvfs.File(sub_path); content = f.read(); f.close()
-        pattern = re.compile(r'(\d+)\r?\n(\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3})\r?\n([\s\S]*?)(?=\r?\n\r?\n|$)')
-        blocks = pattern.findall(content)
-        original_texts = [re.sub(r'<[^>]*>', '', b[2]).strip() for b in blocks]
-        rocket = PerfectRocket(target_lang)
-        def sync_player(curr_count):
-            if not xbmc.Player().isPlaying(): return
-            srt_output = ""
-            with rocket.lock:
-                for k in range(len(blocks)):
-                    idx, timing, _ = blocks[k]
-                    t_text = rocket.results.get(k, original_texts[k])
-                    srt_output += f"{idx}\n{timing}\n{t_text}\n\n"
-            with xbmcvfs.File(output_path, 'w') as f_out: f_out.write(srt_output)
-            xbmc.Player().setSubtitles(output_path)
-            xbmc.executebuiltin('Notification("Lingva", "Linii: {}/{}", 1200)'.format(curr_count, len(original_texts)))
-        i, total = 0, len(original_texts)
-        for _ in range(3):
-            if i < total and xbmc.Player().isPlaying():
-                chunk = original_texts[i:i+20]
-                rocket.worker(i, chunk)
-                i += len(chunk); sync_player(i)
-        batch_size = 20
-        while i < total and xbmc.Player().isPlaying():
-            threads = []
-            for _ in range(8):
-                if i >= total or not xbmc.Player().isPlaying(): break
-                t = Thread(target=rocket.worker, args=(i, original_texts[i : i + batch_size]))
-                threads.append(t); t.start(); i += batch_size
-            for t in threads: t.join()
-            if xbmc.Player().isPlaying(): sync_player(i)
-        if xbmc.Player().isPlaying() and uploader:
-            Thread(target=uploader.upload_now, args=(output_path, final_name)).start()
-    except Exception as e:
-        xbmc.log(f"Robot Lingva Error: {str(e)}", xbmc.LOGERROR)
+	K=sub_addon_id;L=xbmcaddon.Addon(K)
+	if L.getSetting('robot_activat')!='true':return
+	V=['ro','en','es','fr','de','it','hu','pt','ru','tr','bg','el','pl','cs','nl']
+	try:F=V[L.getSettingInt('subs_languages')]
+	except:F='ro'
+	G=xbmcvfs.translatePath('special://profile/addon_data/%s/'%K);M,W=xbmcvfs.listdir(G);N=[A for A in W if A.lower().endswith('.srt')and not(A.startswith('Google-')or A.startswith('Gemini-')or A.startswith('Lingva-'))]
+	if not N:return
+	O=N[0];X=os.path.join(G,O);Y=O.rsplit('.',1)[0];H='Lingva-{}.{}.srt'.format(Y,F);B=os.path.join(G,H)
+	if uploader:
+		Z=uploader.get_folder_grup();a=uploader.koofr_get_auth();b='https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}'.format(Z,urllib.parse.quote(H))
+		try:
+			c=urllib.request.Request(b,method='GET',headers={'Authorization':a})
+			with urllib.request.urlopen(c,timeout=10)as P:
+				if P.getcode()==200:
+					xbmc.executebuiltin('Notification("Cloud", "Subtitrare găsită!", 2000)')
+					with xbmcvfs.File(B,'wb')as d:d.write(P.read())
+					xbmc.Player().setSubtitles(B);return
+		except:0
+	try:
+		h=time.time();Q=xbmcvfs.File(X);e=Q.read();Q.close();f=re.compile('(\\d+)\\r?\\n(\\d{2}:\\d{2}:\\d{2},\\d{3} --> \\d{2}:\\d{2}:\\d{2},\\d{3})\\r?\\n([\\s\\S]*?)(?=\\r?\\n\\r?\\n|$)');I=f.findall(e);C=[re.sub('<[^>]*>','',A[2]).strip()for A in I];D=PerfectRocket(F)
+		def R(curr_count):
+			if not xbmc.Player().isPlaying():return
+			E=''
+			with D.lock:
+				for A in range(len(I)):F,G,K=I[A];H=D.results.get(A,C[A]);E+=f"{F}\n{G}\n{H}\n\n"
+			with xbmcvfs.File(B,'w')as J:J.write(E)
+			xbmc.Player().setSubtitles(B);xbmc.executebuiltin('Notification("Lingva", "Linii: {}/{}", 1200)'.format(curr_count,len(C)))
+		A,J=0,len(C)
+		for M in range(3):
+			if A<J and xbmc.Player().isPlaying():S=C[A:A+20];D.worker(A,S);A+=len(S);R(A)
+		T=20
+		while A<J and xbmc.Player().isPlaying():
+			U=[]
+			for M in range(8):
+				if A>=J or not xbmc.Player().isPlaying():break
+				E=Thread(target=D.worker,args=(A,C[A:A+T]));U.append(E);E.start();A+=T
+			for E in U:E.join()
+			if xbmc.Player().isPlaying():R(A)
+		if xbmc.Player().isPlaying()and uploader:Thread(target=uploader.upload_now,args=(B,H)).start()
+	except Exception as g:xbmc.log(f"Robot Lingva Error: {str(g)}",xbmc.LOGERROR)

@@ -172,6 +172,7 @@ class source:
         self.base_link = BASE
         self.probe_link = BASE + '/embed/movie/550'
         self.headers = _headers('movie/550')
+        self.probe_headers = dict(self.headers)
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):

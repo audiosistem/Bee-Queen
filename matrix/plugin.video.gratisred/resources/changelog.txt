@@ -1,4 +1,15 @@
 
+[B]- 2.2.7 (2026-12-31)[/B] TV Shows / Trailers / Sources:
+ * [B]Seasons[/B]: each season uses that season's rating. TMDb lists use the season TMDb score. Trakt lists use the season Trakt rating and votes. A Simkl series that Gratis Red lists as separate TMDb shows, such as Monster, uses that case show's TMDb rating and votes. A season with no rating is left unrated.
+ * [B]Trailers[/B]: Play Trailer on a later Simkl season of a series that TMDb splits into separate shows uses that season's trailer. Those seasons were still using the parent show.
+ * [B]StagaTV[/B]: uses www15.stagatv.com. www9 now redirects, and its ajax search returns nothing. Search titles drop the Release label. Season pages list episode files, and the download page posts a file token that is followed to the MKV.
+ * [B]TVSeries.in[/B]: search, season, and episode pages use the current markup. The homepage can 500, so the scrape starts from search.
+ * [B]VidNest[/B]: accepts vidnest.org. The tester tries a server that still answers.
+ * [B]VidRift[/B]: the tester sends the same VidCore agent as the scrape.
+ * [B]VidBolt[/B]: the tester also tries the Gaiaflix movie API when the site resolve path is challenged.
+ * [B]AniHQ / AcuAnime[/B]: anime movies. AniHQ verifies the catalogue year and Movie listing. AcuAnime uses IMDb, then a Kitsu movie ID. Original-audio AcuAnime streams without verified English captions are kept as Original.
+ * [B]Anime mapping[/B]: romanized aliases, specials, undated linked episodes, and Kitsu ONA / OVA / specials.
+
 [B]- 2.2.6 (2026-12-28)[/B] Artwork / Sources:
  * [B]Artwork[/B]: Enable Fanart.tv Preview Size off now keeps the full Fanart.tv images. The setting was stored as the word false, and that was treated as on, so My Stuff episode lists always used the 200 pixel preview. Preview Size on still uses the preview.
  * [B]Internet Archive[/B]: searches archive.org and keeps a movie only with public-domain or licence evidence. Trailers and files outside the runtime window stay off.

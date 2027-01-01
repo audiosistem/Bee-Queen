@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.15" provider-name="AS">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.16" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -403,6 +403,7 @@ Added support for Kodi v19 (Matrix)
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source />
         <news>
+            4.5.16: Community-build defaults and stability fixes. Auto Clean now defaults to Daily (no cache wipe every startup) and startup_mode to Rapid (skips network checks at boot). TMDb Helper database_07/pickle are no longer deleted (no cold widgets or locked-DB errors); "[Clean] not found" messages aggregated into one summary line. PVR auto-install timeout raised to 180 s with recovery of locked leftovers on next boot; repo force-check no longer reports success after a timeout. Zero LAN listeners by default: webserver, UPnP and remote EventServer interfaces off (esallinterfaces=false).
             4.5.15: Cleaned all references to old / uninstalled add-ons (POV, Luc Kodi, Umbrella, Fen, Scrubs V2, Asgard, Elementum, Seren, Venom, ThePromise, Exodus Redux, Gaia, NumbersByNumbers, BlackLodge, URLResolver, Super Favourites, simplecache, extendedinfo, openmeta, autocompletion, metadatautils). Only installed add-ons (Romanian Pack, TMDb Movies, TMDb Helper, ResolveURL, YouTube) are tracked for Trakt / Debrid / Login saving, cache cleaning and backups.
             4.5.14: Strict opt-in for all credential / Save Data handling. "Save Credentials to Save Data" (preserve_credentials) now defaults to OFF and is the single master gate for Trakt, Real-Debrid, Login, API keys, credential vault, SaveData.zip and portable export/import. With the setting unchecked nothing credential-related is captured, written, restored or exported anywhere; checking it enables all credential saving.
             4.5.13: Fixed wizard error dialog on Clear Wizard Log / View Errors / Debug toggle caused by redundant local imports shadowing module-level logging and tools in router.dispatch (UnboundLocalError).
@@ -935,7 +936,7 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
     </assets>
   </extension>
   
-</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.2.6" provider-name="[COLOR red]The Red Wizard[/COLOR]">
+</addon><addon id="plugin.video.gratisred" name="[COLOR red]Gratis Red[/COLOR]" version="2.2.7" provider-name="[COLOR red]The Red Wizard[/COLOR]">
     <requires>
         <import addon="script.gratisred.artwork" version="1.0.7" />
         <import addon="script.module.kodi-six" />
@@ -963,10 +964,10 @@ v1.6.0 - My Free Flow + full Trakt integration</news>
 		<forum>https://t.me/+X-lt1ZDii3I3YjA0</forum>
 		<website>https://redwizard.xyz/</website> 
 		<source>https://github.com/The-Red-Wizard/TheRedWizard</source>
-        <news>2026-12-28
-[B]- Summary of v2.2.6 (see Tools &gt; Changelog for the detail):[/B]
- * Fanart.tv Preview Size off keeps the full Fanart.tv images
- * My Stuff episode lists use those full images unless Preview Size is on
+        <news>2026-12-31
+[B]- Summary of v2.2.7 (see Tools &gt; Changelog for the detail):[/B]
+ * Season lists show that season's rating
+ * Simkl seasons of a split series play that season's trailer
  * Updated providers</news>
         <assets>
             <icon>resources/images/icon.png</icon>
@@ -4823,7 +4824,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         </assets>
         <news>Changed the fanart to be a simple small image that has a matching color tone to the theme chosen.</news>
     </extension>
-</addon><addon id="script.service.fastautosubs" version="1.0.24" name="[B][COLOR FF00BFFF]Fast AutoSubs[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="script.service.fastautosubs" version="1.0.26" name="[B][COLOR FF00BFFF]Fast AutoSubs[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />
@@ -4924,7 +4925,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         <icon>icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="service.subtitles.ai.extractor" name="Extractor Audio Text" version="2.0.0" provider-name="blagoie">
+</addon><addon id="service.subtitles.ai.extractor" name="Extractor Audio Text" version="2.0.5" provider-name="blagoie">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.25.1" />
@@ -5097,11 +5098,11 @@ v5.3.2 (2020-09-30)
 - Adaugat suport pentru cautare cand in nume apar coduri de tara (US, UK).
     </news>
   </extension>
-</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.32" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.36" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
-    <import addon="script.module.requests" version="2.22.0" />
     <import addon="script.module.beautifulsoup4" version="4.9.3" />
+    <import addon="script.module.certifi" version="2018.11.17" />
 	<import addon="vfs.rar" version="1.0.0" />
   </requires>
   <extension point="xbmc.subtitle.module" library="service.py" />
@@ -5121,7 +5122,7 @@ v5.3.2 (2020-09-30)
 	  <screenshot>resources/media/pic3.jpg</screenshot>
     </assets>
   </extension>
-</addon><addon id="service.subtitles.substudio" name="[B][COLOR FFB048B5]Sub[COLOR FF00BFFF]Studio[/COLOR][/B]" version="1.0.35" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="service.subtitles.substudio" name="[B][COLOR FFB048B5]Sub[COLOR FF00BFFF]Studio[/COLOR][/B]" version="1.0.53" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />

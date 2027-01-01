@@ -29,6 +29,18 @@ import shutil
 
 from resources.libs.common.config import CONFIG
 
+
+def _record_pending(path):
+    """Remember a file that could not be removed during a fresh install (Kodi had it
+    locked: WinError 5/32) so the next start-up can delete it - but only if it was
+    not replaced by a fresh copy in the meantime (see startup.clean_pending_wipe)."""
+    try:
+        pending = os.path.join(CONFIG.USERDATA, 'al8ina_pending_wipe.txt')
+        with open(pending, 'a', encoding='utf-8') as f:
+            f.write('{0}|{1:.0f}\n'.format(path, os.path.getmtime(path)))
+    except Exception:
+        pass
+
 ###########################
 #      Fresh Install      #
 ###########################
@@ -134,6 +146,7 @@ def wipe():
                 except Exception as e:
                     logging.log("Error removing {0}".format(os.path.join(root, name)))
                     logging.log("-> / {0}".format(str(e)))
+                    _record_pending(os.path.join(root, name))
         if progress_dialog.iscanceled():
             progress_dialog.close()
             logging.log_notify(CONFIG.ADDONTITLE,

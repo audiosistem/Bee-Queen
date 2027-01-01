@@ -181,9 +181,28 @@ class source:
             return trailer_list
 
 
+    def _anthology_lookup(self, tmdb, imdb, season, episode):
+        """A later Simkl season is its own TMDb show. Season 1 and any other title stay as they are."""
+        try:
+            if season in (None, '', 'None'):
+                return tmdb, imdb, season, episode
+            from resources.lib.modules import simkl as simkl_mod
+            show = simkl_mod.anthology_season_show(tmdb, season)
+            if not show:
+                return tmdb, imdb, season, episode
+            tmdb = show.get('tmdb') or tmdb
+            case_imdb = str(show.get('imdb') or '')
+            if case_imdb.startswith('tt') and case_imdb != 'tt0000000':
+                imdb = case_imdb
+            # These split shows are season 1 on TMDb.
+            return tmdb, imdb, '1', episode
+        except Exception:
+            return tmdb, imdb, season, episode
+
     def get(self, name='', url='', tmdb='', imdb='', season='', episode='', windowedtrailer=0):
         try:
             trailers_list = []
+            lookup_tmdb, lookup_imdb, lookup_season, lookup_episode = self._anthology_lookup(tmdb, imdb, season, episode)
             # Mapping of single-source selections to their fetcher method.
             single_source_map = {
                 '0': self.tmdb_trailers,
@@ -200,34 +219,39 @@ class source:
                 self.youtube_trailers,
             ]
 
+            def _fetch(fetcher):
+                if fetcher is self.youtube_trailers:
+                    return fetcher(name, url, tmdb, imdb, season, episode) or []
+                return fetcher(name, url, lookup_tmdb, lookup_imdb, lookup_season, lookup_episode) or []
+
             if self.trailer_source == '5':
                 # Smart (Auto-Cascade): try each source until one returns results.
                 for fetcher in smart_cascade:
-                    trailers_list = fetcher(name, url, tmdb, imdb, season, episode) or []
+                    trailers_list = _fetch(fetcher)
                     if trailers_list:
                         break
             elif self.trailer_source in single_source_map:
                 fetcher = single_source_map[self.trailer_source]
-                trailers_list = fetcher(name, url, tmdb, imdb, season, episode) or []
+                trailers_list = _fetch(fetcher)
                 # Auto-fallback: if the chosen source yields nothing, walk the Smart cascade
                 # skipping the already-tried source.
                 if not trailers_list and self.trailer_autofallback == 'true':
                     for fetcher in smart_cascade:
                         if fetcher is single_source_map[self.trailer_source]:
                             continue
-                        trailers_list = fetcher(name, url, tmdb, imdb, season, episode) or []
+                        trailers_list = _fetch(fetcher)
                         if trailers_list:
                             break
             else:
                 # Multi: aggregate results from every enabled source.
                 if self.trailers_tmdb == 'true':
-                    trailers_list += self.tmdb_trailers(name, url, tmdb, imdb, season, episode) or []
+                    trailers_list += _fetch(self.tmdb_trailers)
                 if self.trailers_youtube == 'true':
-                    trailers_list += self.youtube_trailers(name, url, tmdb, imdb, season, episode) or []
+                    trailers_list += _fetch(self.youtube_trailers)
                 if self.trailers_imdb == 'true':
-                    trailers_list += self.imdb_trailers(name, url, tmdb, imdb, season, episode) or []
+                    trailers_list += _fetch(self.imdb_trailers)
                 if self.trailers_trakt == 'true':
-                    trailers_list += self.trakt_trailers(name, url, tmdb, imdb, season, episode) or []
+                    trailers_list += _fetch(self.trakt_trailers)
             control.idle()
             item = self.select_items(trailers_list)
             control.idle()

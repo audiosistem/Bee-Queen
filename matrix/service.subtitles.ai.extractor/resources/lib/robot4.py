@@ -1,362 +1,248 @@
-import xbmc, xbmcgui, xbmcvfs, xbmcaddon
-import os, re, json, urllib.parse, urllib.request, time, threading, random, sys, math, textwrap
-from concurrent.futures import ThreadPoolExecutor, as_completed
+_N='<[^>]*>'
+_M='cloud_fallback'
+_L='[,;:]\\s+|\\s+[–-]\\s+'
+_K='[.?!…]+["”»)]?\\s+'
+_J='DeepL-Auth-Key {}'
+_I=':fx'
+_H='utf-8'
+_G='Authorization'
+_F='text'
+_E=None
+_D=','
+_C=':'
+_B=False
+_A='\n'
+import xbmc,xbmcgui,xbmcvfs,xbmcaddon,os,re,json,urllib.parse,urllib.request,time,threading,random,sys,math,textwrap
+from concurrent.futures import ThreadPoolExecutor,as_completed
 from threading import Lock
-
-keys_lock = Lock()
-write_lock = Lock()
-keys_in_use = set()
-TRADUCERI_CACHE = {}
-STAT_TOTAL_CHARS = STAT_CONSUM_DEEPL = STAT_ECONOMIE = 0
-
-MAX_CHARS_PER_LINE = 46
-MAX_LINES = 2
-TARGET_CPS = 17.5
-MIN_GAP_SEC = 0.080
-MIN_DURATION = 1.4
-MAX_EXTENSION = 2.5
-REMOVE_LINE1_COMMA = False
-
-STOP_WORDS = {
-    "ok", "okay", "yeah", "yes", "no", "nah", "yep", "yup", "oh", "ah", "wow",
-    "hey", "ha", "haha", "huh", "uh", "um", "mmm", "hmm", "oops", "phew",
-    "shh", "brrr", "sigh", "pant", "gasp", "laugh", "sob", "...", "..", "-", "--"
-}
-AD_PATTERNS = [
-    r"www\.[a-z0-9]+\.[a-z]{2,}", r"https?://[^\s]+", r"subtitles by|translated by",
-    r"OpenSubtitles|Subscene", r"support us|donate", r"@[a-z0-9_]+"
-]
-
-addon_path = xbmcaddon.Addon().getAddonInfo('path')
-for p in [os.path.join(addon_path, 'lib'), os.path.join(addon_path, 'resources', 'lib')]:
-    if p not in sys.path: sys.path.append(p)
-try:
-    import uploader
-    xbmc.log("[DeepL_Robot_4] Uploader.py găsit și încărcat din /lib", xbmc.LOGINFO)
-except Exception as e:
-    uploader = None
-    xbmc.log("[DeepL_Robot_4] EROARE Import Uploader: " + str(e), xbmc.LOGERROR)
-
-def log(msg): xbmc.log("[DeepL_Robot_4] {}".format(msg), xbmc.LOGINFO)
-def notify(title, message, duration=3500): xbmc.executebuiltin('Notification("{}", "{}", {})'.format(title, message, duration))
-def show_error_and_open_settings(sub_addon_id, message):
-    if xbmcgui.Dialog().yesno("Eroare DeepL R4", message + "\nVrei să mergi la setări?"):
-        xbmc.executebuiltin('Addon.OpenSettings({})'.format(sub_addon_id))
-
-def _parse_time(ts):
-    h, m, s_ms = ts.split(":")
-    s, ms = s_ms.split(",")
-    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000.0
-
+keys_lock=Lock()
+write_lock=Lock()
+keys_in_use=set()
+TRADUCERI_CACHE={}
+STAT_TOTAL_CHARS=STAT_CONSUM_DEEPL=STAT_ECONOMIE=0
+MAX_CHARS_PER_LINE=46
+MAX_LINES=2
+TARGET_CPS=17.5
+MIN_GAP_SEC=.08
+MIN_DURATION=1.4
+MAX_EXTENSION=2.5
+REMOVE_LINE1_COMMA=_B
+STOP_WORDS={'ok','okay','yeah','yes','no','nah','yep','yup','oh','ah','wow','hey','ha','haha','huh','uh','um','mmm','hmm','oops','phew','shh','brrr','sigh','pant','gasp','laugh','sob','...','..','-','--'}
+AD_PATTERNS=['www\\.[a-z0-9]+\\.[a-z]{2,}','https?://[^\\s]+','subtitles by|translated by','OpenSubtitles|Subscene','support us|donate','@[a-z0-9_]+']
+addon_path=xbmcaddon.Addon().getAddonInfo('path')
+for p in[os.path.join(addon_path,'lib'),os.path.join(addon_path,'resources','lib')]:
+	if p not in sys.path:sys.path.append(p)
+try:import uploader;xbmc.log('[DeepL_Robot_4] Uploader.py găsit și încărcat din /lib',xbmc.LOGINFO)
+except Exception as e:uploader=_E;xbmc.log('[DeepL_Robot_4] EROARE Import Uploader: '+str(e),xbmc.LOGERROR)
+def log(msg):xbmc.log('[DeepL_Robot_4] {}'.format(msg),xbmc.LOGINFO)
+def notify(title,message,duration=3500):xbmc.executebuiltin('Notification("{}", "{}", {})'.format(title,message,duration))
+def show_error_and_open_settings(sub_addon_id,message):
+	if xbmcgui.Dialog().yesno('Eroare DeepL R4',message+'\nVrei să mergi la setări?'):xbmc.executebuiltin('Addon.OpenSettings({})'.format(sub_addon_id))
+def _parse_time(ts):A,B,C=ts.split(_C);D,E=C.split(_D);return int(A)*3600+int(B)*60+int(D)+int(E)/1e3
 def _format_time(seconds):
-    ms = int(round((seconds - int(seconds)) * 1000))
-    total_sec = int(seconds)
-    if ms == 1000: total_sec += 1; ms = 0
-    return "{:02d}:{:02d}:{:02d},{:03d}".format(total_sec // 3600, (total_sec % 3600) // 60, total_sec % 60, ms)
-
-def _clean_end_punctuation(text, remove_line1_comma=False):
-    lines = text.splitlines()
-    if not lines: return text
-    if remove_line1_comma and len(lines) == 2:
-        lines[0] = re.sub(r",$", "", lines[0]).strip()
-    lines[-1] = re.sub(r"(?<!\.)\.$|,$", "", lines[-1]).strip()
-    return "\n".join(lines)
-
+	B=seconds;C=int(round((B-int(B))*1000));A=int(B)
+	if C==1000:A+=1;C=0
+	return'{:02d}:{:02d}:{:02d},{:03d}'.format(A//3600,A%3600//60,A%60,C)
+def _clean_end_punctuation(text,remove_line1_comma=_B):
+	A=text.splitlines()
+	if not A:return text
+	if remove_line1_comma and len(A)==2:A[0]=re.sub(',$','',A[0]).strip()
+	A[-1]=re.sub('(?<!\\.)\\.$|,$','',A[-1]).strip();return _A.join(A)
 def _format_two_lines_smart(text):
-    clean = " ".join(text.split())
-    if len(clean) <= MAX_CHARS_PER_LINE: return clean, False
-    standard_wrap = textwrap.wrap(clean, width=MAX_CHARS_PER_LINE, break_long_words=False)
-    if len(standard_wrap) > MAX_LINES: return "\n".join(standard_wrap), True
-    mid = len(clean) // 2
-    min_split, max_split, best_pos = len(clean) - MAX_CHARS_PER_LINE, MAX_CHARS_PER_LINE, -1
-    for pattern in [r'[.?!…]+["”»)]?\s+', r"[,;:]\s+|\s+[–-]\s+"]:
-        for m in re.finditer(pattern, clean):
-            pos = m.end() - 1
-            if min_split <= pos <= max_split and (best_pos == -1 or abs(pos - mid) < abs(best_pos - mid)):
-                best_pos = pos
-        if best_pos != -1: break
-    if best_pos == -1:
-        for m in re.finditer(r"\s+", clean):
-            pos = m.start()
-            if min_split <= pos <= max_split and (best_pos == -1 or abs(pos - mid) < abs(best_pos - mid)):
-                best_pos = pos
-    if best_pos != -1:
-        return "{}\n{}".format(clean[:best_pos].strip(), clean[best_pos:].strip()), False
-    return "\n".join(standard_wrap), False
+	B=' '.join(text.split())
+	if len(B)<=MAX_CHARS_PER_LINE:return B,_B
+	E=textwrap.wrap(B,width=MAX_CHARS_PER_LINE,break_long_words=_B)
+	if len(E)>MAX_LINES:return _A.join(E),True
+	D=len(B)//2;G,H,A=len(B)-MAX_CHARS_PER_LINE,MAX_CHARS_PER_LINE,-1
+	for I in[_K,_L]:
+		for F in re.finditer(I,B):
+			C=F.end()-1
+			if G<=C<=H and(A==-1 or abs(C-D)<abs(A-D)):A=C
+		if A!=-1:break
+	if A==-1:
+		for F in re.finditer('\\s+',B):
+			C=F.start()
+			if G<=C<=H and(A==-1 or abs(C-D)<abs(A-D)):A=C
+	if A!=-1:return'{}\n{}'.format(B[:A].strip(),B[A:].strip()),_B
+	return _A.join(E),_B
 def _split_in_two_smart(text):
-    mid, s_start, s_end, best_split = len(text) // 2, int(len(text) * 0.25), int(len(text) * 0.75), -1
-    for pattern in [r'[.?!…]+["”»)]?\s+', r"[,;:]\s+|\s+[–-]\s+"]:
-        for m in re.finditer(pattern, text):
-            pos = m.end() - 1
-            if s_start <= pos <= s_end and (best_split == -1 or abs(pos - mid) < abs(best_split - mid)):
-                best_split = pos
-        if best_split != -1: break
-    if best_split == -1:
-        l_sp, r_sp = text.rfind(" ", 0, mid), text.find(" ", mid)
-        best_split = r_sp if l_sp == -1 else (l_sp if r_sp == -1 or (mid - l_sp) <= (r_sp - mid) else r_sp)
-    return (text, "") if best_split <= 0 else (text[:best_split].strip(), text[best_split:].strip())
-
-def _split_recursive_safe(text, max_parts):
-    _, too_long = _format_two_lines_smart(text)
-    if not too_long or max_parts <= 1: return [text]
-    part1, part2 = _split_in_two_smart(text)
-    if not part2 or max_parts == 2: return [part1, part2] if part2 else [text]
-    _, long1 = _format_two_lines_smart(part1)
-    _, long2 = _format_two_lines_smart(part2)
-    if long1 and not long2:
-        p1a, p1b = _split_in_two_smart(part1)
-        return [p1a, p1b, part2] if p1b else [part1, part2]
-    if long2 and not long1:
-        p2a, p2b = _split_in_two_smart(part2)
-        return [part1, p2a, p2b] if p2b else [part1, part2]
-    return [part1, part2]
-
+	A=text;C,G,H,B=len(A)//2,int(len(A)*.25),int(len(A)*.75),-1
+	for I in[_K,_L]:
+		for J in re.finditer(I,A):
+			E=J.end()-1
+			if G<=E<=H and(B==-1 or abs(E-C)<abs(B-C)):B=E
+		if B!=-1:break
+	if B==-1:F,D=A.rfind(' ',0,C),A.find(' ',C);B=D if F==-1 else F if D==-1 or C-F<=D-C else D
+	return(A,'')if B<=0 else(A[:B].strip(),A[B:].strip())
+def _split_recursive_safe(text,max_parts):
+	D=max_parts;C=text;E,J=_format_two_lines_smart(C)
+	if not J or D<=1:return[C]
+	B,A=_split_in_two_smart(C)
+	if not A or D==2:return[B,A]if A else[C]
+	E,F=_format_two_lines_smart(B);E,G=_format_two_lines_smart(A)
+	if F and not G:K,H=_split_in_two_smart(B);return[K,H,A]if H else[B,A]
+	if G and not F:L,I=_split_in_two_smart(A);return[B,L,I]if I else[B,A]
+	return[B,A]
 def format_srt_content(srt_text):
-    content = srt_text.lstrip("\ufeff").strip()
-    if not content: return ""
-    raw_subs = []
-    for block in re.split(r"\n\s*\n", content):
-        lines = block.splitlines()
-        if len(lines) < 3 or "-->" not in lines[1]: continue
-        start_str, end_str = [t.strip() for t in lines[1].split("-->")]
-        raw_txt = _clean_end_punctuation(" ".join(lines[2:]).strip(), False)
-        raw_subs.append({"start": _parse_time(start_str), "end": _parse_time(end_str), "text": raw_txt})
-    final_subs = []
-    for i, sub in enumerate(raw_subs):
-        start_sec, end_sec, text = sub["start"], sub["end"], sub["text"]
-        max_allowed_end = (raw_subs[i + 1]["start"] - MIN_GAP_SEC) if i + 1 < len(raw_subs) else (end_sec + MAX_EXTENSION)
-        ideal_dur, cur_dur = max(MIN_DURATION, len(text) / TARGET_CPS), end_sec - start_sec
-        if cur_dur < ideal_dur and max_allowed_end > end_sec:
-            end_sec = min(start_sec + ideal_dur, max_allowed_end, end_sec + MAX_EXTENSION)
-            cur_dur = end_sec - start_sec
-        formatted_txt, is_too_long = _format_two_lines_smart(text)
-        if is_too_long:
-            allowed_parts = min(3, max(1, int((cur_dur + MIN_GAP_SEC) // (MIN_DURATION + MIN_GAP_SEC))))
-            chunks = _split_recursive_safe(text, allowed_parts)
-            if len(chunks) > 1:
-                total_chars, usable_time = sum(len(c) for c in chunks), cur_dur - (MIN_GAP_SEC * (len(chunks) - 1))
-                raw_durs = [max(MIN_DURATION, usable_time * (len(c) / max(1, total_chars))) for c in chunks]
-                scale = usable_time / sum(raw_durs)
-                cursor = start_sec
-                for idx_c, (chunk, c_dur) in enumerate(zip(chunks, [d * scale for d in raw_durs])):
-                    chunk_end = end_sec if idx_c == len(chunks) - 1 else cursor + c_dur
-                    final_subs.append((cursor, chunk_end, _format_two_lines_smart(chunk)[0]))
-                    cursor = chunk_end + MIN_GAP_SEC
-            else:
-                final_subs.append((start_sec, end_sec, formatted_txt))
-        else:
-            final_subs.append((start_sec, end_sec, formatted_txt))
-    out_blocks = [
-        "{}\n{} --> {}\n{}".format(idx, _format_time(st), _format_time(en), _clean_end_punctuation(txt, REMOVE_LINE1_COMMA))
-        for idx, (st, en, txt) in enumerate(final_subs, 1)
-    ]
-    return "\n\n".join(out_blocks) + "\n\n"
-
-def get_sorted_keys(all_keys, blacklist_path, chars_film):
-    necesar_minim = int(chars_film * 1.2)
-    colectate = []
-    suma_totala_liber = 0
-    keys_reale = [k.strip() for k in all_keys if k.strip() and k != "cloud_fallback"]
-    if keys_reale:
-        log("Verificăm {} chei din setări...".format(len(keys_reale)))
-        random.shuffle(keys_reale)
-        for k in keys_reale:
-            url = "https://api-free.deepl.com/v2/usage" if k.endswith(":fx") else "https://api.deepl.com/v2/usage"
-            try:
-                req = urllib.request.Request(url, headers={"Authorization": "DeepL-Auth-Key {}".format(k)})
-                with urllib.request.urlopen(req, timeout=6) as r:
-                    data = json.loads(r.read().decode('utf-8'))
-                    liber = int(data.get('character_limit', 0)) - int(data.get('character_count', 0))
-                    if liber > 500:
-                        colectate.append((k, liber))
-                        suma_totala_liber += liber
-                        log("Sursă din setări: {}... ({} libere)".format(k[:5], liber))
-                    if suma_totala_liber >= necesar_minim:
-                        log("Total suficient din setări.")
-                        return colectate
-            except: continue
-    if suma_totala_liber < necesar_minim:
-        log("Caractere insuficiente în setări. Apelăm la system_core (Koofr)...")
-        try:
-            import system_core
-            cheie_cloud = system_core.get_cloud_key()
-            if cheie_cloud:
-                url_c = "https://api-free.deepl.com/v2/usage" if cheie_cloud.endswith(":fx") else "https://api.deepl.com/v2/usage"
-                req_c = urllib.request.Request(url_c, headers={"Authorization": "DeepL-Auth-Key {}".format(cheie_cloud)})
-                with urllib.request.urlopen(req_c, timeout=6) as r_c:
-                    d_c = json.loads(r_c.read().decode('utf-8'))
-                    lib_c = int(d_c.get('character_limit', 0)) - int(d_c.get('character_count', 0))
-                    if lib_c > 1000:
-                        colectate.append((cheie_cloud, lib_c))
-                        suma_totala_liber += lib_c
-                        log("Cheie primită din Cloud și activată!")
-        except Exception as e:
-            log("Eroare la apelarea Cloud-ului: " + str(e))
-    return colectate
-def translate_deepl(texts_list, target_lang, api_key):
-    if not texts_list: return []
-    url = "https://api-free.deepl.com/v2/translate" if api_key.endswith(":fx") else "https://api.deepl.com/v2/translate"
-    trg = target_lang.upper()
-    if trg == "EN": trg = "EN-US"
-    payload = {
-        "text": texts_list,
-        "target_lang": trg,
-        "split_sentences": "nonewlines",
-        "preserve_formatting": True,
-        "formality": "prefer_less",
-        "context": "Movie dialogue, informal street talk, use 'tu' not 'dumneavoastra'"
-    }
-    try:
-        body = json.dumps(payload).encode('utf-8')
-        headers = {"Authorization": "DeepL-Auth-Key {}".format(api_key), "Content-Type": "application/json"}
-        req = urllib.request.Request(url, data=body, headers=headers, method='POST')
-        with urllib.request.urlopen(req, timeout=18) as r:
-            res_data = json.loads(r.read().decode('utf-8'))
-            return [item.get('text', '') for item in res_data.get('translations', [])]
-    except Exception as e:
-        log("Eroare cheie {}... : {}".format(api_key[:5], str(e)))
-        return None
-def process_batch_worker(batch, target_lang, keys_valide):
-    if not xbmc.Player().isPlaying(): return None, 0
-    global STAT_TOTAL_CHARS, STAT_CONSUM_DEEPL, STAT_ECONOMIE
-    processed_batch, to_api = [], []
-    for idx, (b_id, timing, text) in enumerate(batch):
-        clean_text = re.sub(r'\s+', ' ', re.sub(r'<[^>]*>', '', text).strip())
-        with keys_lock: STAT_TOTAL_CHARS += len(clean_text)
-        if any(re.search(p, clean_text, re.IGNORECASE) for p in AD_PATTERNS):
-            with keys_lock: STAT_ECONOMIE += len(clean_text)
-            processed_batch.append(""); continue
-        core_text = clean_text.lstrip('- ').rstrip(',. ')
-        if not core_text: processed_batch.append(""); continue
-        if core_text in TRADUCERI_CACHE:
-            processed_batch.append(TRADUCERI_CACHE[core_text])
-            with keys_lock: STAT_ECONOMIE += len(clean_text)
-        else:
-            word_only = re.sub(r'[^\w\s]', '', core_text).lower().strip()
-            if word_only in STOP_WORDS:
-                processed_batch.append(core_text)
-                with keys_lock: STAT_ECONOMIE += len(clean_text)
-            else:
-                processed_batch.append(None); to_api.append(core_text)
-                with keys_lock: STAT_CONSUM_DEEPL += len(core_text)
-    res_api = []
-    if to_api:
-        for current_key, _ in keys_valide:
-            if not xbmc.Player().isPlaying(): break
-            temp_res = translate_deepl(to_api, target_lang, current_key)
-            if temp_res and len(temp_res) == len(to_api):
-                res_api = temp_res
-                for i, trans in enumerate(res_api): TRADUCERI_CACHE[to_api[i]] = trans
-                break
-            log("Cheia {}... s-a epuizat. Încercăm următoarea...".format(current_key[:5]))
-    api_idx, chunk = 0, ""
-    for i in range(len(processed_batch)):
-        final = processed_batch[i]
-        if final is None:
-            final = res_api[api_idx] if res_api and api_idx < len(res_api) else ""
-            api_idx += 1
-        final_curat = " ".join([l.strip().lstrip('- ').strip() for l in str(final).replace('- ', '').splitlines() if l.strip()]) if final else ""
-        b_id, timing, _ = batch[i]
-        chunk += "{}\n{}\n{}\n\n".format(b_id, timing, final_curat)
-    return chunk, 0
-
+	V='\n\n';U='end';T='-->';K='start';L=srt_text.lstrip('\ufeff').strip()
+	if not L:return''
+	D=[]
+	for W in re.split('\\n\\s*\\n',L):
+		E=W.splitlines()
+		if len(E)<3 or T not in E[1]:continue
+		X,Y=[A.strip()for A in E[1].split(T)];Z=_clean_end_punctuation(' '.join(E[2:]).strip(),_B);D.append({K:_parse_time(X),U:_parse_time(Y),_F:Z})
+	F=[]
+	for(M,H)in enumerate(D):
+		B,A,I=H[K],H[U],H[_F];N=D[M+1][K]-MIN_GAP_SEC if M+1<len(D)else A+MAX_EXTENSION;O,G=max(MIN_DURATION,len(I)/TARGET_CPS),A-B
+		if G<O and N>A:A=min(B+O,N,A+MAX_EXTENSION);G=A-B
+		P,a=_format_two_lines_smart(I)
+		if a:
+			b=min(3,max(1,int((G+MIN_GAP_SEC)//(MIN_DURATION+MIN_GAP_SEC))));C=_split_recursive_safe(I,b)
+			if len(C)>1:
+				c,Q=sum(len(A)for A in C),G-MIN_GAP_SEC*(len(C)-1);R=[max(MIN_DURATION,Q*(len(A)/max(1,c)))for A in C];d=Q/sum(R);J=B
+				for(e,(f,g))in enumerate(zip(C,[A*d for A in R])):S=A if e==len(C)-1 else J+g;F.append((J,S,_format_two_lines_smart(f)[0]));J=S+MIN_GAP_SEC
+			else:F.append((B,A,P))
+		else:F.append((B,A,P))
+	h=['{}\n{} --> {}\n{}'.format(A,_format_time(B),_format_time(C),_clean_end_punctuation(D,REMOVE_LINE1_COMMA))for(A,(B,C,D))in enumerate(F,1)];return V.join(h)+V
+def get_sorted_keys(all_keys,blacklist_path,chars_film):
+	N='character_count';M='character_limit';L='https://api.deepl.com/v2/usage';K='https://api-free.deepl.com/v2/usage';H=int(chars_film*1.2);A=[];B=0;C=[A.strip()for A in all_keys if A.strip()and A!=_M]
+	if C:
+		log('Verificăm {} chei din setări...'.format(len(C)));random.shuffle(C)
+		for D in C:
+			O=K if D.endswith(_I)else L
+			try:
+				P=urllib.request.Request(O,headers={_G:_J.format(D)})
+				with urllib.request.urlopen(P,timeout=6)as Q:
+					I=json.loads(Q.read().decode(_H));E=int(I.get(M,0))-int(I.get(N,0))
+					if E>500:A.append((D,E));B+=E;log('Sursă din setări: {}... ({} libere)'.format(D[:5],E))
+					if B>=H:log('Total suficient din setări.');return A
+			except:continue
+	if B<H:
+		log('Caractere insuficiente în setări. Apelăm la system_core (Koofr)...')
+		try:
+			import system_core as R;F=R.get_cloud_key()
+			if F:
+				S=K if F.endswith(_I)else L;T=urllib.request.Request(S,headers={_G:_J.format(F)})
+				with urllib.request.urlopen(T,timeout=6)as U:
+					J=json.loads(U.read().decode(_H));G=int(J.get(M,0))-int(J.get(N,0))
+					if G>1000:A.append((F,G));B+=G;log('Cheie primită din Cloud și activată!')
+		except Exception as V:log('Eroare la apelarea Cloud-ului: '+str(V))
+	return A
+def translate_deepl(texts_list,target_lang,api_key):
+	C=texts_list;A=api_key
+	if not C:return[]
+	D='https://api-free.deepl.com/v2/translate'if A.endswith(_I)else'https://api.deepl.com/v2/translate';B=target_lang.upper()
+	if B=='EN':B='EN-US'
+	E={_F:C,'target_lang':B,'split_sentences':'nonewlines','preserve_formatting':True,'formality':'prefer_less','context':"Movie dialogue, informal street talk, use 'tu' not 'dumneavoastra'"}
+	try:
+		F=json.dumps(E).encode(_H);G={_G:_J.format(A),'Content-Type':'application/json'};H=urllib.request.Request(D,data=F,headers=G,method='POST')
+		with urllib.request.urlopen(H,timeout=18)as I:J=json.loads(I.read().decode(_H));return[A.get(_F,'')for A in J.get('translations',[])]
+	except Exception as K:log('Eroare cheie {}... : {}'.format(A[:5],str(K)));return
+def process_batch_worker(batch,target_lang,keys_valide):
+	K=batch;J='- '
+	if not xbmc.Player().isPlaying():return _E,0
+	global STAT_TOTAL_CHARS,STAT_CONSUM_DEEPL,STAT_ECONOMIE;A,D=[],[]
+	for(U,(L,M,P))in enumerate(K):
+		C=re.sub('\\s+',' ',re.sub(_N,'',P).strip())
+		with keys_lock:STAT_TOTAL_CHARS+=len(C)
+		if any(re.search(A,C,re.IGNORECASE)for A in AD_PATTERNS):
+			with keys_lock:STAT_ECONOMIE+=len(C)
+			A.append('');continue
+		B=C.lstrip(J).rstrip(',. ')
+		if not B:A.append('');continue
+		if B in TRADUCERI_CACHE:
+			A.append(TRADUCERI_CACHE[B])
+			with keys_lock:STAT_ECONOMIE+=len(C)
+		else:
+			Q=re.sub('[^\\w\\s]','',B).lower().strip()
+			if Q in STOP_WORDS:
+				A.append(B)
+				with keys_lock:STAT_ECONOMIE+=len(C)
+			else:
+				A.append(_E);D.append(B)
+				with keys_lock:STAT_CONSUM_DEEPL+=len(B)
+	E=[]
+	if D:
+		for(N,R)in keys_valide:
+			if not xbmc.Player().isPlaying():break
+			H=translate_deepl(D,target_lang,N)
+			if H and len(H)==len(D):
+				E=H
+				for(F,S)in enumerate(E):TRADUCERI_CACHE[D[F]]=S
+				break
+			log('Cheia {}... s-a epuizat. Încercăm următoarea...'.format(N[:5]))
+	I,O=0,''
+	for F in range(len(A)):
+		G=A[F]
+		if G is _E:G=E[I]if E and I<len(E)else'';I+=1
+		T=' '.join([A.strip().lstrip(J).strip()for A in str(G).replace(J,'').splitlines()if A.strip()])if G else'';L,M,R=K[F];O+='{}\n{}\n{}\n\n'.format(L,M,T)
+	return O,0
 def run_translation(sub_addon_id):
-    _addon = xbmcaddon.Addon(sub_addon_id)
-    profile_path = xbmcvfs.translatePath("special://profile/addon_data/{}/".format(sub_addon_id))
-    combined_keys = [_addon.getSetting('api_key_r4_{}'.format(i)).strip() for i in range(1, 6) if _addon.getSetting('api_key_r4_{}'.format(i)).strip()]
-    keys_file = os.path.join(profile_path, "keys.txt")
-    if xbmcvfs.exists(keys_file):
-        try:
-            with xbmcvfs.File(keys_file) as f: combined_keys.extend([k.strip() for k in f.read().splitlines() if k.strip()])
-        except: pass
-    all_keys = list(set(combined_keys)) or ["cloud_fallback"]
-    langs = ["ro", "en", "es", "fr", "de", "it", "hu", "pt", "ru", "tr", "bg", "el", "pl", "cs", "nl"]
-    try: target_lang = langs[_addon.getSettingInt('subs_languages')]
-    except: target_lang = "ro"
-    _, files = xbmcvfs.listdir(profile_path)
-    srt_files = [f for f in files if f.lower().endswith(('.srt', '.ass')) and not f.startswith('DeepL-')]
-    if not srt_files: log("Nu am găsit niciun fișier SRT sau ASS în: " + profile_path); return
-    orig_name = srt_files[0]
-    sub_path = os.path.join(profile_path, orig_name)
-    final_name = "DeepL-{}.{}.srt".format(orig_name.rsplit('.', 1)[0], target_lang)
-    out_path = os.path.join(profile_path, final_name)
-    if uploader:
-        try:
-            req_c = urllib.request.Request("https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}".format(uploader.get_folder_grup(), urllib.parse.quote(final_name)), method='GET', headers={"Authorization": uploader.koofr_get_auth()})
-            with urllib.request.urlopen(req_c, timeout=10) as r:
-                if r.getcode() == 200:
-                    notify("Cloud", "Găsită în cloud! Descărcăm...", 3000)
-                    with xbmcvfs.File(out_path, 'wb') as f_o: f_o.write(r.read())
-                    xbmc.Player().setSubtitles(out_path); return
-        except: pass
-    try:
-        with xbmcvfs.File(sub_path) as f: content = f.read()
-        if "[Script Info]" in content or "Dialogue:" in content:
-            log("[DeepL/Kodi] S-a detectat format avansat .ASS. Se inițiază conversia internă...")
-            linii_srt_generate, indice_srt = [], 1
-            for linie in content.splitlines():
-                if linie.strip().startswith("Dialogue:"):
-                    try:
-                        parti_meta = linie.split(",", 9)
-                        if len(parti_meta) < 10: continue
-                        text_ass = re.sub(r'\{[^\}]+\}', '', parti_meta[9].strip()).replace(r'\N', '\n').replace(r'\n', '\n')
-                        def fmt_ass(t_str):
-                            if t_str.count(":") == 1: t_str = "00:" + t_str
-                            elif len(t_str.split(":")) == 1: t_str = "0" + t_str
-                            return t_str.replace('.', ',') + "0" if len(t_str.split('.')[-1]) == 2 else t_str.replace('.', ',')
-                        linii_srt_generate.append("{}\n{} --> {}\n{}\n\n".format(indice_srt, fmt_ass(parti_meta[1].strip()), fmt_ass(parti_meta[2].strip()), text_ass))
-                        indice_srt += 1
-                    except: continue
-            content = "".join(linii_srt_generate).strip()
-        if "WEBVTT" in content or "header" in content.lower() or "&gt;" in content:
-            for pat in [r'(?i)WEBVTT\b', r'(?i)header\b', r'(?i).*?opensubtitles.*?\n', r'(?i).*?\.srt.*?\n']: content = re.sub(pat, '', content)
-            content = content.replace("&gt;", ">").replace("&lt;", "<")
-            content = "\n".join([l.strip().replace('.', ',') if " --> " in l else l.strip() for l in content.split('\n')]).strip()
-        for pat, rep in [(r'</?c[^>]*>', ''), (r'\[/?br\]', '\n'), (r'<br\s*/?>', '\n'), (r'\{[^\}]+\}', ''), (r'</?(i|b|u|em|strong|font|span)[^>]*>', ''), (r'\[/?(i|b|u|font|color)[^\]]*\]', '')]:
-            content = re.sub(pat, rep, content, flags=re.IGNORECASE)
-        blocks_raw = re.findall(r'(\d+)\s*\n((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3} --> (?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})[^\n]*\n([\s\S]*?)(?=\n\n|\r?\n\r?\n|$)', content)
-        blocks = []
-        for b_id, timing, text_block in blocks_raw:
-            text_curat = "\n".join([l.strip() for l in text_block.splitlines() if l.strip()])
-            p_timp = timing.replace(".", ",").split(" --> ")
-            blocks.append((str(b_id), "{} --> {}".format(p_timp[0] if p_timp[0].count(":") == 2 else "00:" + p_timp[0], p_timp[1] if p_timp[1].count(":") == 2 else "00:" + p_timp[1]), text_curat))
-        if not blocks:
-            vtt_raw = re.findall(r'((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3} --> (?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})[^\n]*\n([\s\S]*?)(?=\n\n|\r?\n\r?\n|$)', content)
-            for i, (timing, text_block) in enumerate(vtt_raw):
-                text_curat = "\n".join([l.strip() for l in text_block.splitlines() if l.strip()])
-                p_timp = timing.replace(".", ",").split(" --> ")
-                blocks.append((str(i + 1), "{} --> {}".format(p_timp[0] if p_timp[0].count(":") == 2 else "00:" + p_timp[0], p_timp[1] if p_timp[1].count(":") == 2 else "00:" + p_timp[1]), text_curat))
-        if not blocks: notify("Eroare", "Format subtitrare invalid!"); return
-        chars_estimat = sum(len(re.sub(r'<[^>]*>', '', b[2]).strip()) for b in blocks)
-        log("Film curent: ~{} caractere estimate".format(chars_estimat))
-        keys_valide = get_sorted_keys(all_keys, os.path.join(profile_path, "blacklist.json"), chars_estimat)
-        suma_disponibila = sum(k[1] for k in keys_valide) if keys_valide else 0
-        if not keys_valide or suma_disponibila < int(chars_estimat * 1.1):
-            show_error_and_open_settings(sub_addon_id, "FALIMENT CARACTERE!\nFilm: ~{}\nDisponibil: {}\nAdaugă chei noi în setări!".format(chars_estimat, suma_disponibila)); return
-        notify("DeepL Robot", "Folosim {} surse ({} char)".format(len(keys_valide), suma_disponibila), 4000)
-        batches = [blocks[i:i + 50] for i in range(0, len(blocks), 50)]
-        final_results, last_write = {}, 0
-        workers = max(1, _addon.getSettingInt('max_workers_count_r4') + 1)
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {executor.submit(process_batch_worker, b, target_lang, keys_valide): i for i, b in enumerate(batches)}
-            for future in as_completed(futures):
-                if not xbmc.Player().isPlaying(): break
-                idx = futures[future]
-                res_srt, _ = future.result()
-                if res_srt:
-                    with write_lock:
-                        final_results[idx] = res_srt
-                        if (time.time() - last_write > 3.0) or (len(final_results) == len(batches)):
-                            raw_full_srt = "".join([final_results[i] for i in sorted(final_results.keys())])
-                            formatted_full_srt = format_srt_content(raw_full_srt)
-                            with xbmcvfs.File(out_path, 'w') as f_o: f_o.write(formatted_full_srt)
-                            if xbmc.Player().isPlaying(): xbmc.Player().setSubtitles(out_path)
-                            last_write = time.time()
-        if len(final_results) == len(batches):
-            notify("Succes", "Traducere completă (Multi-Key)!")
-            if uploader:
-                threading.Thread(target=uploader.upload_now, args=(out_path, final_name)).start()
-                log("Upload inițiat pentru: " + final_name)
-    except Exception as e:
-        log("Eroare Critică Runner: " + str(e))
-        notify("Eroare", "Vezi log-ul pentru detalii.")
+	q='Eroare';p='{} --> {}';o='&gt;';n='\\{[^\\}]+\\}';m='Dialogue:';l='api_key_r4_{}';X=' --> ';N=sub_addon_id;I='00:';D='.';J=xbmcaddon.Addon(N);E=xbmcvfs.translatePath('special://profile/addon_data/{}/'.format(N));Y=[J.getSetting(l.format(A)).strip()for A in range(1,6)if J.getSetting(l.format(A)).strip()];Z=os.path.join(E,'keys.txt')
+	if xbmcvfs.exists(Z):
+		try:
+			with xbmcvfs.File(Z)as O:Y.extend([A.strip()for A in O.read().splitlines()if A.strip()])
+		except:0
+	r=list(set(Y))or[_M];s=['ro','en','es','fr','de','it','hu','pt','ru','tr','bg','el','pl','cs','nl']
+	try:P=s[J.getSettingInt('subs_languages')]
+	except:P='ro'
+	t,u=xbmcvfs.listdir(E);a=[A for A in u if A.lower().endswith(('.srt','.ass'))and not A.startswith('DeepL-')]
+	if not a:log('Nu am găsit niciun fișier SRT sau ASS în: '+E);return
+	b=a[0];v=os.path.join(E,b);K='DeepL-{}.{}.srt'.format(b.rsplit(D,1)[0],P);F=os.path.join(E,K)
+	if uploader:
+		try:
+			w=urllib.request.Request('https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}'.format(uploader.get_folder_grup(),urllib.parse.quote(K)),method='GET',headers={_G:uploader.koofr_get_auth()})
+			with urllib.request.urlopen(w,timeout=10)as c:
+				if c.getcode()==200:
+					notify('Cloud','Găsită în cloud! Descărcăm...',3000)
+					with xbmcvfs.File(F,'wb')as Q:Q.write(c.read())
+					xbmc.Player().setSubtitles(F);return
+		except:0
+	try:
+		with xbmcvfs.File(v)as O:A=O.read()
+		if'[Script Info]'in A or m in A:
+			log('[DeepL/Kodi] S-a detectat format avansat .ASS. Se inițiază conversia internă...');d,e=[],1
+			for f in A.splitlines():
+				if f.strip().startswith(m):
+					try:
+						L=f.split(_D,9)
+						if len(L)<10:continue
+						x=re.sub(n,'',L[9].strip()).replace('\\N',_A).replace('\\n',_A)
+						def g(t_str):
+							A=t_str
+							if A.count(_C)==1:A=I+A
+							elif len(A.split(_C))==1:A='0'+A
+							return A.replace(D,_D)+'0'if len(A.split(D)[-1])==2 else A.replace(D,_D)
+						d.append('{}\n{} --> {}\n{}\n\n'.format(e,g(L[1].strip()),g(L[2].strip()),x));e+=1
+					except:continue
+			A=''.join(d).strip()
+		if'WEBVTT'in A or'header'in A.lower()or o in A:
+			for R in['(?i)WEBVTT\\b','(?i)header\\b','(?i).*?opensubtitles.*?\\n','(?i).*?\\.srt.*?\\n']:A=re.sub(R,'',A)
+			A=A.replace(o,'>').replace('&lt;','<');A=_A.join([A.strip().replace(D,_D)if X in A else A.strip()for A in A.split(_A)]).strip()
+		for(R,y)in[('</?c[^>]*>',''),('\\[/?br\\]',_A),('<br\\s*/?>',_A),(n,''),('</?(i|b|u|em|strong|font|span)[^>]*>',''),('\\[/?(i|b|u|font|color)[^\\]]*\\]','')]:A=re.sub(R,y,A,flags=re.IGNORECASE)
+		z=re.findall('(\\d+)\\s*\\n((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3} --> (?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})[^\\n]*\\n([\\s\\S]*?)(?=\\n\\n|\\r?\\n\\r?\\n|$)',A);C=[]
+		for(A0,S,T)in z:U=_A.join([A.strip()for A in T.splitlines()if A.strip()]);B=S.replace(D,_D).split(X);C.append((str(A0),p.format(B[0]if B[0].count(_C)==2 else I+B[0],B[1]if B[1].count(_C)==2 else I+B[1]),U))
+		if not C:
+			A1=re.findall('((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3} --> (?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})[^\\n]*\\n([\\s\\S]*?)(?=\\n\\n|\\r?\\n\\r?\\n|$)',A)
+			for(A2,(S,T))in enumerate(A1):U=_A.join([A.strip()for A in T.splitlines()if A.strip()]);B=S.replace(D,_D).split(X);C.append((str(A2+1),p.format(B[0]if B[0].count(_C)==2 else I+B[0],B[1]if B[1].count(_C)==2 else I+B[1]),U))
+		if not C:notify(q,'Format subtitrare invalid!');return
+		M=sum(len(re.sub(_N,'',A[2]).strip())for A in C);log('Film curent: ~{} caractere estimate'.format(M));G=get_sorted_keys(r,os.path.join(E,'blacklist.json'),M);V=sum(A[1]for A in G)if G else 0
+		if not G or V<int(M*1.1):show_error_and_open_settings(N,'FALIMENT CARACTERE!\nFilm: ~{}\nDisponibil: {}\nAdaugă chei noi în setări!'.format(M,V));return
+		notify('DeepL Robot','Folosim {} surse ({} char)'.format(len(G),V),4000);W=[C[A:A+50]for A in range(0,len(C),50)];H,h={},0;A3=max(1,J.getSettingInt('max_workers_count_r4')+1)
+		with ThreadPoolExecutor(max_workers=A3)as A4:
+			i={A4.submit(process_batch_worker,B,P,G):A for(A,B)in enumerate(W)}
+			for j in as_completed(i):
+				if not xbmc.Player().isPlaying():break
+				A5=i[j];k,t=j.result()
+				if k:
+					with write_lock:
+						H[A5]=k
+						if time.time()-h>3. or len(H)==len(W):
+							A6=''.join([H[A]for A in sorted(H.keys())]);A7=format_srt_content(A6)
+							with xbmcvfs.File(F,'w')as Q:Q.write(A7)
+							if xbmc.Player().isPlaying():xbmc.Player().setSubtitles(F)
+							h=time.time()
+		if len(H)==len(W):
+			notify('Succes','Traducere completă (Multi-Key)!')
+			if uploader:threading.Thread(target=uploader.upload_now,args=(F,K)).start();log('Upload inițiat pentru: '+K)
+	except Exception as A8:log('Eroare Critică Runner: '+str(A8));notify(q,'Vezi log-ul pentru detalii.')

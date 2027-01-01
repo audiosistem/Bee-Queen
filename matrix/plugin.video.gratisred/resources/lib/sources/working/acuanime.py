@@ -68,6 +68,18 @@ class source:
         self.probe_headers = dict(self.headers)
 
 
+    def movie(self, imdb, tmdb, title, localtitle, aliases, year):
+        if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
+            if not _imdb(imdb):
+                return
+        packed = aliases if isinstance(aliases, str) else repr(aliases or [])
+        return urlencode({
+            'imdb': imdb or '', 'tmdb': tmdb or '', 'title': title or '',
+            'localtitle': localtitle or '', 'aliases': packed, 'year': year or '',
+            'media': 'movie',
+        })
+
+
     def tvshow(self, imdb, tmdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year):
         if not str(tmdb or '').isdigit() or str(tmdb) in ('0', 'None'):
             if not _imdb(imdb):
@@ -94,29 +106,44 @@ class source:
                 return self.results
             data = parse_qs(url)
             data = dict([(i, data[i][0]) if data[i] else (i, '') for i in data])
-            season, episode = data.get('season'), data.get('episode')
-            if not str(season).isdigit() or not str(episode).isdigit():
-                return self.results
-            if int(season) < 1 or int(episode) < 1:
-                return self.results
             tracks = {}
             imdb = _imdb(data.get('imdb'))
-            if imdb:
-                self._collect(tracks, 'series', '%s:%s:%s' % (imdb, season, episode))
-            if 'sub' not in tracks or 'dub' not in tracks:
-                tmdb = str(data.get('tmdb') or '')
-                if tmdb.isdigit() and tmdb not in ('0', 'None'):
-                    match = anime_map.episode_match(tmdb, season, episode)
-                    media_id = 'kitsu:%s:%s' % (match[3], match[1]) if match and match[3] else ''
-                    if not media_id:
-                        fallback = anime_map.kitsu_episode(tmdb, season, episode)
-                        media_id = fallback[0] if fallback else ''
-                    if media_id:
-                        self._collect(tracks, 'anime', media_id)
-            labels = {'sub': 'AcuAnime Subbed', 'dub': 'AcuAnime Dubbed'}
-            for language in ('sub', 'dub'):
+            tmdb = str(data.get('tmdb') or '')
+            if data.get('media') == 'movie':
+                if imdb:
+                    self._collect(tracks, 'movie', imdb)
+                if ('sub' not in tracks or 'dub' not in tracks) and tmdb.isdigit() and tmdb not in ('0', 'None'):
+                    info = {
+                        'title': data.get('title') or '',
+                        'original_title': data.get('localtitle') or '',
+                        'year': data.get('year') or '',
+                    }
+                    kitsu_id = anime_map.movie_kitsu_id(tmdb, info)
+                    if kitsu_id:
+                        self._collect(tracks, 'anime', 'kitsu:%s:1' % kitsu_id)
+            else:
+                season, episode = data.get('season'), data.get('episode')
+                if not str(season).isdigit() or not str(episode).isdigit():
+                    return self.results
+                if int(season) < 0 or int(episode) < 1:
+                    return self.results
+                if imdb:
+                    self._collect(tracks, 'series', '%s:%s:%s' % (imdb, season, episode))
+                if 'sub' not in tracks or 'dub' not in tracks:
+                    if tmdb.isdigit() and tmdb not in ('0', 'None'):
+                        match = anime_map.episode_match(tmdb, season, episode)
+                        media_id = 'kitsu:%s:%s' % (match[3], match[1]) if match and match[3] else ''
+                        if not media_id:
+                            fallback = anime_map.kitsu_episode(tmdb, season, episode)
+                            media_id = fallback[0] if fallback else ''
+                        if media_id:
+                            self._collect(tracks, 'anime', media_id)
+            labels = {'sub': 'AcuAnime Subbed', 'dub': 'AcuAnime Dubbed', 'original': 'AcuAnime Original'}
+            for language in ('sub', 'dub', 'original'):
                 row = tracks.get(language)
                 if not row:
+                    continue
+                if language == 'original' and tracks.get('sub'):
                     continue
                 play = row['url']
                 extra = row.get('headers') or {}
@@ -156,9 +183,9 @@ class source:
                 continue
             mode = audio.group(1).casefold()
             language = 'dub' if mode == 'dub' else 'sub'
-            if language in tracks:
-                continue
             if language == 'sub' and mode != 'h-sub' and not _english_captions(row):
+                language = 'original'
+            if language in tracks:
                 continue
             text = ' '.join(str(part) for part in (row.get('name'), row.get('title')) if part)
             tracks[language] = {

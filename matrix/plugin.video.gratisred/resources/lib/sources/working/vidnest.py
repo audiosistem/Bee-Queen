@@ -14,8 +14,8 @@ from resources.lib.modules import source_utils
 
 API = 'https://promox.vidnest.fun'
 SITE = 'https://vidnest.fun'
-# vidnest.fun player, Nov 2026. Request query _n, then AES-GCM v2.
-# new.vidnest.fun is a dead Cloudflare origin (523). The player calls promox.
+# vidnest.fun now lands on vidnest.org. The player still calls promox.
+# Request query _n, then AES-GCM v2. new.vidnest.fun is a dead Cloudflare origin (523).
 _SECRET = 'K3p8vQ2mX9rL5wZ0fN7bG1sH4tJ6dC9_y8S3wM1nQ5pL2'
 _ALPH = 'RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/='
 _TABLE = dict((c, i) for i, c in enumerate(_ALPH))
@@ -122,7 +122,7 @@ class source:
         self.results = []
         self._lock = threading.Lock()
         self._accepting = False
-        self.domains = ['vidnest.fun', 'promox.vidnest.fun']
+        self.domains = ['vidnest.fun', 'vidnest.org', 'promox.vidnest.fun']
         self.base_link = SITE
         self.headers = {
             'User-Agent': client.UserAgent,
@@ -130,11 +130,14 @@ class source:
             'Referer': SITE + '/',
             'Accept': 'application/json,*/*',
         }
+        self.probe_headers = dict(self.headers)
 
 
     def probe_link(self):
-        # The player calls promox, not the vidnest.fun homepage. _n is required.
-        return '%s/yflix/movie/550?_n=%s' % (API, _nonce())
+        # The player calls promox, not the homepage. _n is required.
+        # YFlix can 502 while another server still answers, so try a short list.
+        nonce = _nonce()
+        return ['%s/%s/movie/550?_n=%s' % (API, slug, nonce) for slug in ('flixhq', 'yflix', 'vidzee')]
 
 
     def movie(self, imdb, tmdb, title, localtitle, aliases, year):

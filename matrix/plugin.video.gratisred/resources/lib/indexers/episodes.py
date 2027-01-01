@@ -172,9 +172,19 @@ class seasons:
                             aired_count = int(item.get('episode_count') or 0)
                     except Exception:
                         aired_count = 0
+                    rating = item.get('rating', '0')
+                    if not rating or rating == '0' or rating == '0.0':
+                        rating = '0'
+                    else:
+                        rating = str(rating)
+                    votes = item.get('votes', '0')
+                    if not votes or votes == '0':
+                        votes = '0'
+                    else:
+                        votes = str(votes)
                     self.list.append({'season': season, 'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered, 'status': status, 'studio': studio, 'genre': genre, 'duration': duration, 'mpaa': mpaa, 'castwiththumb': castwiththumb,
                         'plot': plot, 'imdb': imdb, 'tmdb': tmdb, 'tvdb': tvdb, 'poster': poster, 'fanart': fanart, 'banner': banner,'clearlogo': clearlogo, 'clearart': clearart, 'landscape': landscape, 'unaired': unaired,
-                        'episode_count': aired_count, 'aired_count': aired_count}
+                        'episode_count': aired_count, 'aired_count': aired_count, 'rating': rating, 'votes': votes}
                     )
                 except:
                     #log_utils.log('trakt_info', 1)
@@ -314,9 +324,14 @@ class seasons:
                         aired_count = playcount.season_aired_count(season, item.get('episode_count') or 0, last_episode, aired.show_finished(status))
                     except Exception:
                         aired_count = 0
+                    rating = item.get('vote_average', '0')
+                    if not rating or rating == '0' or rating == '0.0':
+                        rating = '0'
+                    else:
+                        rating = str(rating)
                     self.list.append({'season': season, 'tvshowtitle': tvshowtitle, 'year': year, 'premiered': premiered, 'status': status, 'studio': studio, 'genre': genre, 'duration': duration, 'mpaa': mpaa, 'castwiththumb': castwiththumb,
                         'plot': plot, 'imdb': imdb, 'tmdb': tmdb, 'tvdb': tvdb, 'poster': poster, 'fanart': fanart, 'banner': banner,'clearlogo': clearlogo, 'clearart': clearart, 'landscape': landscape, 'unaired': unaired,
-                        'episode_count': aired_count, 'aired_count': aired_count}
+                        'episode_count': aired_count, 'aired_count': aired_count, 'rating': rating, 'votes': '0'}
                     )
                 except:
                     #log_utils.log('tmdb_list', 1)
@@ -342,7 +357,7 @@ class seasons:
                 final_info = self.tmdb_list
             if idx == True:
                 if self.addon_caching == 'true':
-                    self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, meta, cache_rev='aired3')
+                    self.list = cache.get(final_info, self.addon_caching_timeout, tvshowtitle, year, imdb, tmdb, meta, cache_rev='rating1')
                 else:
                     self.list = final_info(tvshowtitle, year, imdb, tmdb, meta)
                 if create_directory == True:

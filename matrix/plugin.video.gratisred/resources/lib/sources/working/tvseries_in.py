@@ -2,7 +2,7 @@
 
 import re
 
-from six.moves.urllib_parse import parse_qs, urlencode, urlparse
+from six.moves.urllib_parse import parse_qs, quote_plus, urlencode, urlparse
 
 from resources.lib.modules import cleantitle
 from resources.lib.modules import client
@@ -53,59 +53,75 @@ class source:
             season, episode = (data['season'], data['episode']) if 'tvshowtitle' in data else ('0', '0')
             year = data['premiered'].split('-')[0] if 'tvshowtitle' in data else data['year']
             check_term = f"{title}" if 'tvshowtitle' in data else title
-            search_url = self.base_link + self.search_link.format(title)
+            search_url = self.base_link + self.search_link.format(quote_plus(title))
             
             # this is a TV series site ONLY
             if not 'tvshowtitle' in data:
                 return
 
-            self.cookie = client.request(self.base_link, output='cookie', timeout='10')
-            results = client.scrapePage(search_url, headers=self.headers).text
-            pattern = fr"(?i)\b{check_term}\b"
-            results = DOM(results, 'div', attrs={'id': pattern})
-
-            if not results:
-                return
-
-            result_url = DOM(results, 'a', ret='href')
-            result_url = result_url[0] if result_url else None
-
+            # The homepage can 500. Search still sets the session cookie.
+            self.cookie = client.request(search_url, output='cookie', timeout='10') or ''
+            page = client.scrapePage(search_url, headers=self.headers, cookie=self.cookie)
+            results = page.text if page is not None else ''
+            result_url = ''
+            want = cleantitle.get(check_term)
+            for href, name in re.findall(
+                    r'<h3[^>]*series-card-title[^>]*>\s*<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*>(.*?)</a>',
+                    results or '', re.I | re.S):
+                if cleantitle.get(client_utils.remove_codes(name)) == want:
+                    result_url = href
+                    break
             if not result_url:
                 return
 
             if not result_url.startswith(('http', '/')):
                 result_url = f'{self.base_link}/{result_url}'
 
-            results2 = client.scrapePage(result_url, headers=self.headers).text
+            page2 = client.scrapePage(result_url, headers=self.headers, cookie=self.cookie)
+            results2 = page2.text if page2 is not None else ''
             check_season = f'Season {season}'
-            pattern2 = r'(?i)containsseason'
-            results_season = DOM(results2, 'div', attrs={'itemprop': pattern2})
-            results_season2 = DOM(results_season, 'div')
-            results_season3 = [(DOM(i, 'a', ret='href'), DOM(i, 'span')) for i in results_season2]
-            results_season3 = [(i[0][0], i[1][0]) for i in results_season3 if len(i[0]) > 0 and len(i[1]) > 0]  # FLATTEN
-            result_url_season = [i[0] for i in results_season3 if check_season == i[1]]
+            result_url_season = ''
+            for href, name in re.findall(
+                    r'<a[^>]*season-pill[^>]*href=[\'"]([^\'"]+)[\'"][^>]*>\s*<span[^>]*>(.*?)</span>',
+                    results2 or '', re.I | re.S):
+                if client_utils.remove_codes(name).strip() == check_season:
+                    result_url_season = href
+                    break
+            if not result_url_season:
+                for href, name in re.findall(
+                        r'<a[^>]*href=[\'"]([^\'"]+)[\'"][^>]*season-pill[^>]*>\s*<span[^>]*>(.*?)</span>',
+                        results2 or '', re.I | re.S):
+                    if client_utils.remove_codes(name).strip() == check_season:
+                        result_url_season = href
+                        break
 
             if not result_url_season:
                 return
 
-            result_url_season = result_url_season[0] if result_url_season else None
-
             if not result_url_season.startswith(('http', '/')):
-                result_url = f'{self.base_link}/{result_url_season}'
+                result_url_season = f'{self.base_link}/{result_url_season}'
 
-            results3 = client.request(result_url, headers=self.headers)
+            results3 = client.request(result_url_season, headers=self.headers, cookie=self.cookie) or ''
             results3 = client_utils.clean_html(results3)
             check_episode = f'S{int(season):02}E{int(episode):02}'
-            check_episode = check_episode.lower()
-            pattern3 = r'mainbox\s*([0-9]?)'   #mainbox[digit]
-            results7 = DOM(results3, 'div', attrs={'class': pattern3})   
-            result_episodes = [i for i in results7 if check_episode in i.lower()]   # find S01E03 from list
-            result_episodes2 = list(zip(DOM(result_episodes, 'a', ret='href'), DOM(result_episodes, 'a')))
             links = []
             infos = []
             pattern4 = r'(\w*link[0-9]?)'   # dlink2 or filelink9 or downloadlink or fileslink3
 
-            for link, info in result_episodes2:
+            for card in re.split(r'<div[^>]*ep-card-body[^>]*>', results3 or '', flags=re.I)[1:]:
+                badge = re.search(r'ep-card-badge[^>]*>(S\d+E\d+)<', card, re.I)
+                if not badge or badge.group(1).upper() != check_episode.upper():
+                    continue
+                for href, info in re.findall(
+                        r'<a[^>]*href=[\'"]([^\'"]*episode\.php[^\'"]+)[\'"][^>]*>(.*?)</a>',
+                        card, re.I | re.S):
+                    links.append(href)
+                    infos.append(client_utils.remove_codes(info).strip() or check_episode)
+
+            file_pages = list(zip(links, infos))
+            links = []
+            infos = []
+            for link, info in file_pages:
                 if not link.startswith(('http', '/')):
                     link = f'{self.base_link}/{link}'
 

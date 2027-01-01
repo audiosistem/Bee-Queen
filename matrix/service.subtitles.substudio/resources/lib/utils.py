@@ -1,6 +1,60 @@
 # -*- coding: utf-8 -*-
 import xbmc, xbmcgui, xbmcvfs, xbmcaddon
 import os
+import re
+
+_SECRET_URL_RE = re.compile(r'//[^/\s]+@')
+_SECRET_QUERY_RE = re.compile(
+    r'(?i)([?&](?:token|key|api[_-]?key|password|pass|sig|signature|auth|expires|hdnts)=)[^&\s]+')
+
+def _mask_secrets(msg):
+    text = msg.decode('utf-8', 'ignore') if isinstance(msg, bytes) else str(msg)
+    text = _SECRET_URL_RE.sub('//***:***@', text)
+    return _SECRET_QUERY_RE.sub(r'\1***', text)
+
+_CP1252_BYTE = {}
+for _i in range(256):
+    try:
+        _CP1252_BYTE[bytes([_i]).decode('cp1252')] = _i
+    except UnicodeDecodeError:
+        pass
+
+def repair_mojibake(text):
+    """Repair UTF-8 text that was mistakenly decoded as Windows-1252 (e.g. 'â™ª' -> '♪')."""
+    if not text:
+        return text
+    text = text.lstrip('\ufeff')
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        first_byte = _CP1252_BYTE.get(text[i])
+        if first_byte is not None and 0xC2 <= first_byte <= 0xF4:
+            if first_byte <= 0xDF:
+                needed = 2
+            elif first_byte <= 0xEF:
+                needed = 3
+            else:
+                needed = 4
+            if i + needed <= n:
+                raw = [first_byte]
+                ok = True
+                for j in range(1, needed):
+                    next_byte = _CP1252_BYTE.get(text[i + j])
+                    if next_byte is None or not (0x80 <= next_byte <= 0xBF):
+                        ok = False
+                        break
+                    raw.append(next_byte)
+                if ok:
+                    try:
+                        out.append(bytes(raw).decode('utf-8'))
+                        i += needed
+                        continue
+                    except UnicodeDecodeError:
+                        pass
+        out.append(text[i])
+        i += 1
+    return ''.join(out)
 
 def upload_logfile():
     """Reads the kodi.log file and uploads it to paste.kodi.tv"""
@@ -22,7 +76,8 @@ def upload_logfile():
         f = xbmcvfs.File(log_file, 'r')
         text = f.read()
         f.close()
-        
+
+        text = _mask_secrets(text)
         if isinstance(text, str):
             text = text.encode('utf-8', errors='ignore')
             

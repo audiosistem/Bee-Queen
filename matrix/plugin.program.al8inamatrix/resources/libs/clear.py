@@ -65,8 +65,26 @@ PROTECTED = ('settings.xml', 'password.txt', 'downloads', 'bin', 'libtorrent.con
 # Known disposable files seen in many video add-ons' addon_data folders.
 GENERIC_JUNK_FILES = ('cache.db', 'providers.db',
                       'maincache.db', 'bookmarks.db', 'views.db')
-GENERIC_JUNK_DIRS = {'plugin.video.themoviedb.helper': ('database_07', 'pickle')}
+# TMDb Helper database_07 / pickle are deliberately NOT wiped any more (31.12.2026):
+# deleting them at start-up forced a full TMDb re-download on every boot (cold widget
+# cache) and failed with WinError 32 while Kodi held the DB open. Add the addon id
+# back here only if you really want that cache cleared.
+GENERIC_JUNK_DIRS = {}
 GENERIC_FULL_ADDONS = ('service.subtitles.subsro',)
+
+# Counter for _clean_entry() misses: logged once per clean pass instead of one
+# '[Clean] not found' line per checked path (was ~150 lines per start-up).
+_MISSING = [0]
+
+
+def _reset_missing():
+    _MISSING[0] = 0
+
+
+def _flush_missing(context):
+    if _MISSING[0]:
+        logging.log("[Clean] {0}: {1} missing entries skipped".format(context, _MISSING[0]))
+    _MISSING[0] = 0
 
 
 def _addon_data_dir(addon_id):
@@ -110,7 +128,7 @@ def _clean_entry(base, name):
         return 0
     path = os.path.join(base, name)
     if not os.path.exists(path):
-        logging.log("[Clean] not found: {0}".format(path), level=xbmc.LOGDEBUG)
+        _MISSING[0] += 1
         return 0
     try:
         if os.path.isdir(path):
@@ -159,8 +177,10 @@ def clear_plugin_caches():
         return 0
 
     delfiles = 0
+    _reset_missing()
     for base, name in entries:
         delfiles += _clean_entry(base, name)
+    _flush_missing('plugin caches')
     logging.log("[Clear Cache] plugin caches: {0} removed".format(delfiles))
     return delfiles
 
@@ -177,6 +197,7 @@ def clear_known_plugin_junk():
         return 0
     excludes = [item.lower() for item in CONFIG.EXCLUDES]
     cleaned = 0
+    _reset_missing()
     for folder in sorted(os.listdir(CONFIG.ADDON_DATA)):
         base = os.path.join(CONFIG.ADDON_DATA, folder)
         if not os.path.isdir(base):
@@ -193,6 +214,7 @@ def clear_known_plugin_junk():
                 if name.lower() in PROTECTED:
                     continue
                 cleaned += _clean_entry(base, name)
+    _flush_missing('known plugin junk')
     logging.log("[Clean] known plugin junk: {0} removed".format(cleaned))
     return cleaned
 
@@ -207,7 +229,9 @@ def startup_plugin_cleanup():
         if not base:
             logging.log("[Plugin Cleanup] {0}: folder {1} not found in addon_data".format(spec['label'], spec['id']), level=xbmc.LOGINFO)
             continue
+        _reset_missing()
         cleaned = sum(_clean_entry(base, name) for name in spec.get('cache', []) + spec.get('data', []))
+        _flush_missing('plugin cleanup ' + spec['label'])
         logging.log("[Plugin Cleanup] {0}: {1} item(s) cleaned".format(spec['label'], cleaned), level=xbmc.LOGINFO)
 
 

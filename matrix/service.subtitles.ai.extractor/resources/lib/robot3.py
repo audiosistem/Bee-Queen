@@ -1,121 +1,112 @@
-# -*- coding: utf-8 -*-
-import xbmc, xbmcgui, xbmcvfs, xbmcaddon
-import os, sys, re, json, urllib.parse, urllib.request, html
-import time, threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+_e='[Gemini] '
+_d='expired'
+_c='API key not valid'
+_b='API_KEY_INVALID'
+_a='replace'
+_Z='application/json'
+_Y='Content-Type'
+_X='maxOutputTokens'
+_W='generationConfig'
+_V='contents'
+_U='https://'
+_T='.googleapis.com'
+_S='generativelanguage'
+_R='gemini-3-flash-preview'
+_Q='gemini-3.1-flash-lite'
+_P='gemini-3.5-flash-lite'
+_O='gemini-4-helium'
+_N='gemini-4-hydrogen'
+_M='gemini-helium'
+_L='[^\\w\\s]'
+_K='thinkingLevel'
+_J='thinkingConfig'
+_I='parts'
+_H='ro'
+_G=False
+_F=True
+_E=','
+_D='utf-8'
+_C='text'
+_B='\n'
+_A=None
+import xbmc,xbmcgui,xbmcvfs,xbmcaddon,os,sys,re,json,urllib.parse,urllib.request,urllib.error,html,time,threading
+from concurrent.futures import ThreadPoolExecutor,as_completed
 from threading import Lock
-
-try:
-    from . import uploader
-except:
-    try: import uploader
-    except: uploader = None
-
-API_TIMEOUT = 300
-THINKING_LEVEL = "low"
-FIRST_BATCH_SIZE = 100
-NEXT_BATCH_SIZE = 300
-FIRST_BATCH_TIMEOUT = 300
-PAUZA_DUPA_EROARE = 2.0 
-
-MODEL_PREFERAT = [
-        "gemini-3.5-flash-lite",     # [Server A - Lite] Top #2 (dublat)
-        "gemini-3.1-flash-lite",     # [Server A - Lite] Top #4 (dublat)
-        "gemini-3.6-flash",          # [Server C - Flash Standard]
-        "gemini-3-flash-preview",    # [Server B - Preview] Top #1 (dublat)
-]
-
-
-STOP_WORDS = {
-    "ok", "okay", "yeah", "yes", "no", "nah", "yep", "yup", "oh", "ah", "wow", 
-    "hey", "ha", "haha", "huh", "uh", "um", "mmm", "hmm", "oops", "phew", 
-    "shh", "brrr", "sigh", "pant", "gasp", "laugh", "sob", "...", "..", "-", "--"
-}
-
-AD_PATTERNS = [
-    r"www\.[a-z0-9]+\.[a-z]{2,}", r"https?://[^\s]+", r"subtitles by|translated by",
-    r"OpenSubtitles|Subscene", r"support us|donate", r"@[a-z0-9_]+"
-]
-
-keys_lock = Lock()
-write_lock = Lock()
-keys_in_use = set()
-
-def notify(title, message, icon=xbmcgui.NOTIFICATION_INFO, duration=3000):
-    xbmc.executebuiltin('Notification("{}", "{}", "{}", {})'.format(title, message, duration, icon))
-
-def split_smart_long_line(text, max_chars=44):
-    if not text or len(text) <= max_chars or "\n" in text:
-        return text
-    
-    match_dialog = re.search(r'\s+-\s*([A-ZĂÎȘȚÂ])', text)
-    if match_dialog:
-        p1, p2 = text[:match_dialog.start()].strip(), text[match_dialog.start():].strip()
-        if len(p1) <= max_chars and len(p2) <= max_chars:
-            return p1 + "\n" + (p2 if p2.startswith('-') else "- " + p2)
-
-    match_punct = re.search(r'([.!?])\s+', text)
-    if match_punct:
-        p1, p2 = text[:match_punct.start(1)+1].strip(), text[match_punct.start(1)+1:].strip()
-        if len(p1) <= max_chars and len(p2) <= max_chars:
-            return p1 + "\n" + p2
-    
-    if ',' in text:
-        mid = len(text) // 2
-        commas = [i for i, c in enumerate(text) if c == ',']
-        if commas:
-            best_comma = min(commas, key=lambda x: abs(x - mid))
-            p1, p2 = text[:best_comma+1].strip(), text[best_comma+1:].strip()
-            if len(p1) <= max_chars and len(p2) <= max_chars:
-                return p1 + "\n" + p2
-                
-    mid = len(text) // 2
-    for i in range(0, 25):
-        for pos in [mid + i, mid - i]:
-            if 0 < pos < len(text) and text[pos] == ' ':
-                return text[:pos].strip() + "\n" + text[pos:].strip()
-    return text
-
-try:
-    from .key import api_keys as backup_keys
+try:from.import uploader
+except Exception:
+	try:import uploader
+	except Exception:uploader=_A
+API_TIMEOUT=240
+THINKING_LEVEL='off'
+FIRST_BATCH_SIZE=150
+NEXT_BATCH_SIZE=2000
+MODEL_PREFERAT=[_M,_N,_O,_P,_Q,_R]
+FIRST_BATCH_TIMEOUT=60
+STOP_WORDS={'ok','okay','yeah','yes','no','nah','yep','yup','oh','ah','wow','hey','ha','haha','huh','uh','um','mmm','hmm','oops','phew','...','..','-','--'}
+AD_PATTERNS=['www\\.[a-z0-9]+\\.[a-z]{2,}','https?://[^\\s]+','subtitles by|translated by','OpenSubtitles|Subscene','support us|donate','@[a-z0-9_]+']
+PAUZA_DUPA_EROARE=3.
+keys_lock=Lock()
+write_lock=Lock()
+keys_in_use=set()
+DEAD_KEYS=set()
+def notify(title,message,icon=xbmcgui.NOTIFICATION_INFO,duration=3000):xbmc.executebuiltin('Notification("{}", "{}", "{}", {})'.format(title,message,duration,icon))
+def split_smart_long_line(text,max_chars=44):
+	D=max_chars;A=text
+	if not A or _B in A:return A
+	M=len(re.sub('<[^>]+>','',A))
+	if M<=D:return A
+	H=re.search('\\s+-\\s*([A-ZĂÎȘȚÂa-zăîșțâ])',A)
+	if H:
+		C,B=A[:H.start()].strip(),A[H.start():].strip()
+		if len(C)<=D and len(B)<=D:return C+_B+(B if B.startswith('-')else'- '+B)
+	I=re.search('([.!?]+)\\s+',A)
+	if I:
+		C,B=A[:I.end(1)].strip(),A[I.end(1):].strip()
+		if len(C)<=D and len(B)<=D:return C+_B+B
+	if _E in A:
+		F=len(A)//2;J=[A for(A,B)in enumerate(A)if B==_E]
+		if J:
+			K=min(J,key=lambda x:abs(x-F));C,B=A[:K+1].strip(),A[K+1:].strip()
+			if len(C)<=D and len(B)<=D:return C+_B+B
+	N={'în','la','pe','cu','de','din','un','o','și','sau','să','nu','ce','că','dar','iar','îi','le','ne','vă','se'};F=len(A)//2;E=-1
+	for L in range(0,len(A)//2):
+		for G in[F+L,F-L]:
+			if 0<G<len(A)and A[G]==' ':
+				O=A[:G].split()[-1].lower().strip('.,!?"\'-')
+				if O not in N:E=G;break
+		if E!=-1:break
+	if E!=-1:return A[:E].strip()+_B+A[E:].strip()
+	return A
+try:from.key import api_keys as backup_keys
 except ImportError:
-    try: 
-        import key
-        backup_keys = key.api_keys 
-    except: 
-        backup_keys = []
-def _build_prompt(target_lang, num_texts):
-    LANG_SPECIFIC = {
-        'ro': {
-            'name': 'Romanian',
-            'diacritics': 'Use all Romanian diacritics correctly: ă, â, î, ș, ț.',
-            'style': (
-                '- Adapt profanity to strong but non-vulgar Romanian expressions.\n'
-                '- "marry me" → "căsătorește-te cu mine"\n'
-                '- "babe/honey" → "iubire", "dragoste", "iubi"\n'
-                '- "baby" → "puiule"\n'
-                '- "Oh my God" → "Doamne Dumnezeule"\n'
-                '- "my treat" → "fac eu cinste"\n'
-                '- Adapt threats stylistically: "Kill them" → "Elimină-i" (not "Ucide-i")\n'
-                '- "lakh" = sută de mii, "crore" = zece milioane\n'
-            ),
-        },
-        'en': {'name': 'English', 'diacritics': '', 'style': '- Use natural spoken American/British English.\n'}
-    }
-
-    lang_info = LANG_SPECIFIC.get(target_lang, {
-        'name': target_lang.upper(),
-        'diacritics': f'Use correct {target_lang.upper()} characters and diacritics.',
-        'style': f'- Use natural, modern spoken {target_lang.upper()}.\n',
-    })
-
-    lang_name = lang_info['name']
-    diacritics_rule = lang_info.get('diacritics', '')
-    style_rules = lang_info.get('style', '')
-
-    return f"""**MISSION:**
+	try:import key;backup_keys=key.api_keys
+	except Exception:backup_keys=[]
+def precheck_keys_on_carbon(all_keys):
+	B=all_keys;C=[];A=[];H=_S+_T
+	def I(idx,key):
+		B=idx;A=key;E=_U+H+f"/v1beta/models/gemini-4-carbon:generateContent?key={A}";F=json.dumps({_V:[{_I:[{_C:'hi'}]}],_W:{_X:5,_J:{_K:'LOW'}}}).encode(_D)
+		try:
+			G=urllib.request.Request(E,data=F,headers={_Y:_Z},method='POST')
+			with urllib.request.urlopen(G,timeout=6)as I:return B,A,I.getcode()
+		except urllib.error.HTTPError as D:
+			C=''
+			try:C=D.read().decode(_D,errors=_a)
+			except Exception:0
+			if D.code==400 and(_b in C or _c in C or _d in C.lower()):return B,A,401
+			return B,A,D.code
+		except Exception:return B,A,503
+	with ThreadPoolExecutor(max_workers=max(1,len(B)))as J:
+		K=[J.submit(I,A+1,B)for(A,B)in enumerate(B)]
+		for L in as_completed(K):
+			D,E,F=L.result()
+			if F in(400,401,403):DEAD_KEYS.add(E);A.append(f"K{D} (HTTP {F})")
+			else:C.append((D,E))
+	C.sort(key=lambda x:x[0]);M=[A for(B,A)in C]
+	if A:G='Chei moarte: {} ({}/{} invalide)'.format(', '.join(A),len(A),len(B));xbmc.log(_e+G,xbmc.LOGERROR);notify('Chei Gemini Expirate',G,icon=xbmcgui.NOTIFICATION_ERROR,duration=5000)
+	return M
+def _build_prompt(target_lang,num_texts):E='style';D='diacritics';C='name';B=target_lang;H={_H:{C:'Romanian',D:'Use all Romanian diacritics correctly: ă, â, î, ș, ț.',E:'- Adapt profanity to strong but non-vulgar Romanian expressions.\n- "marry me" → "căsătorește-te cu mine"\n- "babe/honey" → "iubire", "dragoste", "iubi"\n- "baby" → "puiule"\n- "Oh my God" → "Doamne Dumnezeule"\n- "my treat" → "fac eu cinste"\n- Adapt threats stylistically: "Kill them" → "Elimină-i" (not "Ucide-i")\n- "lakh" = sută de mii, "crore" = zece milioane\n- "But" (conjunction) → "Dar" — NEVER leave "But" untranslated at sentence start\n'},'en':{C:'English',D:'',E:'- Use natural spoken American/British English.\n'}};F=H.get(B,{C:B.upper(),D:f"Use correct {B.upper()} characters and diacritics.",E:f"- Use natural, modern spoken {B.upper()}.\n"});A=F[C];G=F.get(D,'');I=F.get(E,'');return f'''**MISSION:**
 You are a world-class expert in video subtitle localization and cultural adaptation.
-Translate ALL subtitle texts below into natural, modern, impactful {lang_name}.
+Translate ALL subtitle texts below into natural, modern, impactful {A}.
 
 **OUTPUT FORMAT (CRITICAL):**
 - Return ONLY a valid JSON array of objects. No markdown, no code fences.
@@ -123,453 +114,279 @@ Translate ALL subtitle texts below into natural, modern, impactful {lang_name}.
 - You MUST return exactly {num_texts} items in the array.
 
 **MULTILINGUAL SOURCE HANDLING:**
-- The source text may be in ANY language. Identify and translate accurately into {lang_name}.
+- The source text may be in ANY language. Identify and translate accurately into {A}.
+- If a line contains bilingual duplicates (two languages at the same timestamp), translate the primary dialogue naturally into {A} without duplicating it.
 - Preserve the original meaning 100%.
 
-**STYLE AND TONE ({lang_name.upper()}):**
-- Sound natural, as if spoken by a talented actor in a contemporary {lang_name} film.
-- Use modern, spoken {lang_name} — avoid rigid, literal translations.
-- Adapt idioms and expressions to culturally equivalent {lang_name} ones.
-- Adapt profanity to strong but appropriate {lang_name} expressions (not literal).
-{style_rules}
+**STYLE AND TONE ({A.upper()}):**
+- Sound natural, as if spoken by a talented actor in a contemporary {A} film.
+- Use modern, spoken {A} — avoid rigid, literal translations.
+- Adapt idioms and expressions to culturally equivalent {A} ones.
+- Adapt profanity to strong but appropriate {A} expressions (not literal).
+{I}
 **FORMATTING RULES (STRICT):**
 - Each line must NOT exceed 43 characters.
 - If translation exceeds 43 chars, split logically across two lines with \\n.
-- If still too long, rephrase for brevity.
 - Dialogue lines starting with "-" must be followed by space + capital letter.
 - NEVER output more than 2 text lines per subtitle block.
-{f'- {diacritics_rule}' if diacritics_rule else ''}
+- Translate descriptive sound effects in brackets/parentheses naturally into {A} keeping the brackets (e.g., "[sighs]" -> "[oftează]", "[door slams]" -> "[ușa se trântește]").
+{f"- {G}"if G else""}
 - Final output must be grammatically flawless.
 
-**INTERJECTION CLEANUP (REMOVE COMPLETELY):**
-Remove these filler sounds/interjections entirely: Aaah, Aah, Ah, Ahem, Ahh, Argh, Aw, Aww, Eh, Ehm, Er, Erm, Err, Gah, Ha, Heh, Hm, Hmm, Hmmm, Hmph, Huh, Mm, Mmm, Mhm, Oh, Ohh, Ooh, Oops, Ouch, Ow, Pff, Pfft, Phew, Psst, Sh, Shh, Shhh, Ugh, Uh, Uhh, Uhm, Um, Umm, Whew, Whoa, Wow, Yikes.
+**STRICT 1-TO-1 INDEX PRESERVATION:**
+- Do NOT skip, delete, or omit ANY index from the input array.
+- Keep proper names, numbers, and music symbols (♪) intact. Never invent unrelated sentences.
 
 **CRITICAL ANTI-SHIFTING RULES:**
 - Text from input index X MUST remain in output index X.
-- If a single sentence is broken across two indices, translate the broken parts EXACTLY where they are. Do NOT combine them."""
-def translate_gemini(texts_dict, target_lang, api_key, model_name, timeout=API_TIMEOUT, thinking_level=THINKING_LEVEL):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-    base_prompt = _build_prompt(target_lang, len(texts_dict))
-    
-    anti_untranslated_rule = (
-        "\n\n**CRITICAL ANTI-UNTRANSLATED RULE:**\n"
-        "Absolutely ZERO words, phrases, expressions, or conversational fillers from the source language "
-        f"must remain untranslated. Every single element MUST be fully translated and culturally adapted "
-        f"into grammatically flawless {target_lang}. Never return the original source text."
-    )
-    prompt = base_prompt + anti_untranslated_rule
-    json_input = [{"index": str(k), "text": v} for k, v in texts_dict.items()]
-
-    generation_config = {
-        "temperature": 0.3,
-        "response_mime_type": "application/json",
-        "responseSchema": {
-            "type": "ARRAY",
-            "items": {
-                "type": "OBJECT",
-                "properties": {
-                    "index": {"type": "STRING", "description": "The exact original string index ID."},
-                    "text": {
-                        "type": "STRING",
-                        "description": f"The subtitle text fully and natively translated into {target_lang}. CRITICAL: Absolutely NO words or expressions from the source language are allowed to remain untranslated here."
-                    }
-                },
-                "required": ["index", "text"]
-            }
-        }
-    }
-
-    if thinking_level and thinking_level.lower() != "off":
-        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level.upper()}
-
-    text_intrare_curat = json.dumps(json_input, ensure_ascii=False)
-    text_instructiune_fuzionata = f"{prompt}\n\nDATA TO TRANSLATE (JSON FORMAT):\n{text_intrare_curat}"
-
-    payload = {
-        "contents": [{"role": "user", "parts": [{"text": text_instructiune_fuzionata}]}],
-        "generationConfig": generation_config,
-        "safetySettings": [
-            {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_CIVIC_INTEGRITY", "threshold": "BLOCK_NONE"},
-        ],
-    }
-
-    xbmc.log("API call: model={} (v1beta), cheie=...{}, {} texte, limba={}".format(
-        model_name, api_key[-4:], len(texts_dict), target_lang), xbmc.LOGDEBUG)
-
-    result_container = {'response': None, 'error': None, 'code': 0}
-
-    def _do_request():
-        try:
-            body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
-            req = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json; charset=utf-8'}, method='POST')
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                result_container['response'] = resp.read().decode('utf-8')
-        except urllib.error.HTTPError as e:
-            result_container['code'] = e.code
-            try: result_container['error'] = e.read().decode('utf-8', errors='replace')[:300]
-            except Exception: result_container['error'] = str(e)
-        except Exception as e: 
-            result_container['error'] = "{}: {}".format(type(e).__name__, e)
-
-    req_thread = threading.Thread(target=_do_request)
-    req_thread.daemon = True
-    req_thread.start()
-
-    while req_thread.is_alive():
-        req_thread.join(timeout=1.0)
-        if not xbmc.Player().isPlaying(): return None, -1
-
-    if result_container['code'] > 0: 
-        xbmc.log("Eroare HTTP {} de la API: {}".format(result_container['code'], result_container['error']), xbmc.LOGERROR)
-        return None, result_container['code']
-    
-    if not result_container['response']: 
-        return None, 0
-
-    try: res_data = json.loads(result_container['response'])
-    except: return None, 0
-
-    if 'error' in res_data: return None, res_data['error'].get('code', 0)
-    
-    candidates = res_data.get('candidates', [])
-    if not candidates or len(candidates) == 0: return None, 0
-    
-    first_candidate = candidates[0]
-    if first_candidate.get('finishReason', '') == 'SAFETY': return None, 0
-
-    text_r = None
-    try:
-        parts = first_candidate.get('content', {}).get('parts', [])
-        if isinstance(parts, list):
-            for part in parts:
-                if 'text' in part and 'thought' not in part:
-                    text_r = part['text']
-                    break
-            if not text_r and len(parts) > 0:
-                text_r = parts[-1].get('text', '')
-    except:
-        return None, 0
-        
-    if not text_r: return None, 0
-
-    text_r = text_r.strip()
-    if text_r.startswith("```"): text_r = re.sub(r"^```(?:json)?\n|\n```$", "", text_r).strip()
-
-    try:
-        parsed_array = json.loads(text_r)
-        result_dict = {str(item['index']): str(item['text']) for item in parsed_array if 'index' in item and 'text' in item}
-        return result_dict, 0
-    except Exception as e:
-        xbmc.log("JSON Parse Error: {}".format(e), xbmc.LOGERROR)
-        return None, 0
-def process_batch_worker(batch, target_lang, all_keys, timeout_current):
-    if not xbmc.Player().isPlaying(): return None, 0, ""
-    to_translate, skipped_lines = {}, {}
-
-    for b_id, timing, text in batch:
-        clean_text = re.sub(r'<[^>]*>', '', text).strip()
-        clean_text = re.sub(r'\s+', ' ', clean_text)
-        
-        if any(re.search(p, clean_text, re.IGNORECASE) for p in AD_PATTERNS):
-            skipped_lines[str(b_id)] = ""
-            continue
-            
-        word_only = re.sub(r'[^\w\s]', '', clean_text).lower().strip()
-        if word_only in STOP_WORDS:
-            skipped_lines[str(b_id)] = clean_text
-            continue
-
-        to_translate[str(b_id)] = clean_text
-
-    if not to_translate:
-        chunk_srt = ""
-        for b_id, timing, orig_text in batch:
-            val = skipped_lines.get(str(b_id), "")
-            chunk_srt += "{}\n{}\n{}\n\n".format(b_id, timing, val)
-        return chunk_srt, 1, "Skipped"
-
-    # --- LOGICĂ INVERSATĂ STRUCTURAL: SCHIMBĂ MAI ÎNTÂI CHEIA, APOI MODELUL ---
-    for model in MODEL_PREFERAT:
-        if not xbmc.Player().isPlaying(): return None, 0, ""
-        tried_keys_indices = set()
-        
-        while len(tried_keys_indices) < len(all_keys):
-            if not xbmc.Player().isPlaying(): break
-            current_key = None
-            k_idx_real = None  
-            
-            with keys_lock:
-                for i, k in enumerate(all_keys):
-                    if k not in keys_in_use and i not in tried_keys_indices:
-                        current_key = k; keys_in_use.add(k)
-                        k_idx_real = i + 1; break
-                        
-            if not current_key or k_idx_real is None: 
-                time.sleep(1.0)  
-                continue
-
-            try:
-                rezultat = None
-                err_code = 0
-                max_local_retries = 2
-                
-                for retry_idx in range(max_local_retries):
-                    if not xbmc.Player().isPlaying(): return None, 0, ""
-                    rezultat, err_code = translate_gemini(to_translate, target_lang, current_key, model, timeout=timeout_current)
-                    
-                    if rezultat: break
-                    if err_code != -2: break
-                        
-                    if retry_idx < max_local_retries - 1:
-                        xbmc.log("Răspuns neterminat de la {} (Cheia {}). Reîncercăm pe loc în 1.5s ({}/{})".format(
-                            model, k_idx_real, retry_idx + 1, max_local_retries - 1), xbmc.LOGWARNING)
-                        time.sleep(1.5)
-                
-                if rezultat:
-                    chunk_srt = ""
-                    for b_id, timing, orig_text in batch:
-                        trad = rezultat.get(str(b_id), skipped_lines.get(str(b_id), orig_text))
-                        trad = str(trad).replace('- ', '').strip()
-                        trad = split_smart_long_line(trad, max_chars=44)
-                        linii = [l.strip().lstrip('- ').strip() for l in trad.splitlines()]
-                        final_text = "\n".join(linii)
-                        chunk_srt += "{}\n{}\n{}\n\n".format(b_id, timing, final_text)
-                    
-                    identificator_succes = "{} (K{})".format(model, k_idx_real)
-                    return chunk_srt, k_idx_real, identificator_succes
-
-                if err_code == -1: return None, 0, ""
-                    
-                xbmc.log("[Gemini] Modelul {} a esuat pe cheia {} (Cod {}). Schimbam cheia...".format(model, k_idx_real, err_code), xbmc.LOGWARNING)
-                tried_keys_indices.add(k_idx_real - 1)
-                
-                if err_code in (429, 503):
-                    time.sleep(2.0)  # Scurtă pauză anti-flood
-                else:
-                    time.sleep(0.5)
-
-            finally:
-                if current_key is not None:
-                    with keys_lock: keys_in_use.discard(current_key)
-                        
-        xbmc.log("[Gemini] Toate cele {} chei au esuat pentru {}. Avansam la urmatorul model preferat...".format(len(all_keys), model), xbmc.LOGWARNING)
-        time.sleep(1.0)
-                
-    return None, 0, ""
-def run_translation(sub_addon_id, mode="fast"):
-    global MODEL_PREFERAT, FIRST_BATCH_TIMEOUT
-    global FIRST_BATCH_SIZE, NEXT_BATCH_SIZE, THINKING_LEVEL
-
-    try: _addon = xbmcaddon.Addon(sub_addon_id)
-    except Exception as e:
-        xbmc.log("Nu pot accesa addon {}: {}".format(sub_addon_id, e), xbmc.LOGERROR)
-        return
-
-    if _addon.getSetting('robot_activat') != 'true': return
-
-    xbmc.log("Mod Fix: Pachetul 1 la {} linii, restul la {} | Gandire: {} | Modele: {}".format(
-        FIRST_BATCH_SIZE, NEXT_BATCH_SIZE, THINKING_LEVEL, MODEL_PREFERAT), xbmc.LOGINFO)
-
-    try: max_workers_setat = _addon.getSettingInt('max_workers_count') + 1
-    except: max_workers_setat = 1
-    
-    keys_din_setari = [_addon.getSetting('api_key_r3_{}'.format(i)) for i in range(1, 6)]
-    all_keys = list(dict.fromkeys([k for k in keys_din_setari if k] + backup_keys))
-    
-    if not all_keys:
-        if xbmcgui.Dialog().yesno("Eroare Gemini", "Lipsă Chei API! Mergi la setări?"): _addon.openSettings()
-        return
-
-    langs = ["ro", "en", "es", "fr", "de", "it", "hu", "pt", "ru", "tr", "bg", "el", "pl", "cs", "nl"]
-    try: target_lang = langs[_addon.getSettingInt('subs_languages')]
-    except: target_lang = "ro"
-
-    profile_path = xbmcvfs.translatePath('special://profile/addon_data/{}/'.format(sub_addon_id))
-    _, files = xbmcvfs.listdir(profile_path)
-    
-    srt_files = [f for f in files if f.lower().endswith(('.srt', '.ass')) and not (f.startswith('Google-') or f.startswith('Gemini-') or f.startswith('Lingva-'))]
-    if not srt_files: return
-
-    orig_full_name = srt_files[0]
-    sub_path = os.path.join(profile_path, orig_full_name)
-    base_name = orig_full_name.rsplit('.', 1)[0]
-    final_name = "Gemini-{}.{}.srt".format(base_name, target_lang)
-    output_path = os.path.join(profile_path, final_name)
-
-    if uploader:
-        cale_cloud = uploader.get_folder_grup() 
-        auth = uploader.koofr_get_auth()
-        remote_url = "https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}".format(cale_cloud, urllib.parse.quote(final_name))
-        try:
-            req_c = urllib.request.Request(remote_url, method='GET', headers={"Authorization": auth})
-            with urllib.request.urlopen(req_c, timeout=10) as r:
-                if r.getcode() == 200:
-                    notify("Cloud", "Subtitrare găsită! Descărcăm...", duration=2000)
-                    with xbmcvfs.File(output_path, 'wb') as f_o: f_o.write(r.read())
-                    xbmc.Player().setSubtitles(output_path)
-                    return 
-        except: pass
-
-    try:
-        with xbmcvfs.File(sub_path, 'rb') as f: raw_content = f.read()
-            
-        if isinstance(raw_content, bytes):
-            try: content = raw_content.decode('utf-8')
-            except: content = raw_content.decode('latin-1', errors='ignore')
-        else: content = str(raw_content)
-
-        # ========================================================================
-        # 🛠️ CONVERSIE AUTOMATĂ INTERNĂ DIN .ASS ÎN FORMAT TIMING .SRT
-        # ========================================================================
-        if "[Script Info]" in content or "Dialogue:" in content:
-            xbmc.log("[Gemini] S-a detectat format avansat .ASS. Se inițiază conversia internă...", xbmc.LOGINFO)
-            linii_ass = content.splitlines()
-            linii_srt_generate = []
-            indice_srt = 1
-            for linie in linii_ass:
-                if linie.strip().startswith("Dialogue:"):
-                    try:
-                        parti_meta = linie.split(",", 9)
-                        if len(parti_meta) < 10: continue
-                        start_time = parti_meta[1].strip()
-                        end_time = parti_meta[2].strip()
-                        text_ass = parti_meta[9].strip()
-                        
-                        text_ass = re.sub(r'\{[^\}]+\}', '', text_ass)
-                        text_ass = text_ass.replace(r'\N', '\n').replace(r'\n', '\n')
-                        
-                        def format_ass_time_to_srt(t_str):
-                            if t_str.count(":") == 1: t_str = f"00:{t_str}"
-                            elif len(t_str.split(":")) == 1: t_str = f"0{t_str}"
-                            return t_str.replace('.', ',') + "0" if len(t_str.split('.')[-1]) == 2 else t_str.replace('.', ',')
-
-                        srt_start = format_ass_time_to_srt(start_time)
-                        srt_end = format_ass_time_to_srt(end_time)
-                        linii_srt_generate.append(f"{indice_srt}\n{srt_start} --> {srt_end}\n{text_ass}\n\n")
-                        indice_srt += 1
-                    except: continue
-            content = "".join(linii_srt_generate).strip()
-
-        # ========================================================================
-        # 🛠️ PRE-CURĂȚARE AGRESIVĂ ȘI SIGURĂ PENTRU HIBRID VTT/SRT
-        # ========================================================================
-        if "WEBVTT" in content or "header" in content.lower() or "&gt;" in content:
-            content = re.sub(r'(?i)WEBVTT\b', '', content)
-            content = re.sub(r'(?i)header\b', '', content)
-            content = re.sub(r'(?i).*?opensubtitles.*?\n', '', content)
-            content = re.sub(r'(?i).*?\.srt.*?\n', '', content)
-            content = content.replace("&gt;", ">").replace("&lt;", "<")
-            
-            linii_brute = content.split('\n')
-            linii_ajustate = []
-            for linie in linii_brute:
-                lin_curata = linie.strip()
-                if " --> " in lin_curata:
-                    lin_curata = lin_curata.replace('.', ',')
-                linii_ajustate.append(lin_curata)
-            content = "\n".join(linii_ajustate).strip()
-
-        content = re.sub(r'</?c[^>]*>', '', content, flags=re.IGNORECASE)
-        content = re.sub(r'\[/?br\]', '\n', content, flags=re.IGNORECASE)
-        content = re.sub(r'<br\s*/?>', '\n', content, flags=re.IGNORECASE)
-        content = re.sub(r'\{[^\}]+\}', '', content)
-        content = re.sub(r'</?(i|b|u|em|strong|font|span)[^>]*>', '', content, flags=re.IGNORECASE)
-        content = re.sub(r'\[/?(i|b|u|font|color)[^\]]*\]', '', content, flags=re.IGNORECASE)
-        # ========================================================================
-        # 🟢 PARSARE UNIVERSALĂ SUBTITRĂRI RECONSTRUITE
-        # ========================================================================
-        blocks_raw = re.findall(
-            r'(\d+)\s*\n((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3} --> (?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})[^\n]*\n([\s\S]*?)(?=\n\n|\r?\n\r?\n|$)', 
-            content
-        )
-        
-        blocks = []
-        for b_id, timing, text_block in blocks_raw:
-            text_curat = "\n".join([l.strip() for l in text_block.splitlines() if l.strip()])
-            parti_timp = timing.replace(".", ",").split(" --> ")
-            timp_stanga = parti_timp[0] if parti_timp[0].count(":") == 2 else f"00:{parti_timp[0]}"
-            timp_dreapta = parti_timp[1] if parti_timp[1].count(":") == 2 else f"00:{parti_timp[1]}"
-            blocks.append((str(b_id), f"{timp_stanga} --> {timp_dreapta}", text_curat))
-
-        if not blocks:
-            vtt_raw = re.findall(
-                r'((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3} --> (?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})[^\n]*\n([\s\S]*?)(?=\n\n|\r?\n\r?\n|$)', 
-                content
-            )
-            for i, (timing, text_block) in enumerate(vtt_raw):
-                text_curat = "\n".join([l.strip() for l in text_block.splitlines() if l.strip()])
-                parti_timp = timing.replace(".", ",").split(" --> ")
-                timp_stanga = parti_timp[0] if parti_timp[0].count(":") == 2 else f"00:{parti_timp[0]}"
-                timp_dreapta = parti_timp[1] if parti_timp[1].count(":") == 2 else f"00:{parti_timp[1]}"
-                blocks.append((str(i + 1), f"{timp_stanga} --> {timp_dreapta}", text_curat))
-
-        total_lines = len(blocks)
-        batches = []
-        if total_lines > 0:
-            batches.append(blocks[:FIRST_BATCH_SIZE])
-            restul_blocurilor = blocks[FIRST_BATCH_SIZE:]
-            for i in range(0, len(restul_blocurilor), NEXT_BATCH_SIZE):
-                batches.append(restul_blocurilor[i:i + NEXT_BATCH_SIZE])
-        
-        completed_lines, final_results = 0, {}
-        chei_folosite, modele_folosite = set(), set()
-        last_notify_time = time.time()
-        
-        notify("Gemini Robot", "Start: {} linii | Pachete: {}".format(total_lines, len(batches)))
-
-        with ThreadPoolExecutor(max_workers=max_workers_setat) as executor:
-            futures = {}
-            for idx, b in enumerate(batches):
-                t_out = FIRST_BATCH_TIMEOUT if idx == 0 else API_TIMEOUT
-                futures[executor.submit(process_batch_worker, b, target_lang, all_keys, t_out)] = idx
-            
-            for future in as_completed(futures):
-                if not xbmc.Player().isPlaying(): break
-                idx = futures[future]
-                res_srt, k_num, model_name = future.result()
-                
-                if res_srt:
-                    with write_lock:
-                        final_results[idx] = res_srt
-                        completed_lines += len(batches[idx])
-                        if k_num > 0: chei_folosite.add(str(k_num))
-                        if model_name: modele_folosite.add(model_name)
-                        
-                        current_srt = "".join([final_results[i] for i in sorted(final_results.keys())])
-                        with xbmcvfs.File(output_path, 'wb') as f_out: f_out.write(current_srt.encode('utf-8'))
-                        if xbmc.Player().isPlaying(): xbmc.Player().setSubtitles(output_path)
-                            
-                    t_acum = time.time()
-                    if (t_acum - last_notify_time > 15 or completed_lines == total_lines) and xbmc.Player().isPlaying():
-                        model_ecran = model_name.split(' ')[0] if model_name else ""
-                        msg = '{}/{} linii | M:{}'.format(completed_lines, total_lines, model_ecran)
-                        notify('Gemini Progres', msg, duration=2000)
-                        last_notify_time = t_acum
-                else: 
-                    xbmc.log("Un batch a esuat complet la traducere.", xbmc.LOGERROR)
-                    break
-
-        if not xbmc.Player().isPlaying(): return
-        
-        if len(final_results) == len(batches):
-            # Construim textul detaliat cu modelele și cheile folosite
-            statistici_text = ", ".join(sorted(modele_folosite))
-            
-            # AFISARE PE ECRAN: Pop-up-ul din Kodi va afișa trofeul și detaliile complete
-            notify("🏆 Succes Complet", "Modele: {}".format(statistici_text), duration=6000)
-            
-            # SALVARE ÎN LOG: Rămâne neschimbat în kodi.log pentru istoric
-            xbmc.log("🏆 Succes Complet: Modele: {}".format(statistici_text), xbmc.LOGINFO)
-            
-            if uploader: threading.Thread(target=uploader.upload_now, args=(output_path, final_name)).start()
-        elif completed_lines > 0:
-            if not xbmcgui.Dialog().yesno("Incomplet", "Unele linii au eșuat. Păstrezi ce s-a tradus?"):
-                xbmcvfs.delete(output_path)
-
-    except Exception as e:
-        xbmc.log("Eroare Critica Robot Gemini: " + str(e), xbmc.LOGERROR)
-
+- If a single sentence is broken across two indices, translate the broken parts EXACTLY where they are. Do NOT combine them.'''
+def translate_gemini(texts_dict,target_lang,api_key,model_name,timeout=API_TIMEOUT,thinking_level=THINKING_LEVEL):
+	X='STRING';U=model_name;T=target_lang;N=thinking_level;M=texts_dict;L='response';K='type';H='BLOCK_NONE';G='threshold';F='category';E='index';D='error';C='code';Y=_S+_T;Z=_U+Y+f"/v1beta/models/{U}:generateContent?key={api_key}";a=_build_prompt(T,len(M));b=f"\n\n**TRANSLATION RULE:**\nTranslate all spoken dialogue and text naturally into {T}. Keep proper names, numbers, and music symbols (♪) intact. NEVER invent unrelated or nonsensical sentences.";c=a+b;d=[{E:str(A),_C:B}for(A,B)in M.items()];O={'temperature':.35,_X:65536,'response_mime_type':_Z,'responseSchema':{K:'ARRAY','items':{K:'OBJECT','properties':{E:{K:X},_C:{K:X}},'required':[E,_C]}}};I=U.lower()
+	if'helium'in I or'hydrogen'in I or'neon'in I:O[_J]={_K:'LOW'}
+	elif I.startswith('gemini-3')and N and str(N).lower()not in('off','none'):O[_J]={_K:str(N).upper()}
+	e=json.dumps(d,ensure_ascii=_G);f=f"{c}\n\nDATA TO TRANSLATE (JSON FORMAT):\n{e}";g={_V:[{'role':'user',_I:[{_C:f}]}],_W:O,'safetySettings':[{F:'HARM_CATEGORY_HARASSMENT',G:H},{F:'HARM_CATEGORY_HATE_SPEECH',G:H},{F:'HARM_CATEGORY_SEXUALLY_EXPLICIT',G:H},{F:'HARM_CATEGORY_DANGEROUS_CONTENT',G:H},{F:'HARM_CATEGORY_CIVIC_INTEGRITY',G:H}]};B={L:_A,D:_A,C:0}
+	def h():
+		try:
+			F=json.dumps(g,ensure_ascii=_G).encode(_D);G=urllib.request.Request(Z,data=F,headers={_Y:'application/json; charset=utf-8'},method='POST')
+			with urllib.request.urlopen(G,timeout=timeout)as H:B[L]=H.read().decode(_D)
+		except urllib.error.HTTPError as A:
+			E=''
+			try:E=A.read().decode(_D,errors=_a)[:300]
+			except Exception:E=str(A)
+			B[D]=E
+			if A.code==400 and(_b in E or _c in E or _d in E.lower()):B[C]=401
+			else:B[C]=A.code
+		except Exception as A:B[D]='{}: {}'.format(type(A).__name__,A)
+	P=threading.Thread(target=h,daemon=_F);P.start()
+	while P.is_alive():
+		P.join(timeout=1.)
+		if not xbmc.Player().isPlaying():return _A,-1
+	if B[C]>0:xbmc.log('Eroare HTTP {} de la API: {}'.format(B[C],B[D]),xbmc.LOGERROR);return _A,B[C]
+	if not B[L]:return _A,0
+	try:Q=json.loads(B[L])
+	except Exception:return _A,0
+	if D in Q:return _A,Q[D].get(C,0)
+	V=Q.get('candidates',[])
+	if not V:return _A,0
+	W=V[0]
+	if W.get('finishReason')in('SAFETY','PROHIBITED_CONTENT','RECITATION'):return _A,0
+	A=_A
+	try:
+		J=W.get('content',{}).get(_I,[])
+		if isinstance(J,list):
+			for R in J:
+				if _C in R and not R.get('thought'):A=R[_C];break
+			if not A and len(J)>0:A=J[-1].get(_C,'')
+	except Exception:return _A,0
+	if not A:return _A,0
+	A=A.strip()
+	if A.startswith('```'):A=re.sub('^```(?:json)?\\n|\\n```$','',A).strip()
+	A=re.sub('[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]','',A);A=re.sub(',\\s*([\\]}])','\\1',A)
+	try:i=json.loads(A,strict=_G);return{str(A[E]):str(A[_C])for A in i if isinstance(A,dict)and E in A and _C in A},0
+	except Exception as j:
+		S=re.findall('["\\\']?index["\\\']?\\s*:\\s*["\\\'](\\d+)["\\\']\\s*,\\s*["\\\']?text["\\\']?\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"',A)
+		if S:xbmc.log(f"[Gemini] JSON parțial recuperat: {len(S)}/{len(M)} linii salvate.",xbmc.LOGWARNING);return{A:B.replace('\\n',_B).replace('\\"','"')for(A,B)in S},0
+		xbmc.log('JSON Parse Error: {}'.format(j),xbmc.LOGERROR);return _A,-2
+def _validate_translation_quality(to_translate,result,target_lang,un_retry,but_retry):
+	I=to_translate;F=but_retry;E=un_retry;J={str(A):str(B).strip()for(A,B)in result.items()};K={};B=[];G=_G;H=_G
+	for(M,D)in I.items():
+		A=str(M)
+		if A not in J:B.append(A);continue
+		C=J[A]
+		if not C and len(D.strip())>10:xbmc.log(f"[Gemini] [Validare] Text gol la [{A}]: '{D[:30]}'",xbmc.LOGWARNING);B.append(A);continue
+		N=re.sub('\\[[^\\]]*\\]','',D);O=re.findall('\\b[a-z]{3,}\\b',N);L=re.sub(_L,'',D).lower().strip();P=re.sub(_L,'',C).lower().strip()
+		if len(O)>=2 and len(L)>10 and L==P and E<2:xbmc.log(f"[Gemini] [Validare] Linie netradusă la [{A}]: '{D[:35]}'",xbmc.LOGWARNING);B.append(A);G=_F;continue
+		if target_lang==_H and C:
+			Q=re.sub('^[\\s\\-♪]+','',C)
+			if re.match('^But\\b',Q,re.IGNORECASE)and F<2:xbmc.log(f"[Gemini] [Validare] 'But' rămas în RO la [{A}]: '{C[:35]}'",xbmc.LOGWARNING);B.append(A);H=_F;continue
+		K[A]=C
+	if B and len(B)==len(I)and not G and not H:xbmc.log(f"[Gemini] [Validare] Indici lipsă ({len(B)}): {B[:5]}",xbmc.LOGWARNING)
+	if G:E+=1
+	if H:F+=1
+	return K,B,E,F
+def process_batch_worker(batch,target_lang,all_keys,timeout_current,models_override=_A):
+	R=models_override;Q=target_lang;K=all_keys;J=batch
+	if not xbmc.Player().isPlaying():return _A,0,''
+	L,G={},{}
+	for(C,S,a)in J:
+		D=re.sub('\\s+',' ',re.sub('<[^>]*>','',a)).strip()
+		if any(re.search(A,D,re.IGNORECASE)for A in AD_PATTERNS):G[str(C)]='';continue
+		if D and re.fullmatch('[♪♫\\s\\-]+',D):G[str(C)]=D;continue
+		b=re.sub(_L,'',D).lower().strip()
+		if b in STOP_WORDS:G[str(C)]=D;continue
+		L[str(C)]=D
+	if not L:return''.join(f"{A}\n{B}\n{G.get(str(A),"")}\n\n"for(A,B,C)in J),1,'Skipped'
+	T={};E=dict(L);U,V=0,0;c=R if R is not _A else MODEL_PREFERAT
+	for H in c:
+		if not xbmc.Player().isPlaying():return _A,0,''
+		I=set()
+		while _F:
+			if not xbmc.Player().isPlaying():break
+			F,A=_A,_A
+			with keys_lock:
+				M=[A for(A,B)in enumerate(K)if B not in DEAD_KEYS]
+				if not M:xbmc.log('[Gemini] TOATE cheile API sunt invalide (401/403)!',xbmc.LOGERROR);return _A,-99,'ALL_KEYS_DEAD'
+				if all(A in I for A in M):break
+				for N in M:
+					O=K[N]
+					if O not in keys_in_use and N not in I:F=O;keys_in_use.add(O);A=N+1;break
+			if not F or A is _A:time.sleep(1.);continue
+			try:
+				B=0
+				for d in range(2):
+					if not xbmc.Player().isPlaying():return _A,0,''
+					W,B=translate_gemini(E,Q,F,H,timeout=timeout_current)
+					if W:
+						e,X,U,V=_validate_translation_quality(E,W,Q,U,V);T.update(e)
+						if not X:E.clear();break
+						E={A:E[A]for A in X};B=-2
+					if B not in(-1,-2,503):break
+					if d==0:
+						if B==-2:xbmc.log(f"[Gemini] Reîncercare pe loc ({len(E)} linii rămase) {H} (K{A})...",xbmc.LOGWARNING)
+						time.sleep(2.)
+						if not xbmc.Player().isPlaying():return _A,0,''
+				if not E:
+					Y=''
+					for(C,S,f)in J:P=T.get(str(C),G.get(str(C),f));P=split_smart_long_line(str(P).strip(),max_chars=44);g=_B.join(A.strip()for A in P.splitlines()if A.strip());Y+=f"{C}\n{S}\n{g}\n\n"
+					return Y,A,f"{H} (K{A})"
+				if B==-1:return _A,0,''
+				if B in(401,403):
+					with keys_lock:h=F in DEAD_KEYS;DEAD_KEYS.add(F);i,j=len(DEAD_KEYS),len(K)
+					if not h:Z=f"Cheia K{A} este moartă (HTTP {B})! ({i}/{j} moarte)";xbmc.log(_e+Z,xbmc.LOGERROR);notify('Cheie Gemini Invalidă',Z,icon=xbmcgui.NOTIFICATION_ERROR,duration=4500)
+					I.add(A-1);continue
+				xbmc.log(f"[Gemini] Modelul {H} a eșuat pe K{A} (Cod {B}). Schimbăm cheia...",xbmc.LOGWARNING);I.add(A-1);time.sleep(2. if B in(429,503)else .5)
+			finally:
+				if F is not _A:
+					with keys_lock:keys_in_use.discard(F)
+		xbmc.log(f"[Gemini] Toate cheile au eșuat pentru {H}. Trecem la următorul model...",xbmc.LOGWARNING);time.sleep(1.)
+	return _A,0,''
+def run_translation(sub_addon_id,mode='fast'):
+	A6='[a-zA-Z]';A5='\\{[^\\}]+\\}';A4='Dialogue:';l=' --> ';k='Toate Cheile Gemini sunt Moarte';Y=sub_addon_id;X='wb';K=':';I='.';global MODEL_PREFERAT,FIRST_BATCH_TIMEOUT;global FIRST_BATCH_SIZE,NEXT_BATCH_SIZE,THINKING_LEVEL;DEAD_KEYS.clear();Q=[_P,_Q,_R];A7=[_O,_N,_M]
+	try:E=xbmcaddon.Addon(Y)
+	except Exception as Z:xbmc.log('Nu pot accesa addon {}: {}'.format(Y,Z),xbmc.LOGERROR);return
+	if E.getSetting('robot_activat')!='true':return
+	try:m=E.getSettingInt('max_workers_count')+1
+	except Exception:m=1
+	A8=[E.getSetting('api_key_r3_{}'.format(A))for A in range(1,6)];a=list(dict.fromkeys([A for A in A8 if A]+backup_keys))
+	if not a:
+		if xbmcgui.Dialog().yesno('Eroare Gemini','Lipsă Chei API! Mergi la setări?'):E.openSettings()
+		return
+	b=len(a);J=precheck_keys_on_carbon(a)
+	if not J:
+		if xbmcgui.Dialog().yesno(k,'Toate cele {} chei API din setări au expirat sau sunt invalide (400/401/403).\n\nVrei să deschizi setările pentru a introduce chei noi?'.format(b)):E.openSettings()
+		return
+	A9=[_H,'en','es','fr','de','it','hu','pt','ru','tr','bg','el','pl','cs','nl']
+	try:L=A9[E.getSettingInt('subs_languages')]
+	except Exception:L=_H
+	c=xbmcvfs.translatePath('special://profile/addon_data/{}/'.format(Y));_,AA=xbmcvfs.listdir(c);n=[A for A in AA if A.lower().endswith(('.srt','.ass'))and not(A.startswith('Google-')or A.startswith('Gemini-')or A.startswith('Lingva-'))]
+	if not n:return
+	o=n[0];AB=os.path.join(c,o);AC=o.rsplit(I,1)[0];d='Gemini-{}.{}.srt'.format(AC,L);D=os.path.join(c,d)
+	if uploader:
+		AD=uploader.get_folder_grup();AE=uploader.koofr_get_auth();AF='https://app.koofr.net/dav/Koofr/Subtitrari/{}/{}'.format(AD,urllib.parse.quote(d))
+		try:
+			AG=urllib.request.Request(AF,method='GET',headers={'Authorization':AE})
+			with urllib.request.urlopen(AG,timeout=10)as p:
+				if p.getcode()==200:
+					notify('Cloud','Subtitrare găsită! Descărcăm...',duration=2000)
+					with xbmcvfs.File(D,X)as AH:AH.write(p.read())
+					xbmc.Player().setSubtitles(D);return
+		except Exception:0
+	try:
+		with xbmcvfs.File(AB,'rb')as AI:R=AI.read()
+		if isinstance(R,bytes):
+			try:A=R.decode(_D)
+			except Exception:A=R.decode('latin-1',errors='ignore')
+		else:A=str(R)
+		if'[Script Info]'in A or A4 in A:
+			AJ=A.splitlines();q=[];r=1
+			for S in AJ:
+				if S.strip().startswith(A4):
+					try:
+						T=S.split(_E,9)
+						if len(T)<10:continue
+						AK=T[1].strip();AL=T[2].strip();M=T[9].strip();M=re.sub(A5,'',M);M=M.replace('\\N',_B).replace('\\n',_B)
+						def s(t_str):
+							A=t_str
+							if A.count(K)==1:A=f"00:{A}"
+							elif len(A.split(K))==1:A=f"0{A}"
+							return A.replace(I,_E)+'0'if len(A.split(I)[-1])==2 else A.replace(I,_E)
+						AM=s(AK);AN=s(AL);q.append(f"{r}\n{AM} --> {AN}\n{M}\n\n");r+=1
+					except Exception:continue
+			A=''.join(q).strip()
+		if'WEBVTT'in A or'header'in A.lower()or'&gt;'in A:
+			A=re.sub('(?i)WEBVTT\\b','',A);A=re.sub('(?i)header\\b','',A);A=re.sub('(?i).*?opensubtitles.*?\\n','',A);A=re.sub('(?i).*?\\.srt.*?\\n','',A);A=A.replace('&gt;','>').replace('&lt;','<');AO=A.split(_B);t=[]
+			for S in AO:
+				U=S.strip()
+				if l in U:U=U.replace(I,_E)
+				t.append(U)
+			A=_B.join(t).strip()
+		A=re.sub('</?c[^>]*>','',A,flags=re.IGNORECASE);A=re.sub('\\[/?br\\]',_B,A,flags=re.IGNORECASE);A=re.sub('<br\\s*/?>',_B,A,flags=re.IGNORECASE);A=re.sub(A5,'',A);A=re.sub('</?(i|b|u|em|strong|font|span)[^>]*>','',A,flags=re.IGNORECASE);A=re.sub('\\[/?(i|b|u|font|color)[^\\]]*\\]','',A,flags=re.IGNORECASE);AP=re.findall('(\\d+)\\s*\\n((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3} --> (?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})[^\\n]*\\n([\\s\\S]*?)(?=\\n\\n|\\r?\\n\\r?\\n|$)',A);C=[]
+		for(u,G,e)in AP:H=_B.join([A.strip()for A in e.splitlines()if A.strip()]);B=G.replace(I,_E).split(l);f=B[0]if B[0].count(K)==2 else f"00:{B[0]}";g=B[1]if B[1].count(K)==2 else f"00:{B[1]}";C.append((str(u),f"{f} --> {g}",H))
+		if not C:
+			AQ=re.findall('((?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3} --> (?:\\d{1,2}:)?\\d{2}:\\d{2}[.,]\\d{3})[^\\n]*\\n([\\s\\S]*?)(?=\\n\\n|\\r?\\n\\r?\\n|$)',A)
+			for(AR,(G,e))in enumerate(AQ):H=_B.join([A.strip()for A in e.splitlines()if A.strip()]);B=G.replace(I,_E).split(l);f=B[0]if B[0].count(K)==2 else f"00:{B[0]}";g=B[1]if B[1].count(K)==2 else f"00:{B[1]}";C.append((str(AR+1),f"{f} --> {g}",H))
+		F=[]
+		for(u,G,H)in C:
+			if F and F[-1][1]==G:
+				AS=F[-1][2];AT=bool(re.search(A6,AS));AU=bool(re.search(A6,H))
+				if not AT and AU:F[-1]=F[-1][0],G,H
+				continue
+			F.append((str(len(F)+1),G,H))
+		C=F;N=len(C)
+		if N==0:return
+		MODEL_PREFERAT=list(Q);h=C[:FIRST_BATCH_SIZE];notify('Gemini Rapid','Traduc primele {} linii pentru pornire instant...'.format(len(h)),duration=2500);O,AV,AW=process_batch_worker(h,L,J,45)
+		if O and xbmc.Player().isPlaying():
+			with xbmcvfs.File(D,X)as i:i.write(O.encode(_D))
+			xbmc.Player().setSubtitles(D);notify('⚡ Start Rapid','Primele {} linii gata ({})! Se traduce tot filmul HQ...'.format(len(h),AW.split(' ')[0]),duration=3000)
+		elif AV==-99 or len(DEAD_KEYS)>=len(J):
+			if xbmcgui.Dialog().yesno(k,'Toate cele {} chei API au dat eroare (400/401/403).\n\nDeschizi setările pentru chei noi?'.format(b)):E.openSettings()
+			return
+		if not xbmc.Player().isPlaying():return
+		MODEL_PREFERAT=list(A7)+list(Q);P=threading.Event()
+		def AX():
+			if not O:return
+			E=O;A=FIRST_BATCH_SIZE
+			while A<N and xbmc.Player().isPlaying():
+				if P.wait(timeout=300):return
+				if not xbmc.Player().isPlaying():return
+				B=C[A:A+150]
+				if not B:return
+				xbmc.log('[Gemini] ⏱️ HQ încă lucrează -> traduc rapid liniile {}-{}...'.format(A+1,A+len(B)),xbmc.LOGINFO);F,I,G=process_batch_worker(B,L,J,45,models_override=list(Q))
+				if F and not P.is_set()and xbmc.Player().isPlaying():
+					E+=F;A+=len(B)
+					with write_lock:
+						if not P.is_set():
+							with xbmcvfs.File(D,X)as H:H.write(E.encode(_D))
+							xbmc.Player().setSubtitles(D);notify('⚡ Extindere Rapidă (+{})'.format(len(B)),'Acoperit până la linia {} ({})...'.format(A,G.split(' ')[0]),duration=3500)
+				else:break
+		if N>FIRST_BATCH_SIZE and O:threading.Thread(target=AX,daemon=_F).start()
+		v=[C]if N<=2200 else[C[A:A+2000]for A in range(0,N,2000)];V={};w=set();x=_G
+		try:
+			with ThreadPoolExecutor(max_workers=m)as AY:
+				j={AY.submit(process_batch_worker,B,L,J,API_TIMEOUT):A for(A,B)in enumerate(v)}
+				for y in as_completed(j):
+					if not xbmc.Player().isPlaying():break
+					AZ=j[y];z,Aa,W=y.result()
+					if z:
+						with write_lock:
+							V[AZ]=z
+							if W:w.add(W)
+							A0=W.split(' ')[0]if W else''
+							if A0 in Q and not x and xbmc.Player().isPlaying():x=_F;notify('Gemini Fallback Rapid','Helium & Hydrogen au eșuat. Tradus cu {}!'.format(A0),duration=4500)
+					else:
+						if Aa==-99 or len(DEAD_KEYS)>=len(J):
+							for Ab in j:Ab.cancel()
+							if xbmcgui.Dialog().yesno(k,'Toate cele {} chei API au expirat.\n\nDeschizi setările?'.format(b)):E.openSettings()
+							return
+						break
+			if not xbmc.Player().isPlaying():return
+			if len(V)==len(v):
+				P.set();Ac=''.join([V[A]for A in sorted(V.keys())])
+				with write_lock:
+					with xbmcvfs.File(D,X)as i:i.write(Ac.encode(_D))
+					if xbmc.Player().isPlaying():xbmc.Player().setSubtitles(D)
+				A1=', '.join(sorted(w));A2=len(DEAD_KEYS);A3=' | ⚠️ {} chei moarte'.format(A2)if A2>0 else'';notify('🏆 Subtitrare HQ Completă','Rescrisă cu: {}{}'.format(A1,A3),duration=6000);xbmc.log('🏆 Subtitrare HQ Completă (rescrisă): {}{}'.format(A1,A3),xbmc.LOGINFO)
+				if uploader:threading.Thread(target=uploader.upload_now,args=(D,d),daemon=_F).start()
+			else:xbmc.log('[Gemini] Etapa 2 HQ nu s-a finalizat complet; rămâne activă subtitrarea rapidă inițială.',xbmc.LOGWARNING)
+		finally:P.set()
+	except Exception as Z:xbmc.log('Eroare Critica Robot Gemini: '+str(Z),xbmc.LOGERROR)

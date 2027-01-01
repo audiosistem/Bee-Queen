@@ -118,22 +118,29 @@ def force_check_updates(auto=False, over=False):
         for repo in installed_repos.fetchall():
             repo = repo[0]
             logging.log('Force checking {0}...'.format(repo), level=xbmc.LOGDEBUG)
+            timed_out = False
             while checked_time < start_time:
                 if time.time() >= start_time + 20:
-                    logging.log('{0} timed out during repo force check.'.format(repo), level=xbmc.LOGDEBUG)
+                    timed_out = True
                     break
                 
                 lastcheck = sqlexe.execute('SELECT lastcheck FROM repo WHERE addonID = ?', (repo,))
                 
                 if lastcheck:
-                    checked_time = lastcheck.fetchone()[0]
+                    row = lastcheck.fetchone()
+                    checked_time = row[0] if row else 0
                     checked_time = time.mktime(time.strptime(checked_time, '%Y-%m-%d %H:%M:%S')) if checked_time else 0
                     
                 xbmc.sleep(1000)
             checked_time = 0
-            logging.log('{0} successfully force checked.'.format(repo), level=xbmc.LOGDEBUG)
-            logging.log_notify('[COLOR {0}]{1}[/COLOR]'.format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
-                               "[COLOR {0}]{1} successfully force checked.[/COLOR]".format(CONFIG.COLOR2, repo))
+            if timed_out:
+                logging.log('{0} timed out during repo force check (no answer in 20s).'.format(repo), level=xbmc.LOGWARNING)
+                logging.log_notify('[COLOR {0}]{1}[/COLOR]'.format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
+                                   "[COLOR {0}]{1} force check timed out (skipped).[/COLOR]".format(CONFIG.COLOR2, repo))
+            else:
+                logging.log('{0} successfully force checked.'.format(repo), level=xbmc.LOGDEBUG)
+                logging.log_notify('[COLOR {0}]{1}[/COLOR]'.format(CONFIG.COLOR1, CONFIG.ADDONTITLE),
+                                   "[COLOR {0}]{1} successfully force checked.[/COLOR]".format(CONFIG.COLOR2, repo))
             
     sqlexe.close()
                     

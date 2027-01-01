@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.15" provider-name="AS">
+<addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.16" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -21,6 +21,7 @@
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source />
         <news>
+            4.5.16: Community-build defaults and stability fixes. Auto Clean now defaults to Daily (no cache wipe every startup) and startup_mode to Rapid (skips network checks at boot). TMDb Helper database_07/pickle are no longer deleted (no cold widgets or locked-DB errors); "[Clean] not found" messages aggregated into one summary line. PVR auto-install timeout raised to 180 s with recovery of locked leftovers on next boot; repo force-check no longer reports success after a timeout. Zero LAN listeners by default: webserver, UPnP and remote EventServer interfaces off (esallinterfaces=false).
             4.5.15: Cleaned all references to old / uninstalled add-ons (POV, Luc Kodi, Umbrella, Fen, Scrubs V2, Asgard, Elementum, Seren, Venom, ThePromise, Exodus Redux, Gaia, NumbersByNumbers, BlackLodge, URLResolver, Super Favourites, simplecache, extendedinfo, openmeta, autocompletion, metadatautils). Only installed add-ons (Romanian Pack, TMDb Movies, TMDb Helper, ResolveURL, YouTube) are tracked for Trakt / Debrid / Login saving, cache cleaning and backups.
             4.5.14: Strict opt-in for all credential / Save Data handling. "Save Credentials to Save Data" (preserve_credentials) now defaults to OFF and is the single master gate for Trakt, Real-Debrid, Login, API keys, credential vault, SaveData.zip and portable export/import. With the setting unchecked nothing credential-related is captured, written, restored or exported anywhere; checking it enables all credential saving.
             4.5.13: Fixed wizard error dialog on Clear Wizard Log / View Errors / Debug toggle caused by redundant local imports shadowing module-level logging and tools in router.dispatch (UnboundLocalError).
