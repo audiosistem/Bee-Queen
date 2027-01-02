@@ -1,12 +1,23 @@
-Version 5.1.197 (Apr 19, 2026)
+Version 5.1.212 (Oct 24, 2026)
 - Code Base Changes:
-    - Fix net fetch method
+    - support altcha 
 
 - Resolvers Added:
-    - None
+    - contentst
+    - ufoload
 
 - Resolvers Fixed/Updated:
-    - None
+    - byse
+    - facebook
+    - filemoon
+    - lbry
+    - okru
+    - peertube
+    - streamix
+    - streamorigin
+    - streamruby
+    - torbox
+    - voesx
 
 - Resolvers Removed
     - None

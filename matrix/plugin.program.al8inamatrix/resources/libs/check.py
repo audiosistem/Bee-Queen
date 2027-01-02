@@ -110,6 +110,11 @@ def _theme_list(url):
     return parsed
 
 
+def build_list():
+    """Return the parsed build list as a list of dicts (cached from BUILDFILE)."""
+    return list(_build_list().values())
+
+
 def reset_cache():
     """Forget parsed builds/themes (after a build list update, for example)."""
     global _BUILDS, _WIZARDS

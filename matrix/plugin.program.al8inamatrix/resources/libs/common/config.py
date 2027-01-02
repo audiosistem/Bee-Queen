@@ -273,9 +273,8 @@ class Config:
         self.PRESERVE_CREDENTIALS = self.get_setting('preserve_credentials') or 'false'
         self.CREDENTIAL_VAULT_PATH = self.get_setting('credential_vault_path') or 'special://home/al8ina_credentials'
 
-        # Backup variables
-        self.BACKUPLOCATION = xbmcvfs.translatePath(self.get_setting('path') if not self.get_setting('path') == '' else self.HOME)
-        self.MYBUILDS = os.path.join(self.BACKUPLOCATION, 'My_Builds')
+        # Backup variables (USB stick / internal Download folder / Kodi home / custom)
+        self._compute_backup_location()
 
         # Logging variables
         self.DEBUGLEVEL = self.get_setting('debuglevel')
@@ -293,6 +292,161 @@ class Config:
         self.KEEPCRASHLOG = self.get_setting('crashlog') == 'true'
         self.LOGEMAIL = self.get_setting('email')
         self.NEXTCLEANDATE = self.get_setting('nextwizcleandate')
+
+    @staticmethod
+    def _writable_folder(path):
+        """Return True only if `path` can actually be created and written to."""
+        try:
+            if not os.path.isdir(path):
+                os.makedirs(path)
+            probe = os.path.join(path, '.al8ina_rw_test')
+            with open(probe, 'w') as f:
+                f.write('1')
+            os.remove(probe)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def find_removable_storage():
+        """Return the first writable removable/USB volume, or None.
+
+        Android exposes USB sticks and SD cards as /storage/<UUID> backed by
+        /mnt/media_rw/<UUID>. Internal storage (/storage/emulated, /sdcard)
+        and Kodi's own sandbox are deliberately excluded.
+        Windows: DRIVE_REMOVABLE volumes (USB sticks / SD cards) via Win32.
+        """
+        if os.name == 'nt':
+            try:
+                import ctypes
+                get_drive_type = ctypes.windll.kernel32.GetDriveTypeW
+                for i in range(26):
+                    root = '{0}:\\'.format(chr(65 + i))
+                    # DRIVE_REMOVABLE = 2 (sticks/SD); skip A:/B: floppy legacy
+                    if i < 2:
+                        continue
+                    try:
+                        if get_drive_type(root) == 2 and os.path.isdir(root) and Config._writable_folder(root):
+                            return os.path.normpath(root)
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            return None
+        skip = {'emulated', 'self', 'sdcard', 'runtime', 'media_rw', 'usb',
+                'by-name', 'sd', 'shared', 'internal', 'obb'}
+        candidates = []
+        for base in ('/storage', '/mnt/media_rw', '/mnt/usb', '/mnt/external_sd', '/media'):
+            if not os.path.isdir(base):
+                continue
+            try:
+                entries = sorted(os.listdir(base))
+            except OSError:
+                continue
+            for entry in entries:
+                if entry.lower() in skip:
+                    continue
+                path = os.path.join(base, entry)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    candidates.append(path)
+                # Linux mounts are usually /media/<user>/<label>
+                if base == '/media' and os.path.isdir(path) and not os.path.islink(path):
+                    try:
+                        for sub in sorted(os.listdir(path)):
+                            subpath = os.path.join(path, sub)
+                            if os.path.isdir(subpath) and not os.path.islink(subpath):
+                                candidates.append(subpath)
+                    except OSError:
+                        pass
+
+        # Rank volumes reported by /proc/mounts as real removable filesystems first
+        removable = set()
+        try:
+            with open('/proc/mounts', 'r') as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) < 3:
+                        continue
+                    src, target, fstype = parts[0], parts[1], parts[2]
+                    if fstype in ('vfat', 'exfat', 'sdfat', 'fuse', 'fuseblk', 'ntfs', 'ntfs3') and (
+                            '/media_rw/' in src or '/media_rw/' in target or
+                            'usb' in src.lower() or
+                            target.startswith('/mnt/usb') or target.startswith('/media/')):
+                        removable.add(os.path.normpath(target))
+                        # Android's user-visible mount point for /mnt/media_rw/<UUID>
+                        if '/media_rw/' in target:
+                            visible = os.path.join('/storage', os.path.basename(target))
+                            if os.path.isdir(visible):
+                                removable.add(visible)
+        except Exception:
+            pass
+
+        ordered = sorted([p for p in candidates if os.path.normpath(p) in removable],
+                         key=lambda p: 0 if p.startswith('/storage/') else 1)
+        ordered += [p for p in candidates if os.path.normpath(p) not in removable]
+        seen = set()
+        for path in ordered:
+            norm = os.path.normpath(path)
+            if norm in seen:
+                continue
+            seen.add(norm)
+            if Config._writable_folder(path):
+                return norm
+        return None
+
+    def _compute_backup_location(self):
+        """Resolve backup storage from the `backup_target` setting.
+
+        0 = Auto (USB stick if mounted, else internal Download folder)
+        1 = USB stick (removable storage, falls back to Download)
+        2 = Internal Download folder (/storage/emulated/0/Download)
+        3 = Kodi home (legacy special://home/My_Builds)
+        4 = Custom folder (`path` setting)
+        """
+        raw = self.get_setting('backup_target')
+        try:
+            target = int(float(raw)) if raw not in ('', None, False) else 0
+        except (TypeError, ValueError):
+            target = 0
+
+        android = bool(xbmc.getCondVisibility('System.Platform.Android'))
+        # Folderul Download REAL al utilizatorului, indiferent de OS
+        # (Windows: %USERPROFILE%\Downloads; Linux/macOS: ~/Downloads).
+        # Inainte era rezolvat sub special://home (folderul Kodi), de unde
+        # aparea folderul Al8inaBackups in plus sub profilul Kodi.
+        download = '/storage/emulated/0/Download' if android else os.path.join(os.path.expanduser('~'), 'Downloads')
+        usb = self.find_removable_storage()
+        custom = self.get_setting('path') or ''
+        if custom:
+            custom = os.path.normpath(xbmcvfs.translatePath(custom))
+
+        if target == 4 and custom:
+            root, desc = custom, 'Custom'
+        elif target == 3:
+            root, desc = self.HOME, 'Kodi Home'
+        elif target == 2:
+            root, desc = download, 'Download'
+        elif target == 1:
+            root, desc = (usb, 'USB') if usb else (download, 'Download (no USB detected)')
+        else:
+            root, desc = (usb, 'USB (auto)') if usb else (download, 'Download (auto)')
+
+        root = os.path.normpath(root)
+        if desc.startswith('Kodi Home') or desc == 'Custom':
+            self.BACKUPLOCATION = root
+            self.MYBUILDS = os.path.join(root, 'My_Builds')
+        else:
+            self.BACKUPLOCATION = os.path.join(root, 'Al8inaBackups')
+            self.MYBUILDS = self.BACKUPLOCATION
+        self.BACKUPDESC = desc
+
+    def set_backup_target(self, index):
+        """Switch backup destination at runtime and create the new folder."""
+        self.set_setting('backup_target', str(int(index)))
+        self._compute_backup_location()
+        from resources.libs.common import tools
+        tools.ensure_folders()
+        return self.MYBUILDS
 
     def get_setting(self, key, id=None):
         if id is not None and id != self.ADDON_ID:

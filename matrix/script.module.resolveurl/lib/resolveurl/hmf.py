@@ -276,7 +276,7 @@ class HostedMediaFile:
         if '|' in stream_url:
             headers = dict([item.split('=') for item in (stream_url.split('|')[1]).split('&')])
         else:
-            headers = {'User-Agent': common.FF_USER_AGENT}
+            headers = {'User-Agent': common.RAND_UA}
         for header in headers:
             headers[header] = urllib_parse.unquote_plus(headers[header])
         common.logger.log_debug('Setting Headers on UrlOpen: %s' % headers)
@@ -298,7 +298,7 @@ class HostedMediaFile:
                 headers.pop('verifypeer')
 
             headers.update({'Accept-Encoding': 'gzip'})
-            if not any(x in stream_url for x in ['.m3u8', '/hls/', '/playlist/']):
+            if not any(x in stream_url for x in ['.m3u8', '/hls/', '/playlist/', 'hls=']):
                 headers.update({'Range': 'bytes=0-1023'})
 
             request = urllib_request.Request(stream_url.split('|')[0], headers=headers)

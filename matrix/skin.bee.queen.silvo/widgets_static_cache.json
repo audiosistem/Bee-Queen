@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "updated_at": "2027-01-02 06:24:53",
+ "urls": {
+  "plugin://plugin.video.themoviedb.helper/?info=trending_week&tmdb_type=movie&widget=true": 21,
+  "plugin://plugin.video.live.streamspro/?url=https%3A%2F%2Ftinyurl.com%2F2b5v9p8b&mode=1&name=Bee+TV&fanart=special%3A%2F%2Fhome%2Faddons%2Fplugin.video.live.streamspro/fanart.jpg": 30,
+  "plugin://plugin.video.themoviedb.helper/?info=now_playing&tmdb_type=movie&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=movie&with_watch_providers=8&watch_region=US&with_id=True&plugin_category=Netflix&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=tv&with_watch_providers=350&watch_region=US&with_id=True&plugin_category=Apple+TV&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=most_voted&tmdb_type=movie&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=trending_week&tmdb_type=tv&widget=true": 21,
+  "plugin://plugin.video.tvzonehd/?mode=list_category&category=Toate+canalele": 30,
+  "plugin://plugin.video.themoviedb.helper/?info=upcoming&tmdb_type=movie&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=movie&with_watch_providers=350&watch_region=US&with_id=True&plugin_category=Apple+TV&widget=true": 21,
+  "plugin://plugin.video.themoviedb.helper/?info=discover&tmdb_type=tv&with_watch_providers=583&watch_region=US&with_id=True&plugin_category=MGM%2B+Amazon+Channel&widget=true": 21,
+  "addons://sources/executable": 19,
+  "plugin://plugin.video.themoviedb.helper/?info=most_voted&tmdb_type=tv&widget=true": 21,
+  "plugin://plugin.program.horoscope": 13
+ },
+ "items": 302,
+ "cached_art": 0
+}

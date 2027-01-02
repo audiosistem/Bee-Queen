@@ -209,7 +209,7 @@
 			<label>Search Movies</label>
 			<label2>Video Add-On</label2>
 			<icon>DefaultShortcut.png</icon>
-			<thumb>image://C%3a%5cUsers%5cuser%5cAppData%5cRoaming%5cKodi%5caddons%5cplugin.video.themoviedb.helper%5c%2fresources%2ficons%2fthemoviedb%2fsearch.png/</thumb>
+			<thumb>image://special://home/addons/plugin.video.themoviedb.helper/resources/icons/themoviedb/search.png</thumb>
 			<onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=movie&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</onclick>
 			<property name="path">ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=movie&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</property>
 			<visible>[String.IsEqual(System.ProfileName,Master user)] + String.IsEqual(Container(9000).ListItem.Property(submenuVisibility),num-1036)</visible>
@@ -221,7 +221,7 @@
 			<label>Search TV shows</label>
 			<label2>Video Add-On</label2>
 			<icon>DefaultShortcut.png</icon>
-			<thumb>image://C%3a%5cUsers%5cuser%5cAppData%5cRoaming%5cKodi%5caddons%5cplugin.video.themoviedb.helper%5c%2fresources%2ficons%2fthemoviedb%2fsearch.png/</thumb>
+			<thumb>image://special://home/addons/plugin.video.themoviedb.helper/resources/icons/themoviedb/search.png</thumb>
 			<onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=tv&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</onclick>
 			<property name="path">ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=tv&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</property>
 			<visible>[String.IsEqual(System.ProfileName,Master user)] + String.IsEqual(Container(9000).ListItem.Property(submenuVisibility),num-1036)</visible>
@@ -233,7 +233,7 @@
 			<label>Search People</label>
 			<label2>Video Add-On</label2>
 			<icon>DefaultShortcut.png</icon>
-			<thumb>image://C%3a%5cUsers%5cuser%5cAppData%5cRoaming%5cKodi%5caddons%5cplugin.video.themoviedb.helper%5c%2fresources%2ficons%2fthemoviedb%2fsearch.png/</thumb>
+			<thumb>image://special://home/addons/plugin.video.themoviedb.helper/resources/icons/themoviedb/search.png</thumb>
 			<onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=person&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</onclick>
 			<property name="path">ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=search&amp;tmdb_type=person&amp;widget=true&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]&amp;reload=$INFO[Window(Home).Property(TMDbHelper.Widgets.Reload)]",return)</property>
 			<visible>[String.IsEqual(System.ProfileName,Master user)] + String.IsEqual(Container(9000).ListItem.Property(submenuVisibility),num-1036)</visible>
@@ -268,13 +268,13 @@
 		<item id="3">
 			<property name="id">$NUMBER[3]</property>
 			<property name="mainmenuid">2</property>
-			<label>VeziAici.net</label>
+			<label>Bendis</label>
 			<label2>Video Add-On</label2>
 			<icon>DefaultShortcut.png</icon>
-			<thumb>thumb</thumb>
-			<property name="translatedPath">ActivateWindow(Videos,"plugin://plugin.video.veziaici.net",return)</property>
-			<onclick>ActivateWindow(Videos,"plugin://plugin.video.veziaici.net",return)</onclick>
-			<property name="path">ActivateWindow(Videos,"plugin://plugin.video.veziaici.net",return)</property>
+			<thumb>image://DefaultMusicVideos.png/</thumb>
+			<property name="translatedPath">ActivateWindow(Videos,"plugin://plugin.video.bendis/?action=featured",return)</property>
+			<onclick>ActivateWindow(Videos,"plugin://plugin.video.bendis/?action=featured",return)</onclick>
+			<property name="path">ActivateWindow(Videos,"plugin://plugin.video.bendis/?action=featured",return)</property>
 			<visible>[String.IsEqual(System.ProfileName,Master user)] + String.IsEqual(Container(9000).ListItem.Property(submenuVisibility),livetv)</visible>
 			<property name="isSubmenu">True</property>
 			</item>
@@ -673,7 +673,7 @@
 			<label>Builds</label>
 			<label2>Program</label2>
 			<icon>DefaultShortcut.png</icon>
-			<thumb>image://C%3a%5cUsers%5cuser%5cAppData%5cRoaming%5cKodi%5caddons%5cplugin.program.al8inamatrix%5cresources%5cmedia%5cbuilds.png/</thumb>
+			<thumb>image://special://home/addons/plugin.program.al8inamatrix/resources/media/builds.png</thumb>
 			<onclick>ActivateWindow(Programs,"plugin://plugin.program.al8inamatrix/?mode=builds",return)</onclick>
 			<property name="path">ActivateWindow(Programs,"plugin://plugin.program.al8inamatrix/?mode=builds",return)</property>
 			<visible>[String.IsEqual(System.ProfileName,Master user)] + String.IsEqual(Container(9000).ListItem.Property(submenuVisibility),num-33060)</visible>
@@ -821,7 +821,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=trending_week&amp;tmdb_type=movie&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80111),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w001					</content>
 					</control>
 				</control>
 			</control>
@@ -934,7 +934,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.live.streamspro/?url=https%3A%2F%2Ftinyurl.com%2F2b5v9p8b&amp;mode=1&amp;name=Bee+TV&amp;fanart=C%3A%5CUsers%5Cuser%5CAppData%5CRoaming%5CKodi%5Caddons%5Cplugin.video.live.streamspro%5Cfanart.jpg$INFO[Window(Home).Property(BeeQueen.Reload.80112),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w002					</content>
 					</control>
 				</control>
 			</control>
@@ -1047,7 +1047,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=now_playing&amp;tmdb_type=movie&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80113),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w003					</content>
 					</control>
 				</control>
 			</control>
@@ -1160,7 +1160,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=discover&amp;tmdb_type=movie&amp;with_watch_providers=8&amp;watch_region=US&amp;with_id=True&amp;plugin_category=Netflix&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80114),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w004					</content>
 					</control>
 				</control>
 			</control>
@@ -1273,7 +1273,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=discover&amp;tmdb_type=tv&amp;with_watch_providers=350&amp;watch_region=US&amp;with_id=True&amp;plugin_category=Apple+TV&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80115),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w005					</content>
 					</control>
 				</control>
 			</control>
@@ -1501,7 +1501,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=most_voted&amp;tmdb_type=movie&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80118),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w006					</content>
 					</control>
 				</control>
 			</control>
@@ -1734,7 +1734,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=trending_week&amp;tmdb_type=tv&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80211),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w007					</content>
 					</control>
 				</control>
 			</control>
@@ -1847,7 +1847,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.tvzonehd/?mode=list_category&amp;category=Toate+canalele$INFO[Window(Home).Property(BeeQueen.Reload.80212),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w008					</content>
 					</control>
 				</control>
 			</control>
@@ -1960,7 +1960,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=upcoming&amp;tmdb_type=movie&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80213),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w009					</content>
 					</control>
 				</control>
 			</control>
@@ -2073,7 +2073,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=discover&amp;tmdb_type=movie&amp;with_watch_providers=350&amp;watch_region=US&amp;with_id=True&amp;plugin_category=Apple+TV&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80214),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w010					</content>
 					</control>
 				</control>
 			</control>
@@ -2186,7 +2186,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=discover&amp;tmdb_type=tv&amp;with_watch_providers=583&amp;watch_region=US&amp;with_id=True&amp;plugin_category=MGM%2B+Amazon+Channel&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80215),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w011					</content>
 					</control>
 				</control>
 			</control>
@@ -2299,7 +2299,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="programs" sortby="playlist" sortorder="" limit="" browse="never">addons://sources/executable$INFO[Window(Home).Property(BeeQueen.Reload.80216),,&amp;_bq=]</content>
+					<content target="programs" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w012					</content>
 					</control>
 				</control>
 			</control>
@@ -2412,7 +2412,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.themoviedb.helper/?info=most_voted&amp;tmdb_type=tv&amp;widget=true$INFO[Window(Home).Property(BeeQueen.Reload.80218),,&amp;_bq=]</content>
+					<content target="videos" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w013					</content>
 					</control>
 				</control>
 			</control>
@@ -2525,7 +2525,7 @@
 						<param name="weatherTop3" />
 						<param name="weatherFont">font12</param>
 						</include>
-					<content target="programs" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.program.horoscope$INFO[Window(Home).Property(BeeQueen.Reload.80219),,&amp;_bq=]</content>
+					<content target="programs" sortby="playlist" sortorder="" limit="" browse="never">plugin://plugin.video.bqwidgetcache/?widget=w014					</content>
 					</control>
 				</control>
 			</control>

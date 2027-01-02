@@ -99,6 +99,41 @@ def save_epg_cache(cache_data):
         pass
 
 
+# Cache local pentru playlistele m3u: widgeturile Live TV nu mai descarca
+# lista de fiecare data cand sunt deschise.
+M3U_CACHE_DIR = os.path.join(profile, 'm3u_cache')
+M3U_CACHE_MAX_AGE = 15 * 60
+
+
+def _m3u_cache_path(url):
+    import hashlib
+    return os.path.join(M3U_CACHE_DIR, hashlib.md5(url.encode('utf-8')).hexdigest() + '.txt')
+
+
+def _m3u_cache_get(url):
+    try:
+        path = _m3u_cache_path(url)
+        if os.path.exists(path) and time.time() - os.path.getmtime(path) < M3U_CACHE_MAX_AGE:
+            with open(path, 'r', encoding='utf-8', errors='replace') as f:
+                return f.read()
+    except Exception:
+        pass
+    return ''
+
+
+def _m3u_cache_set(url, data):
+    try:
+        if not os.path.exists(M3U_CACHE_DIR):
+            os.makedirs(M3U_CACHE_DIR)
+        path = _m3u_cache_path(url)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
 def get_current_epg_for_channel(channel_name):
     try:
         cleaned_name = channel_name.strip()
@@ -140,6 +175,129 @@ def get_current_epg_for_channel(channel_name):
     except Exception as e:
         addon_log("Eroare interogare DB EPG Kodi: {0}".format(str(e)))
     return ""
+
+
+# --- EPG TVZoneHD (indexul construit de plugin.video.tvzonehd) ---
+# Generic per-OS address: resolve the other add-on's own profile directory
+# (special://profile/addon_data/plugin.video.tvzonehd on every OS), with
+# the special:// path as fallback if that add-on is not installed.
+try:
+    _TVZ_PROFILE = TRANSLATEPATH(xbmcaddon.Addon('plugin.video.tvzonehd').getAddonInfo('profile'))
+except Exception:
+    _TVZ_PROFILE = TRANSLATEPATH("special://profile/addon_data/plugin.video.tvzonehd/")
+def _tvz_index_file():
+    # TVZoneHD nou scrie index v3; pastram fallback pe v2 pentru versiuni vechi
+    for _name in ('epg_ro1_index_v3.json', 'epg_ro1_index_v2.json'):
+        _candidate = os.path.join(_TVZ_PROFILE, _name)
+        if os.path.exists(_candidate):
+            return _candidate
+    return os.path.join(_TVZ_PROFILE, 'epg_ro1_index_v2.json')
+
+
+TVZONEHD_INDEX_FILE = _tvz_index_file()
+_TVZ_RAW_CHANNELS = None
+_TVZ_NOW_NEXT = {}
+_TVZ_QUALITY_TOKENS = {'hd', 'fhd', 'uhd', 'sd', '4k', '8k', 'fibra', 'fibre', 'fiber', 'plus', 'premium'}
+
+
+def _tvz_norm_tokens(name):
+    import unicodedata
+    s = unicodedata.normalize('NFKD', name or '')
+    s = ''.join(c for c in s if not unicodedata.combining(c))
+    s = s.lower().replace('&', ' and ')
+    s = re.sub(r'[^a-z0-9]+', ' ', s)
+    return [t for t in s.split() if t]
+
+
+def _tvz_raw():
+    global _TVZ_RAW_CHANNELS
+    if _TVZ_RAW_CHANNELS is None:
+        try:
+            with open(TVZONEHD_INDEX_FILE, 'r', encoding='utf-8') as f:
+                _TVZ_RAW_CHANNELS = json.load(f).get('channels', {})
+        except Exception as e:
+            addon_log("Eroare citire index EPG TVZoneHD: {0}".format(str(e)))
+            _TVZ_RAW_CHANNELS = {}
+    return _TVZ_RAW_CHANNELS
+
+
+def _tvz_now_next(slug):
+    if slug in _TVZ_NOW_NEXT:
+        return _TVZ_NOW_NEXT[slug]
+    progs = {}
+    for entry in _tvz_raw().get(slug, []):
+        try:
+            st, en, title = entry[0], entry[1], entry[2]
+        except Exception:
+            continue
+        progs[(st, en, title)] = (st, en, title)
+    now = time.time()
+    cur = ('', 0, 0)
+    nxt = ('', 0, 0)
+    for st, en, title in sorted(progs.values()):
+        if st <= now < en:
+            cur = (title, st, en)
+        elif st > now and not nxt[0]:
+            nxt = (title, st, en)
+    _TVZ_NOW_NEXT[slug] = (cur, nxt)
+    return cur, nxt
+
+
+def _tvz_candidates(name):
+    toks = _tvz_norm_tokens(name)
+    while toks and toks[-1] in _TVZ_QUALITY_TOKENS:
+        toks.pop()
+    seen = []
+
+    def _add(t):
+        s = ''.join(t)
+        if s and s not in seen:
+            seen.append(s)
+
+    cur = list(toks)
+    while cur:
+        _add(cur)
+        _add(cur + ['channel'])
+        _add(cur + ['tv'])
+        trimmed = list(cur)
+        while trimmed and trimmed[-1] in ('channel', 'tv'):
+            trimmed.pop()
+        if trimmed:
+            _add(trimmed)
+        cur = cur[:-1]
+    return seen
+
+
+def get_tvzonehd_epg_info(channel_name):
+    """(label2, plot) in formatul widgetului TVZoneHD: Acum lime, Urmeaza gold, cu intervale orare."""
+    try:
+        raw = _tvz_raw()
+        if not raw:
+            return ('', '')
+        for slug in _tvz_candidates(channel_name):
+            if slug in raw:
+                (cur_t, cur_s, cur_e), (nxt_t, nxt_s, nxt_e) = _tvz_now_next(slug)
+
+                def _clean(t):
+                    return re.sub(r'\s+', ' ', (t or '')).strip().replace('[', '').replace(']', '')
+
+                def _range(s, e):
+                    if not s or not e:
+                        return ''
+                    return "{0}–{1}".format(time.strftime('%H:%M', time.localtime(s)),
+                                             time.strftime('%H:%M', time.localtime(e)))
+
+                label2 = ''
+                plot_lines = []
+                if cur_t:
+                    label2 = "[COLOR darkorange]Now: {0}[/COLOR]".format(_clean(cur_t))
+                    plot_lines.append("[COLOR darkorange]Now: {0}  {1}[/COLOR]".format(_range(cur_s, cur_e), _clean(cur_t)))
+                if nxt_t:
+                    plot_lines.append("[COLOR gold]Next: {0}  {1}[/COLOR]".format(_range(nxt_s, nxt_e), _clean(nxt_t)))
+                return (label2, '\n'.join(plot_lines))
+    except Exception as e:
+        addon_log("Eroare EPG TVZoneHD: {0}".format(str(e)))
+    return ('', '')
 
 
 def re_me(data, re_patten):
@@ -357,7 +515,13 @@ def getSoup(url, data=None):
             rp = '$$LSProEncKey={0}$$'.format(enckey)
             url = url.replace(rp, "")
 
-        data = makeRequest(url)
+        cached = '' if enckey else _m3u_cache_get(url)
+        if cached:
+            data = cached
+        else:
+            data = makeRequest(url)
+            if not enckey and isinstance(data, str) and '#EXTM3U' in data[:500]:
+                _m3u_cache_set(url, data)
         if enckey:
             import pyaes
             enckey = enckey.encode("ascii")
@@ -499,9 +663,7 @@ def parse_m3u(data):
     match = re.compile(r'#EXTINF:(.+?),(.*?)[\n\r]+([^\r\n]+)').findall(content)
     total = len(match)
     for other, channel_name, stream_url in match:
-        epg_info = get_current_epg_for_channel(channel_name)
-        if epg_info:
-            channel_name += epg_info
+        epg_label2, epg_plot = get_tvzonehd_epg_info(channel_name)
 
         if 'tvg-logo' in other:
             thumbnail = re_me(other, 'tvg-logo=[\'"](.*?)[\'"]')
@@ -524,13 +686,13 @@ def parse_m3u(data):
                 url = stream_url.split('&regexs=')
                 regexs = parse_regex(getSoup('', data=url[1]))
 
-                addLink(url[0], channel_name, thumbnail, '', '', '', '', '', None, regexs, total)
+                addLink(url[0], channel_name, thumbnail, '', epg_plot, '', '', '', None, regexs, total, label2=epg_label2)
                 continue
         elif tsdownloader and '.ts' in stream_url:
             stream_url = 'plugin://plugin.video.f4mTester/?url={0}&amp;streamtype=TSDOWNLOADER&name={1}'.format(urllib_parse.quote_plus(stream_url), urllib_parse.quote(channel_name))
         elif hlsretry and '.m3u8' in stream_url:
             stream_url = 'plugin://plugin.video.f4mTester/?url={0}&amp;streamtype=HLSRETRY&name={1}'.format(urllib_parse.quote_plus(stream_url), urllib_parse.quote(channel_name))
-        addLink(stream_url, channel_name, thumbnail, '', '', '', '', '', None, '', total)
+        addLink(stream_url, channel_name, thumbnail, '', epg_plot, '', '', '', None, '', total, label2=epg_label2)
 
 
 def getChannelItems(name, url, fanart):
@@ -1147,7 +1309,7 @@ def addDir(name, url, mode, iconimage, fanart, description, genre, date, credits
     return ok
 
 
-def addLink(url, name, iconimage, fanart, description, genre, date, showcontext, playlist, regexs, total, setCookie="", allinfo={}):
+def addLink(url, name, iconimage, fanart, description, genre, date, showcontext, playlist, regexs, total, setCookie="", allinfo={}, label2=''):
     contextMenu = []
     try:
         name = name.encode('utf-8') if six.PY2 else name
@@ -1186,6 +1348,8 @@ def addLink(url, name, iconimage, fanart, description, genre, date, showcontext,
         allinfo.update({'mediatype': 'video'})
         liz.setInfo(type="Video", infoLabels=allinfo)
 
+    if label2:
+        liz.setLabel2(label2)
     liz.setProperty('IsPlayable', 'true')
 
     if showcontext:

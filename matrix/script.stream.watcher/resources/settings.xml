@@ -27,4 +27,12 @@
         <setting id="monitored_plugin_9" type="text" label="Plugin 9: ID plugin" default=""/>
         <setting id="monitored_plugin_10" type="text" label="Plugin 10: ID plugin" default=""/>
     </category>
+    <category label="Sincronizare subtitrări (SubStudio)">
+        <setting id="sub_sync_enabled" type="bool" label="Auto Sync Subtitles pentru toate pluginurile video" default="true"/>
+        <setting id="sub_sync_tolerance" type="enum" label="Toleranță Auto Sync" values="Off|100 ms|200 ms|300 ms|400 ms|500 ms" default="3"/>
+        <setting id="sub_sync_alt_lang" type="enum" label="Fără subtitrare în video: referință din altă limbă (OpenSubtitles)" values="Auto|Off" default="0"/>
+        <setting id="sub_sync_include_live" type="bool" label="Include și fluxurile LIVE / TV" default="false"/>
+        <setting id="sub_sync_hide_notifications" type="bool" label="Ascunde notificările Auto Sync" default="false"/>
+        <setting label="[I][COLOR gray]Motorul de sincronizare din SubStudio (subtitle_sync + cititor MKV încorporat HTTP/tmdbm://) rulează automat la pornirea oricărui film sau serial, indiferent de pluginul video. Corectează doar decalajul și drift-ul confirmat; altfel păstrează subtitrarea originală.[/COLOR][/I]" type="lsep"/>
+    </category>
 </settings>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<timers>
+    <timer>
+        <name>idle_spotlight_trailer</name>
+        <start reset="true">[Skin.HasSetting(HomeMultiFlixView) + !Control.HasFocus(301) + Skin.HasSetting(global.showvideo) + Skin.HasSetting(global.playtrailerinbg) + Window.IsVisible(Home)] + !String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer))</start>
+        <reset>![[Skin.HasSetting(HomeMultiFlixView) + !Control.HasFocus(301) + Skin.HasSetting(global.showvideo) + Skin.HasSetting(global.playtrailerinbg) + Window.IsVisible(Home) + !String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer))]] | !String.IsEqual(Window(Home).Property(AutoTrailer),Window(Home).Property(TMDbHelper.ListItem.Trailer)) | [Player.HasVideo + !String.IsEmpty(Window(Home).Property(PlayTrailerId)) + !String.Contains(Player.FileNameAndPath,Window(Home).Property(PlayTrailerId))]</reset>
+        <stop>![[Skin.HasSetting(HomeMultiFlixView) + !Control.HasFocus(301) + Skin.HasSetting(global.showvideo) + Skin.HasSetting(global.playtrailerinbg) + Window.IsVisible(Home) + !String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer))]] | !String.IsEqual(Window(Home).Property(AutoTrailer),Window(Home).Property(TMDbHelper.ListItem.Trailer)) | [Player.HasVideo + !String.IsEmpty(Window(Home).Property(PlayTrailerId)) + !String.Contains(Player.FileNameAndPath,Window(Home).Property(PlayTrailerId))]</stop>
+        <onstart>SetProperty(AutoTrailer,$ESCINFO[Window(Home).Property(TMDbHelper.ListItem.Trailer)],Home)</onstart>
+        <onstart>SetProperty(AutoTrailerTitle,$ESCINFO[Window(Home).Property(TMDbHelper.ListItem.Title)],Home)</onstart>
+        <onstop condition="Window.IsVisible(Home) + Player.HasVideo + [String.IsEqual(Window(Home).Property(PlayTrailer),Player.FileNameAndPath) | [String.Contains(Player.FileNameAndPath,Window(Home).Property(PlayTrailerId)) + !String.IsEmpty(Window(Home).Property(PlayTrailerId))]] + !Window.IsVisible(DialogVideoInfo.xml)">Action(Stop)</onstop>
+        <onstop>ClearProperty(AutoTrailer,Home)</onstop>
+        <onstop>ClearProperty(AutoTrailerTitle,Home)</onstop>
+        <onstop>ClearProperty(PlayTrailer,Home)</onstop>
+        <onstop>ClearProperty(PlayTrailerSrc,Home)</onstop>
+        <onstop>ClearProperty(PlayTrailerId,Home)</onstop>
+    </timer>
+
+    <timer>
+        <name>play_spotlight_trailer</name>
+        <start reset="true">false</start>
+        <stop>![!Player.HasVideo + [[System.IdleTime(3) + !Container(9010).HasNext]]]</stop>
+        <onstart condition="!String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer)) + !String.IsEqual(Window(Home).Property(PlayTrailerSrc),Window(Home).Property(TMDbHelper.ListItem.Trailer)) + System.HasAddon(tmdbm.trailers) + System.HasAddon(script.beeflix.trailer)">RunScript(script.beeflix.trailer,url=$INFO[Window(Home).Property(TMDbHelper.ListItem.Trailer)],tmdbquery=$VAR[Path_Param_Query],dbtype=$INFO[Window(Home).Property(TMDbHelper.ListItem.base_dbtype)],bg=1)</onstart>
+        <onstart condition="!String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer)) + !String.IsEqual(Window(Home).Property(PlayTrailer),Window(Home).Property(TMDbHelper.ListItem.Trailer)) + ![System.HasAddon(tmdbm.trailers) + System.HasAddon(script.beeflix.trailer)]">SetProperty(PlayTrailer,$ESCINFO[Window(Home).Property(TMDbHelper.ListItem.Trailer)],Home)</onstart>
+        <onstart condition="!String.IsEmpty(Window(Home).Property(TMDbHelper.ListItem.Trailer)) + !String.IsEqual(Window(Home).Property(PlayTrailer),Window(Home).Property(TMDbHelper.ListItem.Trailer)) + ![System.HasAddon(tmdbm.trailers) + System.HasAddon(script.beeflix.trailer)]">PlayMedia($ESCINFO[Window(Home).Property(TMDbHelper.ListItem.Trailer)],1)</onstart>
+    </timer>
+</timers>

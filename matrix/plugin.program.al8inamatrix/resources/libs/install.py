@@ -62,6 +62,9 @@ def wipe():
     exclude_dirs = list(CONFIG.EXCLUDES)
     exclude_dirs.append('My_Builds')
     exclude_dirs.append('al8ina_credentials')
+    # The wizard downloads the verified build zip into addons/packages BEFORE
+    # calling wipe(); never delete that folder or the install fails with ENOENT.
+    exclude_dirs.append('packages')
     if CONFIG.ADDON_ID not in exclude_dirs:
         exclude_dirs.append(CONFIG.ADDON_ID)
     
@@ -138,7 +141,10 @@ def wipe():
                     if not name.startswith('Textures13'):
                         logging.log('Failed to delete, Purging DB')
                         logging.log("-> {0}".format(str(e)))
-                        db.purge_db_file(os.path.join(root, name))
+                        try:
+                            db.purge_db_file(os.path.join(root, name))
+                        except Exception as purge_exc:
+                            logging.log("Purge DB esuat pentru {0}: {1}".format(name, purge_exc))
             else:
                 progress_dialog.update(int(tools.percentage(del_file, total_files)), '\n' + '[COLOR {0}]File: [/COLOR][COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name))
                 try:

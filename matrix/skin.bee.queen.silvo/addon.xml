@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="skin.bee.queen.silvo" version="10.0.17" name="[COLORorangered]BeeQueen[/COLOR]" provider-name="SiLVO,mod AS">
+<addon id="skin.bee.queen.silvo" version="10.0.18" name="[COLORorangered]BeeQueen[/COLOR]" provider-name="SiLVO,mod AS">
 	<requires>
 		<import addon="xbmc.gui" version="5.17.0" />
 		<import addon="script.skinshortcuts" version="2.0.1" />

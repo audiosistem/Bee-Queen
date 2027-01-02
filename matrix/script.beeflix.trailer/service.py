@@ -1106,7 +1106,7 @@ def main():
             _log('patch tmdbm indisponibil: {}'.format(exc), xbmc.LOGWARNING)
     monitor = xbmc.Monitor()
     try:
-        if _setting('warmWidgets'):
+        if WARM_WIDGETS and _setting('warmWidgets'):
             threading.Thread(target=_warm_widget_paths, args=(monitor,),
                              daemon=True).start()
         if _setting('preloadWidgets'):
@@ -1252,11 +1252,10 @@ def main():
         # focusul pe posterul de pe care a pornit (utilizatorul poate sta
         # acolo sau schimba manual cu sagetile).
         has_video = _cond('Player.HasVideo')
-        # Marcajul de redare unica se face DOAR cand redarea a pornit efectiv:
-        # daca livrarea esueaza, titlul ramane liber pentru o incercare ulterioara.
+        # Replay control is focus-scoped via fired_key, not tied to TMDb identity.
+        # Leaving a poster and returning to it plays the trailer once again.
         if pending_mark_rid and has_video:
-            _played.mark_played(pending_mark_rid)
-            _log('redare confirmata, titlu marcat: {}'.format(pending_mark_rid))
+            _log('auto-trailer playback confirmed for current focus: {}'.format(pending_mark_rid))
             pending_mark_rid = ''
         if auto_pending and prev_has_video and not has_video:
             try:
@@ -1297,8 +1296,9 @@ def main():
                     elif lib_key != current_key:
                         current_key = lib_key
                         since = now
-                        # Fara re-armare la revenire: played_once decide daca
-                        # acest titlu a avut deja redarea sa unica.
+                        # Focus-scoped guard: moving to another item clears the
+                        # replay block, so returning to this one plays again.
+                        fired_tmdb = ''
                     elif (lib_key != fired_key and now - since >= _delay_secs()
                           and now - last_blocked >= _COOLDOWN
                           and not _cond('Container.IsUpdating')):
@@ -1321,17 +1321,9 @@ def main():
                             if _snum <= 1:
                                 _log('sezonul 1 la marcare: nimic')
                                 continue
-                            _rid = _played.identity_key(
-                                tvshow_id or tmdb_id, 'tvshow', tvshow_id,
-                                _snum - 1, '', recap=True)
-                            if _played.already_played(_rid):
-                                _log('recap S{} deja redat o data ({}), sarit'.format(
-                                    _snum - 1, _rid))
-                                continue
                             _vid = _recap_video_id(
                                 tvshow_id or tmdb_id, _show_name_for_recap(), _snum)
                             if _vid:
-                                pending_mark_rid = _rid
                                 _fire_trailer(
                                     'https://www.youtube.com/watch?v={}'.format(_vid),
                                     tvshow_id or tmdb_id, tvshow_id, 'tvshow',
@@ -1341,12 +1333,10 @@ def main():
                             continue
                         ident = tmdb_id or tvshow_id
                         if ident.isdigit():
-                            # acelasi titlu nu mai reporneste trailerul automat
-                            # (lista are mai multe intrari pentru acelasi film)
-                            _rid = _played.identity_key(ident, dbtype, tvshow_id)
-                            if ident != fired_tmdb and not _played.already_played(_rid):
+                            # Focus-scoped replay: fired_tmdb is cleared when the
+                            # user moves to another item, so returning replays.
+                            if ident != fired_tmdb:
                                 fired_tmdb = ident
-                                pending_mark_rid = _rid
                                 _fire_trailer(
                                     _info('Container.ListItem.Trailer'),
                                     tmdb_id, tvshow_id, dbtype, season, episode)
@@ -1358,12 +1348,9 @@ def main():
                                      or _info('Container.ListItem.Label'))
                             year = _info('Container.ListItem.Year')
                             video_id, found_id = _tmdb_search_video(title, year, dbtype, content)
-                            _rid = _played.identity_key(found_id, dbtype)
-                            if (video_id and found_id != fired_tmdb
-                                    and not _played.already_played(_rid)):
+                            if video_id and found_id != fired_tmdb:
                                 fired_tmdb = found_id
-                                pending_mark_rid = _rid
-                                _log('trailer prin cautare TMDb: {!r} ({}) -> tmdb={} video={}'.format(
+                                _log('trailer via TMDb search: {!r} ({}) -> tmdb={} video={}'.format(
                                     title[:60], year, found_id, video_id))
                                 _fire_trailer(
                                     'https://www.youtube.com/watch?v={}'.format(video_id),
@@ -1391,8 +1378,8 @@ def main():
             if key != current_key:
                 current_key = key
                 since = now
-                # Nu mai re-armam la miscare/revenire: redarea unica e data de
-                # played_once pe identitatea TMDb, indiferent de addon/lista.
+                # Focus-scoped guard: fired_key allows one auto-trailer per
+                # visit to a poster; leaving and returning replays it.
                 try:
                     home_win.clearProperty('AutoTrailerYouTube')
                 except Exception:
@@ -1487,14 +1474,8 @@ def main():
                     if _v.isdigit():
                         restore_pos = int(_v)
                         break
-            _rid = _played.identity_key(
-                (tvshow_id or tmdb_id) if season_num else tmdb_id,
-                'tvshow' if season_num else dbtype, tvshow_id,
-                season_num - 1 if season_num else '', '', recap=bool(season_num))
-            if _played.already_played(_rid):
-                _log('dwell atins dar {} a fost deja redat o data, sarit'.format(_rid))
-                continue
-            pending_mark_rid = _rid
+            # Focus-scoped guard: fired_key (set above) blocks repeats while
+            # staying on the same poster and clears when focus moves away.
             auto_pending = True
             _cmd = 'RunScript(script.beeflix.trailer,url=https://www.youtube.com/watch?v={},tmdbid={},dbtype={}'.format(
                 video_id, (tvshow_id or tmdb_id) if season_num else tmdb_id,

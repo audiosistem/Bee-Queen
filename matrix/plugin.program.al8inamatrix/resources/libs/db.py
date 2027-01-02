@@ -160,8 +160,18 @@ def purge_db_file(name):
     else:
         logging.log('{0} not found.'.format(name), level=xbmc.LOGERROR)
         return False
-    textexe.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    for table in textexe.fetchall():
+    try:
+        textexe.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        tables = textexe.fetchall()
+    except Exception as e:
+        # ex. config.db din TorrServer: blocat de proces sau non-SQLite -> se sare peste
+        logging.log("DB Purge sarit pentru {0} ({1})".format(name, str(e)), level=xbmc.LOGERROR)
+        try:
+            textdb.close()
+        except Exception:
+            pass
+        return False
+    for table in tables:
         if table[0] == 'version':
             logging.log('Data from table `{0}` skipped.'.format(table[0]))
         else:

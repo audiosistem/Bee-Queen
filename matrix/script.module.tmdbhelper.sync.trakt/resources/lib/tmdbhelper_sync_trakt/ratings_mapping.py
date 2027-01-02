@@ -12,8 +12,11 @@ class RatingsTraktMapperTrakt:
 
     @cached_property
     def rating(self):
+        return self.get_rating('rating')
+
+    def get_rating(self, key):
         try:
-            data = self.data['rating']
+            data = self.data[key]
             return self.configure_rating(data)
         except (KeyError, TypeError, ValueError):
             return
@@ -29,15 +32,15 @@ class RatingsTraktMapperTrakt:
         except (KeyError, TypeError, ValueError):
             return
 
+    def get_values(self):
+        return (
+            ('rating', self.rating),
+            ('votes', self.votes),
+        )
+
     @cached_property
     def outputs(self):
-        return {
-            f'{self.name}_{k}': v
-            for k, v in (
-                ('rating', self.rating),
-                ('votes', self.votes),
-            ) if v is not None
-        }
+        return {f'{self.name}_{k}': v for k, v in self.get_values() if v}
 
 
 class RatingsTraktMapperTMDb(RatingsTraktMapperTrakt):
@@ -55,12 +58,42 @@ class RatingsTraktMapperMetacritic(RatingsTraktMapperTrakt):
         return int(data)  # Already a score out of 100
 
 
+class RatingsTraktMapperRottenTomatoes(RatingsTraktMapperMetacritic):
+    name = 'rottentomatoes'
+
+    @cached_property
+    def usermeter(self):
+        return self.get_rating('user_rating')
+
+    def get_values(self):
+        return (
+            ('rating', self.rating),
+            ('image', self.rating and self.data.get('state')),
+            ('usermeter', self.usermeter),
+            ('usermeter_image', self.usermeter and self.data.get('user_state')),
+        )
+
+
+class RatingsTraktMapperLetterboxd(RatingsTraktMapperTrakt):
+    name = 'letterboxd'
+
+    def configure_rating(self, data):
+        return int(float(data) * 20)
+
+
+class RatingsTraktMapperMyAnimeList(RatingsTraktMapperTrakt):
+    name = 'myanimelist'
+
+
 def RatingsTraktMapper(name, data):
     routes = {
         'trakt': RatingsTraktMapperTrakt,
         'tmdb': RatingsTraktMapperTMDb,
         'imdb': RatingsTraktMapperIMDb,
         'metascore': RatingsTraktMapperMetacritic,
+        'rotten_tomatoes': RatingsTraktMapperRottenTomatoes,
+        'letterboxd': RatingsTraktMapperLetterboxd,
+        'mal': RatingsTraktMapperMyAnimeList,
     }
     try:
         return routes[name](data)

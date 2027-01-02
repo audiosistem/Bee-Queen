@@ -381,7 +381,7 @@ Added support for Kodi v19 (Matrix)
             <fanart>resources/fanart.jpg</fanart>
         </assets>
     </extension>
-</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.16" provider-name="AS">
+</addon><addon id="plugin.program.al8inamatrix" name="[COLOR orangered]Al8inA Matrix[/COLOR] [COLOR chocolate]Wizard[/COLOR]" version="4.5.18" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" />
@@ -403,6 +403,8 @@ Added support for Kodi v19 (Matrix)
         <reuselanguageinvoker>false</reuselanguageinvoker>
         <source />
         <news>
+            4.5.18: Fixed build installation aborting after download ("No such file or directory: .../addons/packages/&lt;build&gt;.zip"): install.wipe() now preserves the addons/packages folder containing the verified build archive; added re-download fallback, explicit completion notice and guarded error reporting after wipe. Progress dialogs are now always closed after extraction.
+            4.5.17: Backup storage now auto-selects a mounted USB stick, otherwise the box's Download folder (configurable from Maintenance &gt; Back Up Location: Auto / USB / Download / Kodi Home / Custom). Build downloads are verified before wiping Kodi: HTTP Content-Length, SHA-256/size against builds.txt or bundled build_manifest.json, full ZIP CRC test and Kodi build structure check. Build list parsing replaced with a cached attribute parser so the Builds menu reliably lists all BQ 21 versions; the menu layout is unchanged.
             4.5.16: Community-build defaults and stability fixes. Auto Clean now defaults to Daily (no cache wipe every startup) and startup_mode to Rapid (skips network checks at boot). TMDb Helper database_07/pickle are no longer deleted (no cold widgets or locked-DB errors); "[Clean] not found" messages aggregated into one summary line. PVR auto-install timeout raised to 180 s with recovery of locked leftovers on next boot; repo force-check no longer reports success after a timeout. Zero LAN listeners by default: webserver, UPnP and remote EventServer interfaces off (esallinterfaces=false).
             4.5.15: Cleaned all references to old / uninstalled add-ons (POV, Luc Kodi, Umbrella, Fen, Scrubs V2, Asgard, Elementum, Seren, Venom, ThePromise, Exodus Redux, Gaia, NumbersByNumbers, BlackLodge, URLResolver, Super Favourites, simplecache, extendedinfo, openmeta, autocompletion, metadatautils). Only installed add-ons (Romanian Pack, TMDb Movies, TMDb Helper, ResolveURL, YouTube) are tracked for Trakt / Debrid / Login saving, cache cleaning and backups.
             4.5.14: Strict opt-in for all credential / Save Data handling. "Save Credentials to Save Data" (preserve_credentials) now defaults to OFF and is the single master gate for Trakt, Real-Debrid, Login, API keys, credential vault, SaveData.zip and portable export/import. With the setting unchecked nothing credential-related is captured, written, restored or exported anywhere; checking it enables all credential saving.
@@ -712,6 +714,18 @@ The author is not connected to or in any other way affiliated with Kodi, Team Ko
 		<fanart>fanart.jpg</fanart>
   </assets>
   </extension>
+</addon><addon id="plugin.video.bqwidgetcache" name="BQ Widget Cache Provider" version="2.1.2" provider-name="BQ Al8inA">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0" />
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py" />
+    <extension point="xbmc.service" library="service.py" />
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en">Internal local widget provider (no UI)</summary>
+        <description lang="en">Internal helper for Kodi skins: serves pre-captured Home widget directory listings from a local JSON cache with full native ListItem metadata (title, plot, rating, studio, duration, artwork and custom properties). Works with skinshortcuts widget references stored as content blocks or content/widgetPath params (BQ Al8inA, Bee Queen, Beeflix, Bingie). A tiny startup service re-applies the existing cache if the menu was rebuilt. Not meant to be opened manually.</description>
+        <platform>all</platform>
+        <license>GPL-2.0-only</license>
+    </extension>
 </addon><addon id="plugin.video.cinebox" version="3.1.1" name="CINEBOX [COLOR red]TrainAgain[/COLOR]" provider-name="@TrainAgain2">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
@@ -1135,7 +1149,7 @@ Es handelt sich lediglich um eine Drittanbieter-Erweiterung, die dem System hinz
 - Lastship untersützt nun auch Kodi 20
         </news>
     </extension>
-</addon><addon id="plugin.video.live.streamspro" name="LiveStreamsPro" version="3.0.2" provider-name="gujal,modAS">
+</addon><addon id="plugin.video.live.streamspro" name="LiveStreamsPro" version="3.0.3" provider-name="gujal,modAS">
 	<requires>
 		<import addon="script.module.six" />
 		<import addon="script.module.kodi-six" />
@@ -3154,19 +3168,19 @@ Kodi is a registered trademark of the XBMC Foundation. We are not connected to o
 		<description>This repository contains kodi addons created by jmooremcc.</description>
 		<platform>all</platform>
 	</extension>
-</addon><addon id="repository.jurialmunkey" name="jurialmunkey Alpha Repository" version="3.5" provider-name="jurialmunkey">
+</addon><addon id="repository.jurialmunkey" name="jurialmunkey Alpha Repository" version="3.8" provider-name="jurialmunkey">
     <extension point="xbmc.addon.repository" name="jurialmunkey Alpha Repository">
         <dir>
             <info compressed="false">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/repo/zips/addons.xml</info>
             <checksum>https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/repo/zips/addons.xml.md5</checksum>
             <datadir zip="true">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/repo/zips/</datadir>
         </dir>
-        <dir minversion="19.9.1" maxversion="20.9.0">
-            <info compressed="false">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/nexusrepo/zips/addons.xml</info>
-            <checksum>https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/nexusrepo/zips/addons.xml.md5</checksum>
-            <datadir zip="true">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/nexusrepo/zips/</datadir>
+        <dir minversion="21.90.901">
+            <info compressed="false">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/piers/zips/addons.xml</info>
+            <checksum>https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/piers/zips/addons.xml.md5</checksum>
+            <datadir zip="true">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/piers/zips/</datadir>
         </dir>
-        <dir minversion="20.9.1">
+        <dir minversion="20.9.1" maxversion="21.90.900">
             <info compressed="false">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/omega/zips/addons.xml</info>
             <checksum>https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/omega/zips/addons.xml.md5</checksum>
             <datadir zip="true">https://raw.githubusercontent.com/jurialmunkey/repository.jurialmunkey/master/omega/zips/</datadir>
@@ -3985,7 +3999,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 				<icon>icon.png</icon>
 		</assets>
     </extension>
-</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.4.16" provider-name="AS">
+</addon><addon id="script.beeflix.trailer" name="[COLORdarkorange]Beeflix Bridge[/COLOR]" version="1.4.17" provider-name="AS">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />
@@ -4001,7 +4015,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         </menu>
     </extension>
     <extension point="xbmc.addon.metadata">
-        <description lang="en">Routes trailer and season-recap playback through TMDbM Trailers (tmdbm.trailers): searches TMDb/YouTube for a trailer or recap with a translatable caption source, forces translation/adaptation into the subtitle language selected in Kodi (Player &gt; Subtitles) using DeepL from service.subtitles.ai.extractor when installed (Google Translate fallback), and shows a notification when no auto-translation source exists. Among translatable candidates it picks the best-quality clip: official Trailer/Teaser, "Official Trailer" naming, highest resolution and YouTube popularity/duration/playability; when the TMDb-listed trailers have no captions it also checks YouTube for the official studio upload of the same trailer that has captions; season recaps are discovered directly through YouTube InnerTube (independent of plugin.video.tmdbmovies, so they work in any Kodi build): they prefer the previous season, the official network channel and popular, well-rated recaps, with anti-spoiler filtering by title seasons and season air date. Translations are context-aware: consecutive cues are translated as one coherent passage with the neighbouring lines as context, speaker labels (MAN:, Woman:, Name:) are stripped, every cue ends with punctuation (comma when the sentence continues in the next cue), text is re-split on punctuation boundaries while keeping the original cue timings (subtitle sync is preserved), with only excessive lingering gaps shortened. Translated subtitles are cached per engine (DeepL/Google) so a new DeepL translation is never shadowed by an older machine-translated cache. Auto-triggered trailers and recaps play only ONCE per content identity (TMDb ID + type + season), with a configurable scope (default: this session, so marks never survive a restart; 24h / 7 days / permanent optional); moving away and returning to the same mark no longer replays the clip in any list or plugin, while manual trailer buttons and the context menu always work. The best-trailer policy always prefers the official TMDb/studio trailer of the movie or show and strictly rejects reactions, reviews, breakdowns and third-party reuploads; studio channels named '... Channel' are no longer rejected, caption availability is only a tie-breaker and a translatable official variant is preferred over an official trailer that has no captions at all. Settings use the Kodi v2 format and the addon settings object is reused, so the service no longer reloads the settings every half second. When the official trailer has no YouTube captions at all, Audio AI from service.subtitles.ai.extractor (Deepgram nova-3) transcribes the official trailer's audio track directly and DeepL from the same addon translates/adapts it into Kodi's subtitle language, caching the result for instant replays; if no Deepgram API key is configured, this is only logged (no warning popup for trailers). Rule: a trailer that already has subtitles in Kodi's selected subtitle language (human or ASR) is never translated again, and trailers never show warning/not-translated notifications; only season recaps show a notification when no auto-translation source exists. Used by skin.beeflix timers and the trailer button.</description>
+        <description lang="en">Routes trailer and season-recap playback through TMDbM Trailers (tmdbm.trailers): searches TMDb/YouTube for a trailer or recap with a translatable caption source, forces translation/adaptation into the subtitle language selected in Kodi (Player &gt; Subtitles) using DeepL from service.subtitles.ai.extractor when installed (Google Translate fallback), and shows a notification when no auto-translation source exists. Among translatable candidates it picks the best-quality clip: official Trailer/Teaser, "Official Trailer" naming, highest resolution and YouTube popularity/duration/playability; when the TMDb-listed trailers have no captions it also checks YouTube for the official studio upload of the same trailer that has captions; season recaps are discovered directly through YouTube InnerTube (independent of plugin.video.tmdbmovies, so they work in any Kodi build): they prefer the previous season, the official network channel and popular, well-rated recaps, with anti-spoiler filtering by title seasons and season air date. Translations are context-aware: consecutive cues are translated as one coherent passage with the neighbouring lines as context, speaker labels (MAN:, Woman:, Name:) are stripped, every cue ends with punctuation (comma when the sentence continues in the next cue), text is re-split on punctuation boundaries while keeping the original cue timings (subtitle sync is preserved), with only excessive lingering gaps shortened. Translated subtitles are cached per engine (DeepL/Google) so a new DeepL translation is never shadowed by an older machine-translated cache. Auto-triggered trailers and recaps are focus-scoped: while staying on the same poster the clip plays only once per visit, and moving to another item and returning to the same poster replays it in any list or plugin; manual trailer buttons and the context menu always work. The best-trailer policy always prefers the official TMDb/studio trailer of the movie or show and strictly rejects reactions, reviews, breakdowns and third-party reuploads; studio channels named '... Channel' are no longer rejected, caption availability is only a tie-breaker and a translatable official variant is preferred over an official trailer that has no captions at all. Settings use the Kodi v2 format and the addon settings object is reused, so the service no longer reloads the settings every half second. When the official trailer has no YouTube captions at all, Audio AI from service.subtitles.ai.extractor (Deepgram nova-3) transcribes the official trailer's audio track directly and DeepL from the same addon translates/adapts it into Kodi's subtitle language, caching the result for instant replays; if no Deepgram API key is configured, this is only logged (no warning popup for trailers). Rule: a trailer that already has subtitles in Kodi's selected subtitle language (human or ASR) is never translated again, and trailers never show warning/not-translated notifications; only season recaps show a notification when no auto-translation source exists. Used by skin.beeflix timers and the trailer button.</description>
         <assets>
             <icon>icon.png</icon>
         </assets>
@@ -4106,7 +4120,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.certifi" name="certifi" version="2023.5.7" provider-name="Certifi">
+</addon><addon id="script.module.certifi" name="certifi" version="2026.11.20" provider-name="Certifi">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
   </requires>
@@ -4120,6 +4134,10 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
     <assets>
       <icon>resources/icon.png</icon>
     </assets>
+    <news>2026.11.20
+- certifi 2026.11.20: Mozilla's current root certificates
+- Adds roots newer sites chain to, such as Sectigo Public Server Authentication Root R46 (TLS failures with CERTIFICATE_VERIFY_FAILED on, e.g., ted.com)
+- Drops the roots Mozilla has removed or distrusted since 2023.5.7</news>
   </extension>
 </addon><addon id="script.module.chardet" name="chardet" version="5.1.0" provider-name="Character Encoding Detector">
   <requires>
@@ -4247,7 +4265,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.infotagger" name="InfoTagger" provider-name="jurialmunkey" version="0.0.8">
+</addon><addon id="script.module.infotagger" name="InfoTagger" provider-name="jurialmunkey" version="0.1.0">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
   </requires>
@@ -4287,7 +4305,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
             <fanart>fanart.jpg</fanart>
 		</assets>
 	</extension>
-</addon><addon id="script.module.jurialmunkey" name="jurialmunkey common" provider-name="jurialmunkey" version="0.2.33">
+</addon><addon id="script.module.jurialmunkey" name="jurialmunkey common" provider-name="jurialmunkey" version="0.2.41">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
     <import addon="script.module.requests" version="2.9.1" />
@@ -4295,9 +4313,12 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
   </requires>
   <extension point="xbmc.python.module" library="resources/modules" />
   <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Common code for jurialmunkey add-ons</summary>
     <description lang="en_GB">Common code required by TMDbHelper and other related jurialmunkey add-ons</description>
-    <description lang="zh_CN">TMDb 助手及其他相关 jurialmunkey 插件所需的通用代码</description>
     <license>GPL-3.0-or-later</license>
+    <news>- Give each thread its own SimpleCache connection and close it explicitly
+- Isolate cache state and repair empty databases
+- Fix parameter parsing when values contain more than one '='</news>
     <website>https://github.com/jurialmunkey/script.module.jurialmunkey</website>
     <assets>
       <icon>icon.png</icon>
@@ -4399,7 +4420,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.python.twitch" name="python-twitch for Kodi" version="3.0.2" provider-name="anxdpanic, A Talented Community">
+</addon><addon id="script.module.python.twitch" name="python-twitch for Kodi" version="3.0.4" provider-name="anxdpanic, A Talented Community">
     <requires>
         <import addon="xbmc.python" version="3.0.1" />
         <import addon="script.module.six" version="1.11.0" />
@@ -4409,7 +4430,8 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
     <extension point="xbmc.addon.metadata">
         <platform>all</platform>
         <news>
-[fix] Following Channels
+[add] optional supported_codecs parameter for usher requests
+[fix] followed games: send the query document instead of an expired persisted query
         </news>
         <assets>
             <icon>resources/media/icon.png</icon>
@@ -4499,11 +4521,13 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.resolveurl" name="ResolveURL" version="5.2.197" provider-name="gujal">
+</addon><addon id="script.module.resolveurl" name="ResolveURL" version="5.2.212" provider-name="gujal">
     <requires>
         
         <import addon="script.module.six" />
         <import addon="script.module.kodi-six" />
+        <import addon="script.module.pyqrcode" />
+        <import addon="script.module.cloudrequest" optional="true" />
         <import addon="plugin.video.youtube" optional="true" />
         <import addon="script.module.python.twitch" optional="true" />
         <import addon="plugin.googledrive" optional="true" />
@@ -4588,7 +4612,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.simpleplugin3" name="SimplePlugin 3" version="3.0.6+matrix.1" provider-name="Roman V.M.; vl.maksime">
+</addon><addon id="script.module.simpleplugin3" name="SimplePlugin 3" version="3.0.7+matrix.1" provider-name="Roman V.M.; vl.maksime">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.future" version="0.16.0.4" />
@@ -4652,7 +4676,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <icon>resources/icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="script.module.tmdbhelper.sync.trakt" version="1.3.7" name="TMDbHelper Sync - Trakt" provider-name="jurialmunkey">
+</addon><addon id="script.module.tmdbhelper.sync.trakt" version="1.3.8" name="TMDbHelper Sync - Trakt" provider-name="jurialmunkey">
     <requires>
         <import addon="xbmc.python" version="3.0.1" />
         <import addon="script.module.jurialmunkey" version="0.2.35" />
@@ -4773,7 +4797,7 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		</assets>
 		<news>- 1.5.3 Patched Mediafusion</news>
 	</extension>
-</addon><addon id="script.module.web-pdb" name="Web-PDB" version="2.0.1" provider-name="Roman V.M.">
+</addon><addon id="script.module.web-pdb" name="Web-PDB" version="2.1.0" provider-name="Roman V.M.">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
   </requires>
@@ -4793,9 +4817,9 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
       <screenshot>resources/screenshots/web-pdb-light-mode.png</screenshot>
       <screenshot>resources/screenshots/web-pdb-dark-mode.png</screenshot>
     </assets>
-    <news>- 2.0.0:
-- Reworked web UI.
-- Internal changes.</news>
+    <news>2.1.0:
+- Globals and Locals boxes show variables as expandable trees with object attributes,
+properties and collection items.</news>
   </extension>
 </addon><addon id="script.module.websocket" name="websocket-client" version="1.6.4" provider-name="liris">
   <requires>
@@ -4842,6 +4866,20 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
 		<screenshot>resources/media/pic2.jpg</screenshot>				
 	</assets>
     </extension>
+</addon><addon id="script.skinhelper" name="SkinHelper" version="0.0.4" provider-name="heppen">
+	<requires>
+		<import addon="xbmc.python" version="3.0.0" />
+		<import addon="script.module.pil" />
+	</requires>
+	<extension point="xbmc.python.script" library="default.py">
+		<provides>executable</provides>
+	</extension>
+	<extension point="xbmc.addon.metadata">
+		<summary lang="en_GB">Simple Skin Helper</summary>
+		<description lang="en_GB">This script is made by heppen to help skinning</description>
+		<language />
+		<platform>all</platform>
+	</extension>
 </addon><addon id="script.skinshortcuts" name="Skin Shortcuts" version="2.0.3" provider-name="BigNoid, marcelveldt, SiLVO, anxdpanic">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
@@ -4894,9 +4932,33 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
         <description lang="zh_CN">皮肤加载项，提供简单的用户快捷方式管理和列表（需要皮肤支持）</description>
         <description lang="zh_TW">插件为皮肤提供了简单的管理和用户连接方式列表 (需要皮肤支持)</description>
     </extension>
-</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.4.1" provider-name="bee">
+</addon><addon id="script.skinvariables" version="2.1.34" name="Skin Variables" provider-name="jurialmunkey">
+<requires>
+  <import addon="xbmc.python" version="3.0.0" />
+  <import addon="script.module.jurialmunkey" version="0.2.28" />
+  <import addon="script.module.infotagger" version="0.0.5" />
+</requires>
+<extension point="xbmc.python.script" library="script.py" />
+<extension point="xbmc.python.pluginsource" library="plugin.py">
+  <provides>video</provides>
+</extension>
+<extension point="xbmc.addon.metadata">
+  <summary lang="en_GB">Skin Variables helps skinners to construct variables and expressions for multiple containers and listitems using a template</summary>
+  <summary lang="fr_FR">Skin Variables aide les skinners à créer des variables et des expressions pour plusieurs conteneurs et listes à l'aide d'un modèle</summary>
+  <description lang="en_GB">Skin Variables helps skinners to construct variables and expressions for multiple containers and listitems using a template</description>
+  <description lang="fr_FR">Skin Variables aide les skinners à créer des variables et des expressions pour plusieurs conteneurs et listes à l'aide d'un modèle</description>
+  <disclaimer lang="en_GB">For skinners</disclaimer>
+  <disclaimer lang="fr_FR">Pour les skinners</disclaimer>
+  <license>GPL-3.0-or-later</license>
+  <assets>
+    <icon>icon.png</icon>
+    <fanart>fanart.jpg</fanart>
+  </assets>
+</extension>
+</addon><addon id="script.stream.watcher" name="Stream Auto-Reconnect Service" version="1.4.3" provider-name="bee">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
+    <import addon="script.module.requests" version="2.22.0" />
   </requires>
   <extension point="xbmc.service" library="service.py" />
   <extension point="xbmc.addon.metadata">
@@ -4906,8 +4968,8 @@ Auto-Update: Checks GitHub every 30 minutes for new commits and forces Kodi to r
     </assets>
     <summary lang="en">Monitor and auto-reconnect live streams in Kodi</summary>
     <summary lang="ro">Monitorizează și reconectează automat fluxurile live în Kodi</summary>
-    <description lang="en">Monitors playback state and automatically reconnects live streams if unexpectedly dropped or disconnected due to network errors. What gets reconnected is selectable in settings: all streams, only the plugins listed in the plugin rubrics, everything except the listed plugins, direct streams only, or PVR only; LIVE and movies/series can also be toggled independently.</description>
-    <description lang="ro">Monitorizează starea redării și reconectează automat fluxurile live în caz de deconectare neașteptată sau erori de rețea. În setări poți selecta ce se reconectează: toate fluxurile, numai pluginurile din rubrici, tot mai puțin pluginurile din rubrici, numai fluxuri directe sau numai PVR; LIVE și filmele/serialele se pot activa/dezactiva separat.</description>
+    <description lang="en">Monitors playback state and automatically reconnects live streams if unexpectedly dropped or disconnected due to network errors. What gets reconnected is selectable in settings: all streams, only the plugins listed in the plugin rubrics, everything except the listed plugins, direct streams only, or PVR only; LIVE and movies/series can also be toggled independently. Also includes SubStudio's subtitle auto-sync engine (subtitle_sync + embedded MKV reader for HTTP/debrid and tmdbm:// Usenet VFS, with OpenSubtitles fallback), generalized to ALL video plugins: when a movie or episode starts, the active subtitle is aligned to the video's embedded timing and only confident matches are applied.</description>
+    <description lang="ro">Monitorizează starea redării și reconectează automat fluxurile live în caz de deconectare neașteptată sau erori de rețea. În setări poți selecta ce se reconectează: toate fluxurile, numai pluginurile din rubrici, tot mai puțin pluginurile din rubrici, numai fluxuri directe sau numai PVR; LIVE și filmele/serialele se pot activa/dezactiva separat. Include și motorul de Auto Sync Subtitrări din SubStudio (subtitle_sync + cititor MKV încorporat HTTP/debrid și tmdbm:// Usenet VFS, cu fallback OpenSubtitles), generalizat pentru TOATE pluginurile video: la pornirea unui film sau serial, subtitrarea activă este aliniată la ritmul subtitrării din video, aplicând doar potrivirile sigure.</description>
   </extension>
 </addon><addon id="service.cinemagia" name="[COLORgold]Cinemagia service[/COLOR]" version="1.0.2" provider-name="sarsailă, moromete">
   <requires>
@@ -5098,7 +5160,7 @@ v5.3.2 (2020-09-30)
 - Adaugat suport pentru cautare cand in nume apar coduri de tara (US, UK).
     </news>
   </extension>
-</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.36" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="service.subtitles.subsro" name="[B][COLOR FFFDBD01]Subs.ro[/COLOR][/B]" version="2.5.37" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
     <import addon="script.module.beautifulsoup4" version="4.9.3" />
@@ -5122,7 +5184,7 @@ v5.3.2 (2020-09-30)
 	  <screenshot>resources/media/pic3.jpg</screenshot>
     </assets>
   </extension>
-</addon><addon id="service.subtitles.substudio" name="[B][COLOR FFB048B5]Sub[COLOR FF00BFFF]Studio[/COLOR][/B]" version="1.0.53" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
+</addon><addon id="service.subtitles.substudio" name="[B][COLOR FFB048B5]Sub[COLOR FF00BFFF]Studio[/COLOR][/B]" version="1.0.54" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.22.0" />
@@ -5160,7 +5222,7 @@ v5.3.2 (2020-09-30)
 	        <fanart>fanart.png</fanart>			
         </assets>
     </extension>
-</addon><addon id="skin.bee.queen.silvo" version="10.0.17" name="[COLORorangered]BeeQueen[/COLOR]" provider-name="SiLVO,mod AS">
+</addon><addon id="skin.bee.queen.silvo" version="10.0.18" name="[COLORorangered]BeeQueen[/COLOR]" provider-name="SiLVO,mod AS">
 	<requires>
 		<import addon="xbmc.gui" version="5.17.0" />
 		<import addon="script.skinshortcuts" version="2.0.1" />
@@ -5262,6 +5324,56 @@ v5.3.2 (2020-09-30)
 		</assets>
 		<news>[I][COLOR FFFF9800]v9.99.3[/COLOR][/I][CR]- Omega updates[CR]- Video version updates[CR]- Plus all nexus changes listed here https://bit.ly/v9-1-3-nexus[CR][CR][B]All updates may contain various changes and/or improvements[/B][CR]For a more complete list visit:[CR][I][COLOR FFFF9800]https://github.com/MikeSiLVO/skin.aeon.nox.silvo/commits/master[/COLOR][/I]</news>
 	</extension>
+</addon><addon id="skin.beeflix" name="[COLORorangered]Beeflix[/COLOR]" provider-name="jurialmunkey, pkscout, heppen,mod AS" version="1.0.157">
+    <requires>
+        <import addon="xbmc.gui" version="5.17.0" />
+        <import addon="script.skinshortcuts" />
+        <import addon="script.skinhelper" version="0.0.4" />
+        <import addon="script.skinvariables" version="2.1.28" />
+        <import addon="plugin.video.themoviedb.helper" version="5.5.11" />
+        <import addon="resource.images.studios.coloured" />
+        <import addon="resource.images.moviegenreicons.transparent" />
+        <import addon="resource.images.weathericons.white" />
+        <import addon="resource.images.moviecountryicons.maps" />
+    </requires>
+    <extension point="xbmc.gui.skin" debugging="false">
+		<res width="1920" height="1080" aspect="16:9" default="true" folder="1080i" />
+	</extension>
+    <extension point="xbmc.addon.metadata">
+        <news />
+        <summary lang="de">Klar, minimalistisch, elegant, einfach, leicht</summary>
+        <summary lang="en">Clean, minimal, elegant, simple, light.</summary>
+        <summary lang="en_AU">Clean, minimal, elegant, simple, light.</summary>
+        <summary lang="en_US">Clean, minimal, elegant, simple, light.</summary>
+        <summary lang="es">Limpio, minimalista, elegante, simple, ligero.</summary>
+        <summary lang="fr">Clair, minimaliste, élégant, simple et léger.</summary>
+        <summary lang="fr_CA">Net, minimal, élégant, simple, léger.</summary>
+        <summary lang="it">Pulita, minimale, elegante, semplice, leggera.</summary>
+        <summary lang="lt">Švari, minimali, elegantiška, paprasta, lengva.</summary>
+        <summary lang="nl">Schoon, minimaal, elegant, simpel, licht.</summary>
+        <summary lang="no">Rent, minimalt, elegant, enkelt, lett.</summary>
+        <summary lang="pl">Prosta, minimalistyczna, elegancka i lekka.</summary>
+        <summary lang="pt_BR">Limpa, simplista, elegante, leve.</summary>
+        <summary lang="ro">Curat, minimalist, elegant, simplu, ușor</summary>
+        <summary lang="ru">Опрятный, минималистичный, элегантный, простой, светлый.</summary>
+
+        <description lang="en">This is a light mod of Arctic Zephyr 2 by heppen. Arctic Zephyr 2 is a minimalistic skin created by jurialmunkey and moded to work with Kodi 19 Matrix by pkscout. The skin is designed to be simple so that the user can focus on their media content. In addition to the default light colour scheme, the skin also includes a number of darker variations.</description>
+        <description lang="pl">Jest to modyfikacja skórki Arctic Zephyr 2 autorstwa heppen. Arctic Zephyr 2 jest minimalistyczną skórką stworzoną przez jurialmunkey i zmodowaną do pracy z Kodi 19 Matrix przez pkscout. Skórka została zaprojektowana jako prosta, aby użytkownik mógł skupić się na swojej zawartości multimedialnej. Oprócz domyślnego jasnego schematu kolorów, skórka zawiera również kilka ciemniejszych wariantów.</description>
+        <platform>all</platform>
+        <license>Creative Commons Attribution Non-Commercial Share-Alike 4.0</license>
+        <forum>https://forum.kodi.tv/showthread.php?tid=362941</forum>
+        <source>https://github.com/DenDyGH/skin.arctic.zephyr.2.resurrection.mod</source>
+        <assets>
+            <icon>icon.png</icon>
+            <fanart>fanart.jpg</fanart>
+            <screenshot>resources/screenshot-01.jpg</screenshot>
+            <screenshot>resources/screenshot-02.jpg</screenshot>
+            <screenshot>resources/screenshot-03.jpg</screenshot>
+            <screenshot>resources/screenshot-04.jpg</screenshot>
+            <screenshot>resources/screenshot-05.jpg</screenshot>
+            <screenshot>resources/screenshot-06.jpg</screenshot>
+        </assets>
+    </extension>
 </addon><addon id="tmdbm.trailers" version="1.0.53" name="[B][COLOR FF00CED1]TMDbM [COLOR FFF70D1A]Trailers[/COLOR][/B]" provider-name="[B][COLOR FF6AFB92]Angelitto[/COLOR][/B]">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />

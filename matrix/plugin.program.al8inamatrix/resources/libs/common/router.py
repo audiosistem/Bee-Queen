@@ -248,6 +248,9 @@ class Router:
         elif mode == 'oldThumbs':  # Cleaning Tools -> Clear Old Thumbnails
             from resources.libs import clear
             clear.old_thumbs()
+        elif mode == 'backuplocation':  # Backup/Restore -> Choose Backup Storage
+            menu.backup_location()
+            xbmc.executebuiltin('Container.Refresh()')
         elif mode == 'clearbackup':  # Backup/Restore -> Clean Up Back Up Folder
             from resources.libs import backup
             backup.cleanup_backup()

@@ -43,7 +43,8 @@
         <setting id="wizlog" type="bool" label="Include Wizard Logs" default="true"/>
         <setting id="crashlog" type="bool" label="Include Kodi Crash Logs" default="true"/>
         <setting type="lsep" label="Maintenance Menu: "/>
-        <setting id="path" type="folder" label="Choose Backup Storage Location" default="special://home/"/>
+        <setting id="backup_target" type="enum" label="Backup Storage Target (USB stick / Download folder)" values="Auto: USB stick or Download|USB stick (removable)|Box Download folder|Kodi Home (legacy)|Custom folder" default="0"/>
+        <setting id="path" type="folder" label="Custom Backup Folder (only when target = Custom folder)" default="special://home/"/>
         <setting type="lsep" label="Auto Clean On Startup:"/>
         <setting id="autoclean" type="bool" label="Enable Auto Clean" default="true"/>
         <setting id="clearcache" type="bool" label="Clear Cache on Startup" default="true" enable="!eq(-1,false)"/>

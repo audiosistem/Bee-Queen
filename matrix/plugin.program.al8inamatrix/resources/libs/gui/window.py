@@ -22,6 +22,7 @@ import xbmcgui
 
 import os
 import re
+import time
 
 try:  # Python 3
     from urllib.parse import quote_plus
@@ -361,9 +362,9 @@ def show_build_prompt():
             CONFIG.set_setting('installed', 'ignored')
             
             url = 'plugin://{0}/?mode=builds'.format(CONFIG.ADDON_ID)
-            
+
             self.close()
-            
+
             xbmc.executebuiltin('ActivateWindow(Programs, {0}, return)'.format(url))
 
         def do_ignore(self):
@@ -387,6 +388,21 @@ def show_build_prompt():
     fr = BuildPrompt("FirstRunBuild.xml", CONFIG.ADDON_PATH, 'Default')
     fr.doModal()
     del fr
+
+
+def _wait_no_modal_dialog(timeout=120):
+    """Asteapta sa nu fie alt dialog modal deschis inainte de promptul de update."""
+    monitor = xbmc.Monitor()
+    waited = 0
+    while waited < timeout:
+        try:
+            if not xbmc.getCondVisibility('System.HasActiveModalDialog'):
+                return
+        except Exception:
+            return
+        if monitor.waitForAbort(1):
+            return
+        waited += 1
 
 
 def show_update_window(name='Testing Window', current='1.0', new='1.1', icon=CONFIG.ADDON_ICON, fanart=CONFIG.ADDON_FANART):
@@ -460,7 +476,14 @@ def show_update_window(name='Testing Window', current='1.0', new='1.1', icon=CON
     final_msg = '{0}{1}\n{2}\n{3}\n'.format(msgcurrent if current >= new else msgupdate,
                                         build_name, current_version, latest_version)
     
+    _wait_no_modal_dialog()
+    _t0 = time.time()
     install = xbmcgui.Dialog().yesno(CONFIG.ADDONTITLE, final_msg,
+                                     yeslabel='Install', nolabel='Ignore')
+    if not install and time.time() - _t0 < 2:
+        # Inchis fortat aproape instant (ex. skin reload de pornire): reincerc o data
+        _wait_no_modal_dialog()
+        install = xbmcgui.Dialog().yesno(CONFIG.ADDONTITLE, final_msg,
                                      yeslabel='Install', nolabel='Ignore')
     if install:
         from resources.libs.wizard import Wizard

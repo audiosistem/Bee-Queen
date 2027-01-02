@@ -153,4 +153,5 @@ def all_with_progress(_in, _out, dp, ignore, title):
                            "[COLOR {0}]Extract Cancelled[/COLOR]".format(CONFIG.COLOR2))
         sys.exit()
         
+    dp.close()
     return prog, errors, error

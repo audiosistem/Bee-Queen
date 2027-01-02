@@ -1,0 +1,22 @@
+{
+  "BQ 21 Aeon": {
+    "version": "8.4",
+    "size": 158852420,
+    "sha256": "38897930d2464e87b747b57e5bd0568a2b3f82a783f69774388252ee720fe64e"
+  },
+  "BQ 21 Beeflix": {
+    "version": "7.3",
+    "size": 134964258,
+    "sha256": "235fddcd42a63ac871a89d52437299a5cae79859e599928ae69f8e75f17678b4"
+  },
+  "BQ 21 Bingie": {
+    "version": "6.3",
+    "size": 143000243,
+    "sha256": "4c7e47e66f2009c42e5611ebbe9274ddc12430a597e7ac4838ea75f078957e5c"
+  },
+  "BQ 21 Reloaded": {
+    "version": "5.3",
+    "size": 141441282,
+    "sha256": "bf2ca4eefba89565bd1f40da92a9f65560b792ecf51a36f7689cfe97244a56c8"
+  }
+}

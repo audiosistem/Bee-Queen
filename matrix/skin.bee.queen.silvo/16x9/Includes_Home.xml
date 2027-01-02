@@ -1322,18 +1322,18 @@
 					<visible>[!String.IsEmpty(Skin.String(ThemeHomeMenuBarColor)) + !String.IsEqual(Skin.String(ThemeHomeMenuBarColor),None)] | [!String.IsEmpty(Skin.String(ThemeHomeSystemBarsColor)) + !String.IsEqual(Skin.String(ThemeHomeSystemBarsColor),None)]</visible>
 				</control>
 			</control>
-			<control type="label">
-				<left>1870</left>
-				<width>60</width>
-				<height>41</height>
-				<label></label>
-				<font>IconSmall</font>
-				<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
-			</control>
+			<control type="image">
+					<left>1776</left>
+					<top>-2</top>
+					<width>64</width>
+					<height>64</height>
+					<aspectratio align="center" aligny="center">keep</aspectratio>
+					<texture>special://skin/extras/wizard-icon.png</texture>
+				</control>
 			<control type="rss">
 				<left>20</left>
 				<height>30</height>
-				<width>1845</width>
+				<width>1756</width>
 				<font>font13</font>
 				<urlset>1</urlset>
 				<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
@@ -1372,20 +1372,19 @@
 			</control>
 			<control type="group">
 				<top>-90</top>
-				<control type="label">
-					<left>1880</left>
-					<top>42</top>
-					<width>60</width>
-					<height>41</height>
-					<label></label>
-					<font>IconSmall</font>
-					<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
+				<control type="image">
+					<left>1776</left>
+					<top>40</top>
+					<width>64</width>
+					<height>64</height>
+					<aspectratio align="center" aligny="center">keep</aspectratio>
+					<texture>special://skin/extras/wizard-icon.png</texture>
 				</control>
 				<control type="rss">
 					<left>20</left>
 					<top>43</top>
 					<height>30</height>
-					<width>1858</width>
+					<width>1756</width>
 					<font>font13</font>
 					<urlset>1</urlset>
 					<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
@@ -1505,7 +1504,7 @@
 					</control>
 					<control type="rss">
 						<height>30</height>
-						<width min="1210" max="1770">auto</width>
+						<width min="1210" max="1756">auto</width>
 						<font>font13</font>
 						<urlset>1</urlset>
 						<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
@@ -1516,13 +1515,13 @@
 						<animation effect="slide" end="-410,0" condition="[!ControlGroup(90010).HasFocus + !ControlGroup(90020).HasFocus] | [!String.Contains(Container(9000).ListItem.Property(widgetStyle),Extended) + ControlGroup(90010).HasFocus] | [!String.Contains(Container(9000).ListItem.Property(widgetStyle.2),Extended) + ControlGroup(90020).HasFocus]">Conditional</animation>
 					</control>
 				</control>
-				<control type="label">
-					<left>1880</left>
-					<width>60</width>
-					<height>41</height>
-					<label></label>
-					<font>IconSmall</font>
-					<textcolor>$VAR[ThemeHomeLabelColor]</textcolor>
+				<control type="image">
+					<left>1776</left>
+					<top>-2</top>
+					<width>64</width>
+					<height>64</height>
+					<aspectratio align="center" aligny="center">keep</aspectratio>
+					<texture>special://skin/extras/wizard-icon.png</texture>
 					<visible>system.getbool(lookandfeel.enablerssfeeds)</visible>
 				</control>
 			</control>

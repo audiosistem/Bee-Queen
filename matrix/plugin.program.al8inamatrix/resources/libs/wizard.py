@@ -41,6 +41,14 @@ class Wizard:
         self.dialog = xbmcgui.Dialog()
         self.dialogProgress = xbmcgui.DialogProgress()
 
+    def _progress(self, percent, message=''):
+        """Update the progress dialog, creating it if Kodi has not yet done so."""
+        try:
+            self.dialogProgress.update(percent, message)
+        except RuntimeError:
+            self.dialogProgress.create(CONFIG.ADDONTITLE, message)
+            self.dialogProgress.update(percent, message)
+
     def _prompt_for_wipe(self):
         # Should we wipe first?
         if self.dialog.yesno(CONFIG.ADDONTITLE,
@@ -80,95 +88,144 @@ class Wizard:
                 return
 
             zipname = name.replace('\\', '').replace('/', '').replace(':', '').replace('*', '').replace('?', '').replace('"', '').replace('<', '').replace('>', '').replace('|', '')
+            version = check.check_build(name, 'version')
 
-            self.dialogProgress.create(CONFIG.ADDONTITLE, '[COLOR {0}][B]Downloading:[/B][/COLOR] [COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version')) + '\n' + 'Please Wait')
+            from resources.libs import verify
+            expected = verify.expected_for(name, version)
+            expected_size = expected.get('size')
 
-            lib = os.path.join(CONFIG.MYBUILDS, '{0}.zip'.format(zipname))
-            
+            # Make sure there is room to extract the build BEFORE touching Kodi.
+            if expected_size:
+                try:
+                    needed = int(float(expected_size)) * 2
+                    free_home = verify.disk_free(CONFIG.HOME)
+                    if free_home is not None and free_home < needed:
+                        self.dialog.ok(CONFIG.ADDONTITLE,
+                                       '[COLOR {0}]Not enough free space to install {1}[/COLOR]\n'
+                                       'Required (download + extract): ~{2}\nAvailable: {3}'.format(
+                                           CONFIG.COLOR2, name,
+                                           tools.convert_size(needed), tools.convert_size(free_home)))
+                        return
+                except (TypeError, ValueError):
+                    pass
+
+            # Download to addons/packages (excluded from wipe), not to the
+            # user's USB/Download backup folder.
+            lib = os.path.join(CONFIG.PACKAGES, '{0}.zip'.format(zipname))
+
             try:
                 os.remove(lib)
             except:
                 pass
 
-            if not Downloader().download(buildzip, lib):
-                self.dialogProgress.close()
-                logging.log_notify(CONFIG.ADDONTITLE,
-                                   '[COLOR {0}]Build Install: Download failed![/COLOR]'.format(CONFIG.COLOR2))
+            ok = Downloader().download(
+                buildzip, lib,
+                expected_size=expected.get('size'),
+                expected_sha256=expected.get('sha256'),
+                expected_md5=expected.get('md5'),
+                check_build_structure=True,
+            )
+
+            if not ok:
+                # Nothing was wiped: the existing Kodi setup stays untouched.
+                logging.log('[Integrity] Aborting install of {0}: download failed verification'.format(name),
+                            level=xbmc.LOGERROR)
                 return
 
-            if not os.path.exists(lib) or os.path.getsize(lib) == 0:
-                try:
-                    os.remove(lib)
-                except:
-                    pass
-
-                self.dialogProgress.close()
-                logging.log_notify(CONFIG.ADDONTITLE,
-                                   '[COLOR {0}]Build Install: Downloaded file is empty![/COLOR]'.format(CONFIG.COLOR2))
-                return
-
-            # only reset the current build once the new zip is safely on disk
+            # only reset the current build once the new zip is safely verified on disk
             CONFIG.clear_setting('build')
             from resources.libs import credman
             credman.capture(force=True)
             install.wipe()
-                
-            skin.look_and_feel_data('save')
-            
-            title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version'))
-            self.dialogProgress.update(0, title + '\n' + 'Please Wait')
-            percent, errors, error = extract.all(lib, CONFIG.HOME, title=title)
-            
-            skin.skin_to_default('Build Install')
 
-            if int(float(percent)) > 0:
-                db.fix_metas()
-                CONFIG.set_setting('buildname', name)
-                CONFIG.set_setting('buildversion', check.check_build(name, 'version'))
-                CONFIG.set_setting('buildtheme', '')
-                CONFIG.set_setting('latestversion', check.check_build(name, 'version'))
-                CONFIG.set_setting('nextbuildcheck', tools.get_date(days=CONFIG.UPDATECHECK, formatted=True))
-                CONFIG.set_setting('installed', 'true')
-                CONFIG.set_setting('extract', percent)
-                CONFIG.set_setting('errors', errors)
-                logging.log('INSTALLED {0}: [ERRORS:{1}]'.format(percent, errors))
-
-                try:
-                    os.remove(lib)
-                except:
-                    pass
-
-                if int(float(errors)) > 0:
-                    yes_pressed = self.dialog.yesno(CONFIG.ADDONTITLE,
-                                       '[COLOR {0}][COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version')) +'\n' + 'Completed: [COLOR {0}]{1}{2}[/COLOR] [Errors:[COLOR {3}]{4}[/COLOR]]'.format(CONFIG.COLOR1, percent, '%', CONFIG.COLOR1, errors) + '\n' + 'Would you like to view the errors?[/COLOR]',
-                                       nolabel='[B][COLOR red]No Thanks[/COLOR][/B]',
-                                       yeslabel='[B][COLOR springgreen]View Errors[/COLOR][/B]')
-                    if yes_pressed:
-                        from resources.libs.gui import window
-                        window.show_text_box("Viewing Build Install Errors", error)
-                self.dialogProgress.close()
-
-                from resources.libs.gui.build_menu import BuildMenu
-                themecount = BuildMenu().theme_count(name)
-
-                if themecount > 0:
-                    self.theme(name, 'theme')
-
-                db.addon_database(CONFIG.ADDON_ID, 1)
-                db.force_check_updates(over=True)
-
-                # Inject the user's saved credentials into the newly installed
-                # build (which normally ships with no credentials at all).
-                from resources.libs import credman
-                credman.restore()
-
-                self.dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2))
-                tools.kill_kodi(over=True)
-            else:
-                from resources.libs.gui import window
+            # Defensive: if any cleanup removed the verified archive during wipe,
+            # fetch it again before touching the freshly wiped Kodi home.
+            if not os.path.isfile(lib) and Downloader().download(
+                    buildzip, lib,
+                    expected_size=expected.get('size'),
+                    expected_sha256=expected.get('sha256'),
+                    expected_md5=expected.get('md5'),
+                    check_build_structure=True):
+                logging.log('[Integrity] Re-downloaded build archive after wipe: {0}'.format(lib),
+                            level=xbmc.LOGINFO)
+            if not os.path.isfile(lib):
                 CONFIG.set_setting('installed', '')
-                self.dialogProgress.close()
-                window.show_text_box("Viewing Build Install Errors", error)
+                logging.log('[Integrity] Build archive missing after wipe; install aborted: {0}'.format(lib),
+                            level=xbmc.LOGERROR)
+                self.dialog.ok(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Build archive missing after reset.[/COLOR]\n'
+                               'Please retry the installation.'.format(CONFIG.COLOR2))
+                return
+
+            try:
+                skin.look_and_feel_data('save')
+
+                title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version'))
+                self.dialogProgress.create(CONFIG.ADDONTITLE, title + '\n' + 'Please Wait')
+                self._progress(0, title + '\n' + 'Please Wait')
+                percent, errors, error = extract.all(lib, CONFIG.HOME, title=title)
+
+                skin.skin_to_default('Build Install')
+
+                if int(float(percent)) > 0:
+                    db.fix_metas()
+                    CONFIG.set_setting('buildname', name)
+                    CONFIG.set_setting('buildversion', check.check_build(name, 'version'))
+                    CONFIG.set_setting('buildtheme', '')
+                    CONFIG.set_setting('latestversion', check.check_build(name, 'version'))
+                    CONFIG.set_setting('nextbuildcheck', tools.get_date(days=CONFIG.UPDATECHECK, formatted=True))
+                    CONFIG.set_setting('installed', 'true')
+                    CONFIG.set_setting('extract', percent)
+                    CONFIG.set_setting('errors', errors)
+                    logging.log('INSTALLED {0}: [ERRORS:{1}]'.format(percent, errors))
+
+                    try:
+                        os.remove(lib)
+                    except:
+                        pass
+
+                    if int(float(errors)) > 0:
+                        yes_pressed = self.dialog.yesno(CONFIG.ADDONTITLE,
+                                           '[COLOR {0}][COLOR {1}]{2} v{3}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name, check.check_build(name, 'version')) +'\n' + 'Completed: [COLOR {0}]{1}{2}[/COLOR] [Errors:[COLOR {3}]{4}[/COLOR]]'.format(CONFIG.COLOR1, percent, '%', CONFIG.COLOR1, errors) + '\n' + 'Would you like to view the errors?[/COLOR]',
+                                           nolabel='[B][COLOR red]No Thanks[/COLOR][/B]',
+                                           yeslabel='[B][COLOR springgreen]View Errors[/COLOR][/B]')
+                        if yes_pressed:
+                            from resources.libs.gui import window
+                            window.show_text_box("Viewing Build Install Errors", error)
+                    self.dialogProgress.close()
+
+                    from resources.libs.gui.build_menu import BuildMenu
+                    themecount = BuildMenu().theme_count(name)
+
+                    if themecount > 0:
+                        self.theme(name, 'theme')
+
+                    db.addon_database(CONFIG.ADDON_ID, 1)
+                    db.force_check_updates(over=True)
+
+                    # Inject the user's saved credentials into the newly installed
+                    # build (which normally ships with no credentials at all).
+                    credman.restore()
+
+                    self.dialog.ok(CONFIG.ADDONTITLE, "[COLOR {0}]Build installed successfully![/COLOR]\n[COLOR {1}]To save changes you now need to force close Kodi, Press OK to force close Kodi[/COLOR]".format(CONFIG.COLOR2, CONFIG.COLOR1))
+                    tools.kill_kodi(over=True)
+                else:
+                    from resources.libs.gui import window
+                    CONFIG.set_setting('installed', '')
+                    self.dialogProgress.close()
+                    window.show_text_box("Viewing Build Install Errors", error)
+            except Exception as e:
+                try:
+                    self.dialogProgress.close()
+                except Exception:
+                    pass
+                CONFIG.set_setting('installed', '')
+                logging.log('[Install] Build install failed for {0}: {1}'.format(name, e),
+                            level=xbmc.LOGERROR)
+                self.dialog.ok(CONFIG.ADDONTITLE,
+                               '[COLOR {0}]Build install failed:[/COLOR]\n{1}\n'
+                               'Your downloaded archive has been kept in {2} so you can retry.'
+                               .format(CONFIG.COLOR2, str(e), CONFIG.PACKAGES))
         else:
             logging.log_notify(CONFIG.ADDONTITLE,
                                '[COLOR {0}]Build Install: Cancelled![/COLOR]'.format(CONFIG.COLOR2))
@@ -216,7 +273,7 @@ class Wizard:
                 return
             
             title = '[COLOR {0}][B]Installing:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, name)
-            self.dialogProgress.update(0, title + '\n' + 'Please Wait')
+            self._progress(0, title + '\n' + 'Please Wait')
             extract.all(lib, CONFIG.USERDATA, title=title)
             self.dialogProgress.close()
             skin.skin_to_default('Build Install')
@@ -293,7 +350,7 @@ class Wizard:
                     
                 return
             
-            self.dialogProgress.update(0, '\n' + "Installing {0}".format(name))
+            self._progress(0, '\n' + "Installing {0}".format(name))
 
             test1 = False
             test2 = False
@@ -313,7 +370,7 @@ class Wizard:
                 xbmc.sleep(500)
 
             title = '[COLOR {0}][B]Installing Theme:[/B][/COLOR] [COLOR {1}]{2}[/COLOR]'.format(CONFIG.COLOR2, CONFIG.COLOR1, theme)
-            self.dialogProgress.update(0, title + '\n' + 'Please Wait')
+            self._progress(0, title + '\n' + 'Please Wait')
             percent, errors, error = extract.all(lib, CONFIG.HOME, title=title)
             CONFIG.set_setting('buildtheme', theme)
             logging.log('INSTALLED {0}: [ERRORS:{1}]'.format(percent, errors))

@@ -36,12 +36,41 @@ def _wait(seconds):
     return xbmc.Monitor().waitForAbort(seconds)
 
 
+def _wait_gui_settled(timeout=120):
+    """Asteapta pana interfata e stabila (Home vizibil, fara containere in
+    incarcare, fara alt dialog modal) timp de 3 secunde consecutive. Previne
+    disparitia prompturilor (PVR/update) cand un skin-reload sau widgeturile
+    de pornire inchideau dialogul inainte de alegerea utilizatorului."""
+    stable = 0
+    waited = 0
+    while waited < timeout:
+        if _wait(1):
+            return False
+        waited += 1
+        try:
+            home_ok = xbmc.getCondVisibility('Window.IsVisible(Home)')
+            busy = xbmc.getCondVisibility('Container.IsUpdating')
+            modal = xbmc.getCondVisibility('System.HasActiveModalDialog')
+        except Exception:
+            return False
+        if home_ok and not busy and not modal:
+            stable += 1
+            if stable >= 3:
+                logging.log("[Startup] GUI settled after {0}s; dialogs are safe to show".format(waited), level=xbmc.LOGINFO)
+                return True
+        else:
+            stable = 0
+    logging.log("[Startup] GUI settle timeout ({0}s); continuing anyway".format(timeout), level=xbmc.LOGWARNING)
+    return False
+
+
 def install_pvr_simple():
     if xbmc.getCondVisibility('System.HasAddon({0})'.format(PVR_ADDON)):
         logging.log("[PVR Auto-Install] Add-on {0} is already installed.".format(PVR_ADDON), level=xbmc.LOGINFO)
         return
 
     logging.log("[PVR Auto-Install] Add-on {0} was not found. Starting installation...".format(PVR_ADDON), level=xbmc.LOGINFO)
+    _wait_gui_settled()
     started = time.time()
     xbmc.executebuiltin('InstallAddon({0})'.format(PVR_ADDON))
 
@@ -281,7 +310,8 @@ if CONFIG.AUTOTHUMBS == 'true' and clear.thumbs_due():
     else:
         _skipped('thumbs')
 
-# 1. First install: save data settings
+# 1. First install: save data settings (dupa ce GUI-ul s-a stabilizat)
+_wait_gui_settled()
 if CONFIG.get_setting('first_install') == 'true':
     _safe('first install', window.show_save_data_settings)
 
@@ -324,6 +354,7 @@ if CONFIG.get_setting('buildname') and build_update_due():
     if not _should_run('buildcheck'):
         _skipped('buildcheck')
     elif not _wait(BUILD_DELAY):
+        _wait_gui_settled()
         _safe('build update check', check.check_build_update)
 elif not CONFIG.get_setting('buildname'):
     logging.log("[Startup] No build configured in wizard settings (buildname empty); build update check skipped.", level=xbmc.LOGINFO)

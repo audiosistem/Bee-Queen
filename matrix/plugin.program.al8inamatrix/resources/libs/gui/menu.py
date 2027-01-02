@@ -66,6 +66,49 @@ def check_for_fm():
     return True
 
 
+def backup_location():
+    """Pick the folder used by all Backup / Restore operations.
+
+    Auto mode prefers a mounted USB stick (removable storage), and falls back
+    to the box's internal Download folder when no stick is inserted.
+    """
+    from resources.libs.common import logging
+
+    dialog = xbmcgui.Dialog()
+    usb = CONFIG.find_removable_storage()
+    download = ('/storage/emulated/0/Download'
+                if xbmc.getCondVisibility('System.Platform.Android')
+                else os.path.join(CONFIG.HOME, 'Download'))
+    options = [
+        'Auto (USB stick if inserted, else Download)',
+        'USB stick ({0})'.format(usb) if usb else 'USB stick (none detected)',
+        'Box Download folder ({0})'.format(download),
+        'Kodi Home / My_Builds (legacy)',
+        'Custom folder (set in Maintenance Settings)',
+    ]
+    try:
+        current = int(float(CONFIG.get_setting('backup_target') or 0))
+    except (TypeError, ValueError):
+        current = 0
+
+    choice = dialog.select('Backup Storage Location (current: {0})'.format(CONFIG.MYBUILDS),
+                           options, preselect=current)
+    if choice < 0:
+        return
+
+    if choice == 4:
+        CONFIG.set_setting('backup_target', '4')
+        CONFIG.open_settings()
+        path = CONFIG.set_backup_target(4)
+    else:
+        path = CONFIG.set_backup_target(choice)
+
+    logging.log('[Backup Location] target={0} path={1}'.format(choice, path), level=xbmc.LOGINFO)
+    dialog.ok(CONFIG.ADDONTITLE,
+              '[COLOR {0}]Backups will be saved to:[/COLOR]\n[COLOR {1}]{2}[/COLOR]'.format(
+                  CONFIG.COLOR2, CONFIG.COLOR1, path))
+
+
 def apk_menu(url=None):
     from resources.libs.common import logging
     from resources.libs.common import tools

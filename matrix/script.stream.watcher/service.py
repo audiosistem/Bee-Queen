@@ -4,7 +4,9 @@ Stream Auto-Reconnect Service for Kodi
 Monitorizează starea redării și reconectează automat fluxurile live întrerupte.
 Compatibil cu Kodi 19 (Matrix), Kodi 20 (Nexus), Kodi 21 (Omega) și Kodi 22 (Piers).
 """
+import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
@@ -13,6 +15,21 @@ import xbmcgui
 import xbmcaddon
 
 ADDON_ID = "script.stream.watcher"
+
+# SubStudio-derived generic subtitle sync (all video plugins, not only TMDb Movies)
+_SUBSYNC_LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "resources", "lib")
+if _SUBSYNC_LIB not in sys.path:
+    sys.path.insert(0, _SUBSYNC_LIB)
+try:
+    from subsync import auto_sync as sub_auto_sync
+except Exception as _sub_exc:
+    sub_auto_sync = None
+    try:
+        xbmc.log("[StreamWatcher] Auto Sync subsystem unavailable: {0}".format(_sub_exc),
+                 xbmc.LOGWARNING)
+    except Exception:
+        pass
 
 # Playback from these addons is excluded from auto-reconnect when the
 # "exclude_youtube_trailers" setting is on (the default): YouTube clips and
@@ -375,8 +392,22 @@ class StreamWatcher(xbmc.Player):
         self.skip_sources = []
         self.last_channel = ""
 
+        # Generic subtitle sync (imported from SubStudio, extended to all video plugins)
+        self.sub_sync_settings = {
+            'enabled': True,
+            'tolerance': 300,
+            'alt_lang': 'auto',
+            'include_live': False,
+            'hide_notifications': False,
+        }
+        self.sub_sync = (sub_auto_sync.SubtitleSyncController(self._sub_sync_settings)
+                         if sub_auto_sync is not None else None)
+
         self.load_settings()
         xbmc.log("[StreamWatcher] Serviciul de fundal a pornit cu succes.", xbmc.LOGINFO)
+
+    def _sub_sync_settings(self):
+        return dict(self.sub_sync_settings)
 
     def load_settings(self):
         self.enabled = self.settings.get_bool("enabled", True)
@@ -416,6 +447,17 @@ class StreamWatcher(xbmc.Player):
             # Toggled off (also live via onSettingsChanged): a playback currently
             # marked excluded becomes reconnectable again.
             self.excluded = False
+        # Auto Sync Subtitles (SubStudio engine, all video plugins)
+        tol_index = self.settings.get_int("sub_sync_tolerance", 3)
+        tol_options = (0, 100, 200, 300, 400, 500)
+        alt_index = self.settings.get_int("sub_sync_alt_lang", 0)
+        self.sub_sync_settings = {
+            'enabled': self.settings.get_bool("sub_sync_enabled", True),
+            'tolerance': tol_options[tol_index] if 0 <= tol_index < len(tol_options) else 300,
+            'alt_lang': 'off' if alt_index == 1 else 'auto',
+            'include_live': self.settings.get_bool("sub_sync_include_live", False),
+            'hide_notifications': self.settings.get_bool("sub_sync_hide_notifications", False),
+        }
         xbmc.log(
             "[StreamWatcher] Setări încărcate: enabled={0}, delay={1}s, retries={2}, live_only={3}, notifications={4}, smart_idle={5}, monitor_mode={6}, reconnect_live={7}, plugins={8}".format(
                 self.enabled,
@@ -576,7 +618,15 @@ class StreamWatcher(xbmc.Player):
 
     def onPlayBackStarted(self):
         try:
-            current_file = self.getPlayingFile()
+            # OnPlayBackStarted fires a few ms before Kodi marks the player as playing;
+            # calling getPlayingFile()/getVideoInfoTag()/getTotalTime() in that window
+            # raises "Kodi is not playing any videofile" (logged as EXCEPTION). Guard it.
+            current_file = ""
+            try:
+                if self.isPlayingVideo() or self.isPlayingAudio():
+                    current_file = self.getPlayingFile()
+            except Exception:
+                current_file = ""
             infolabel_file = xbmc.getInfoLabel("Player.Filenameandpath")
 
             active_url = current_file or infolabel_file
@@ -633,7 +683,7 @@ class StreamWatcher(xbmc.Player):
             # Extragem titlul
             title = ""
             try:
-                tag = self.getVideoInfoTag()
+                tag = self.getVideoInfoTag() if (self.isPlayingVideo() or self.isPlayingAudio()) else None
                 if tag:
                     title = tag.getTitle()
             except Exception:
@@ -707,6 +757,10 @@ class StreamWatcher(xbmc.Player):
                 )
                 return
             self.is_live = self.detect_if_live()
+            # Generic SubStudio-derived subtitle sync for ANY video plugin / VOD.
+            # Independent of the reconnect scope (monitor_mode / plugin list).
+            if self.sub_sync is not None and self.isPlayingVideo():
+                self.sub_sync.start(is_live=self.is_live)
             # After a reconnect of a movie/episode, jump back to where it dropped
             if self.is_vod and self.resume_pos > 30:
                 pos, self.resume_pos = self.resume_pos, 0
@@ -722,6 +776,8 @@ class StreamWatcher(xbmc.Player):
     def detect_if_vod(self):
         """True for movies/episodes: a real, known duration and not a live-style address."""
         try:
+            if not (self.isPlayingVideo() or self.isPlayingAudio()):
+                return False
             if xbmc.getInfoLabel("Player.Live").lower() == "true":
                 return False
             if not xbmc.getCondVisibility("Player.HasDuration"):
@@ -739,6 +795,8 @@ class StreamWatcher(xbmc.Player):
     def detect_if_live(self):
         """Detectează dacă media redată este un stream continuu (fără sfârșit natural)."""
         try:
+            if not (self.isPlayingVideo() or self.isPlayingAudio()):
+                return True  # not marked as playing yet; onAVStarted re-evaluates
             self.is_vod = self.detect_if_vod()
             if self.is_vod:
                 return False
@@ -762,6 +820,8 @@ class StreamWatcher(xbmc.Player):
         Apelat când redarea atinge sfârșitul fluxului (EOF).
         Pentru stream-urile LIVE, EOF înseamnă căderi de rețea sau deconectare de server.
         """
+        if self.sub_sync is not None:
+            self.sub_sync.cancel()
         if (
             not self.enabled
             or not self.is_active
@@ -787,6 +847,8 @@ class StreamWatcher(xbmc.Player):
         """
         Apelat când redarea este oprită (manual sau forțat de erori de rețea/buffer).
         """
+        if self.sub_sync is not None:
+            self.sub_sync.cancel()
         if (
             not self.enabled
             or not self.is_active

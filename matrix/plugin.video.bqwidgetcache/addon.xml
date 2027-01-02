@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.bqwidgetcache" name="BQ Widget Cache Provider" version="2.1.2" provider-name="BQ Al8inA">
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+    </requires>
+    <extension point="xbmc.python.pluginsource" library="default.py"/>
+    <extension point="xbmc.service" library="service.py"/>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="en">Internal local widget provider (no UI)</summary>
+        <description lang="en">Internal helper for Kodi skins: serves pre-captured Home widget directory listings from a local JSON cache with full native ListItem metadata (title, plot, rating, studio, duration, artwork and custom properties). Works with skinshortcuts widget references stored as content blocks or content/widgetPath params (BQ Al8inA, Bee Queen, Beeflix, Bingie). A tiny startup service re-applies the existing cache if the menu was rebuilt. Not meant to be opened manually.</description>
+        <platform>all</platform>
+        <license>GPL-2.0-only</license>
+    </extension>
+</addon>

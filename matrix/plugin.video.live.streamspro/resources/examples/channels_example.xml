@@ -30,7 +30,7 @@
             <item>
                 <title>News 4</title>         
                 <link>rtmp://some/place playpath=some_place swfUrl="http://player.swf pageUrl=http://nhkworld/r/movie/ swfVfy=true live=true</link>
-                <thumbnail>C:\my_thumbs\news.png</thumbnail>
+                <thumbnail>http://my_thumbs/news.png</thumbnail>
             </item>
         </items>
     </channel>
@@ -56,8 +56,7 @@
                 <thumbnail>http://thumb.png</thumbnail>
                 </subitem>
             </subitems>	
-        </channel>
-    </subchannel>
+        </subchannel>
     
     <items>
         <item>
