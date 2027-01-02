@@ -106,12 +106,12 @@ msgid "[B]DeepL API :[/B]   A browser will open. Copy the key. Return to Kodi"
 msgstr "[B]DeepL API :[/B]   Se va deschide browser.  Copiază cheia.  Revino în Kodi"
 
 msgctxt "#30025"
-msgid ""
-msgstr ""
+msgid "Expand search (All languages)"
+msgstr "Extinde căutarea (Toate limbile)"
 
 msgctxt "#30026"
-msgid "[B][COLOR green]ACTIVATE DeepL Gift[/COLOR][/B]"
-msgstr "[B][COLOR green]ACTIVARE DeepL Cadou[/COLOR][/B]"
+msgid ""
+msgstr ""
 
 msgctxt "#30030"
 msgid "Romanian"
@@ -172,3 +172,75 @@ msgstr "Cehă"
 msgctxt "#30044"
 msgid "Dutch"
 msgstr "Olandeză"
+
+msgctxt "#30045"
+msgid "Ukrainian"
+msgstr "Ucraineană"
+
+msgctxt "#30046"
+msgid "Swedish"
+msgstr "Suedeză"
+
+msgctxt "#30047"
+msgid "Danish"
+msgstr "Daneză"
+
+msgctxt "#30048"
+msgid "Norwegian"
+msgstr "Norvegiană"
+
+msgctxt "#30049"
+msgid "Finnish"
+msgstr "Finlandeză"
+
+msgctxt "#30050"
+msgid "Slovak"
+msgstr "Slovacă"
+
+msgctxt "#30051"
+msgid "Slovenian"
+msgstr "Slovenă"
+
+msgctxt "#30052"
+msgid "Lithuanian"
+msgstr "Lituaniană"
+
+msgctxt "#30053"
+msgid "Latvian"
+msgstr "Letonă"
+
+msgctxt "#30054"
+msgid "Estonian"
+msgstr "Estonă"
+
+msgctxt "#30055"
+msgid "Arabic"
+msgstr "Arabă"
+
+msgctxt "#30056"
+msgid "Chinese"
+msgstr "Chineză"
+
+msgctxt "#30057"
+msgid "Japanese"
+msgstr "Japoneză"
+
+msgctxt "#30058"
+msgid "Korean"
+msgstr "Coreeană"
+
+msgctxt "#30059"
+msgid "Hebrew"
+msgstr "Ebraică"
+
+msgctxt "#30060"
+msgid "Indonesian"
+msgstr "Indoneziană"
+
+msgctxt "#30061"
+msgid "Vietnamese"
+msgstr "Vietnameză"
+
+msgctxt "#30062"
+msgid "Thai"
+msgstr "Thailandeză"

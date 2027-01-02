@@ -4987,26 +4987,17 @@ properties and collection items.</news>
         <icon>icon.png</icon>
     </assets>
   </extension>
-</addon><addon id="service.subtitles.ai.extractor" name="Extractor Audio Text" version="2.0.5" provider-name="blagoie">
+</addon><addon id="service.subtitles.ai.sync" name="AI Subtitle Sync (Pause)" version="1.0.0" provider-name="Custom">
     <requires>
-        <import addon="xbmc.python" version="3.0.0" />
+        <import addon="xbmc.python" version="3.0.1" />
         <import addon="script.module.requests" version="2.25.1" />
     </requires>
-    
-    <extension point="xbmc.subtitle.module" library="service.py" listitemmonitor="true" />
-    
+    <extension point="xbmc.service" library="service.py" start="login" />
     <extension point="xbmc.addon.metadata">
-        <summary lang="ro">Extrage subtitrări interne pentru Robot</summary>
-        <description lang="ro">Scanează fișierele MKV și MP4 și extrage subtitrările text sau generează subtitrări din pistele audio (Audio AI) pentru Roboții de traducere.[CR]Funcționează nativ pe orice sistem (Android, Windows, Linux, LibreELEC) fără FFmpeg sau server extern.</description>
-        <disclaimer lang="ro">Pentru funcționarea locală pe Android (fără Server PC) se recomandă un dispozitiv cu minim 3–4 GB RAM. Pentru TV Box-uri cu 2 GB RAM se recomandă activarea Serverului PC din setări.</disclaimer>
-        <language>ro</language>
+        <summary lang="ro">Sincronizare automată a subtitrărilor la Pauză (Text Integrat + Audio AI)</summary>
+        <description lang="ro">Sincronizează subtitrarea activă când pui pauză (cu dialog de 10s), folosind subtitrările integrate în film sau Audio AI (Deepgram + Gemini).</description>
         <platform>all</platform>
-        <license>GPL-2.0-only</license>
-        <assets>
-            <icon>icon.png</icon>
-			<logo>logo.png</logo>	
-			<fanart>fanart.png</fanart>	
-        </assets>
+        <license>MIT</license>
     </extension>
 </addon><addon id="service.subtitles.lingva" name="Lingva Subtitles" version="1.0.2" provider-name="Lingva">
     <requires>
@@ -5022,7 +5013,7 @@ properties and collection items.</news>
       <icon>icon.png</icon>
     </assets>
     </extension>
-</addon><addon id="service.subtitles.opensub" name="OpenSub" version="1.1.7" provider-name="OpenSub">
+</addon><addon id="service.subtitles.opensub" name="OpenSub" version="1.2.5" provider-name="OpenSub">
     <requires>
         <import addon="xbmc.python" version="3.0.0" />
         <import addon="script.module.requests" version="2.25.1" />

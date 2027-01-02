@@ -106,7 +106,7 @@ msgid "[B]DeepL API :[/B]   A browser will open. Copy the key. Return to Kodi"
 msgstr ""
 
 msgctxt "#30025"
-msgid ""
+msgid "Expand search (All languages)"
 msgstr ""
 
 msgctxt "#30026"
@@ -171,4 +171,76 @@ msgstr ""
 
 msgctxt "#30044"
 msgid "Dutch"
+msgstr ""
+
+msgctxt "#30045"
+msgid "Ukrainian"
+msgstr ""
+
+msgctxt "#30046"
+msgid "Swedish"
+msgstr ""
+
+msgctxt "#30047"
+msgid "Danish"
+msgstr ""
+
+msgctxt "#30048"
+msgid "Norwegian"
+msgstr ""
+
+msgctxt "#30049"
+msgid "Finnish"
+msgstr ""
+
+msgctxt "#30050"
+msgid "Slovak"
+msgstr ""
+
+msgctxt "#30051"
+msgid "Slovenian"
+msgstr ""
+
+msgctxt "#30052"
+msgid "Lithuanian"
+msgstr ""
+
+msgctxt "#30053"
+msgid "Latvian"
+msgstr ""
+
+msgctxt "#30054"
+msgid "Estonian"
+msgstr ""
+
+msgctxt "#30055"
+msgid "Arabic"
+msgstr ""
+
+msgctxt "#30056"
+msgid "Chinese"
+msgstr ""
+
+msgctxt "#30057"
+msgid "Japanese"
+msgstr ""
+
+msgctxt "#30058"
+msgid "Korean"
+msgstr ""
+
+msgctxt "#30059"
+msgid "Hebrew"
+msgstr ""
+
+msgctxt "#30060"
+msgid "Indonesian"
+msgstr ""
+
+msgctxt "#30061"
+msgid "Vietnamese"
+msgstr ""
+
+msgctxt "#30062"
+msgid "Thai"
 msgstr ""

@@ -106,12 +106,12 @@ msgid "[B]DeepL API :[/B]   A browser will open. Copy the key. Return to Kodi"
 msgstr "[B]DeepL API :[/B]   A böngésző megnyílik. Másold ki a kulcsot. Térj vissza a Kodihoz"
 
 msgctxt "#30025"
-msgid "[B]Wyzie API[/B]   A browser will open. Copy the key. Return to Kodi"
-msgstr "[B]Wyzie API[/B]   A böngésző megnyílik. Másold ki a kulcsot. Térj vissza a Kodihoz"
+msgid "Expand search (All languages)"
+msgstr "Keresés kiterjesztése (Minden nyelv)"
 
 msgctxt "#30026"
-msgid "Select Subtitle Source"
-msgstr "Felirat forrásának kiválasztása"
+msgid ""
+msgstr ""
 
 msgctxt "#30030"
 msgid "Romanian"
@@ -172,3 +172,75 @@ msgstr "Cseh"
 msgctxt "#30044"
 msgid "Dutch"
 msgstr "Holland"
+
+msgctxt "#30045"
+msgid "Ukrainian"
+msgstr "Ukrán"
+
+msgctxt "#30046"
+msgid "Swedish"
+msgstr "Svéd"
+
+msgctxt "#30047"
+msgid "Danish"
+msgstr "Dán"
+
+msgctxt "#30048"
+msgid "Norwegian"
+msgstr "Norvég"
+
+msgctxt "#30049"
+msgid "Finnish"
+msgstr "Finn"
+
+msgctxt "#30050"
+msgid "Slovak"
+msgstr "Szlovák"
+
+msgctxt "#30051"
+msgid "Slovenian"
+msgstr "Szlovén"
+
+msgctxt "#30052"
+msgid "Lithuanian"
+msgstr "Litván"
+
+msgctxt "#30053"
+msgid "Latvian"
+msgstr "Lett"
+
+msgctxt "#30054"
+msgid "Estonian"
+msgstr "Észt"
+
+msgctxt "#30055"
+msgid "Arabic"
+msgstr "Arab"
+
+msgctxt "#30056"
+msgid "Chinese"
+msgstr "Kínai"
+
+msgctxt "#30057"
+msgid "Japanese"
+msgstr "Japán"
+
+msgctxt "#30058"
+msgid "Korean"
+msgstr "Koreai"
+
+msgctxt "#30059"
+msgid "Hebrew"
+msgstr "Héber"
+
+msgctxt "#30060"
+msgid "Indonesian"
+msgstr "Indonéz"
+
+msgctxt "#30061"
+msgid "Vietnamese"
+msgstr "Vietnámi"
+
+msgctxt "#30062"
+msgid "Thai"
+msgstr "Thai"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+    <category label="Setări Sincronizare AI">
+        <setting id="sync_mode" type="enum" label="Mod de funcționare" values="Manual (pe butonul de Offset)|Dezactivat" default="0"/>
+        <setting type="sep"/>
+        <setting id="gemini_api_key" type="text" label="Cheie API Gemini (obligatorie)" default=""/>
+        <setting id="deepgram_api_key" type="text" label="Cheie API Deepgram (opțională - doar fără subtitrare integrată)" default=""/>
+    </category>
+</settings>
